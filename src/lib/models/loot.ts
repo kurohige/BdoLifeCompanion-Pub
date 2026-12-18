@@ -58,7 +58,7 @@ export type MatchSource =
 
 /** A row in the live capture session, keyed by matched item or fallback raw name. */
 export interface CapturedRow {
-	/** Stable key: `matchedItemId` when present, else `raw:${slug(rawName)}`. */
+	/** Stable key: the matched catalog id when present, else `raw:${slug(rawName)}`. */
 	key: string;
 	/** The OCR string the user sees for this row (last-seen variant if multiple). */
 	rawName: string;
@@ -70,7 +70,10 @@ export interface CapturedRow {
 	 * changes via the matcher's display-name drift logic.
 	 */
 	normalizedRawName: string;
-	/** Resolved catalog item id, or undefined if no match cleared the threshold. */
+	/**
+	 * Resolved catalog item id, or undefined if no match cleared the threshold. Picked by
+	 * hand, an item that shares its catalog id has its own here (services/loot-shared-ids.ts).
+	 */
 	matchedItemId?: string;
 	matchedSource?: MatchSource;
 	/** Display name for matched rows; mirrors `rawName` when unmatched. */
@@ -209,7 +212,7 @@ export interface LootSettings {
 	temporalFrames: number;
 	/**
 	 * When the user clicks "Save to log" on TRACK, also push each matched row's
-	 * `count` into the global inventory store under its `matchedItemId`. Default
+	 * `count` into the global inventory store under the item it matched. Default
 	 * `true` — addresses the user's 2026-05-13 rule that inventory totals only
 	 * change when the session is logged (not mid-scan). Unmatched / raw rows are
 	 * skipped since there's no inventory key to target.
@@ -251,8 +254,13 @@ export function normalizeForMatch(s: string): string {
 		.trim();
 }
 
+/** A name as an id: "Red-spotted Amanita" is "red_spotted_amanita". */
+export function itemSlug(name: string): string {
+	return normalizeForMatch(name).replace(/\s+/g, "_");
+}
+
 /** Stable key for an unmatched row, derived from its raw OCR text. */
 export function unmatchedKey(rawName: string): string {
-	return `raw:${normalizeForMatch(rawName).replace(/\s+/g, "_")}`;
+	return `raw:${itemSlug(rawName)}`;
 }
 

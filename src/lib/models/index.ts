@@ -2,8 +2,9 @@
  * Central export for all data models
  */
 
-export type { RecipeFile, Recipe, IngredientRef, Item, RecipeCategory } from "./recipe.js";
-export type { CraftingSession, MasteryRank } from "./crafting.js";
+export type { RecipeFile, Recipe, IngredientRef, Item, RecipeCategory, ProcessingMethod } from "./recipe.js";
+export type { ItemFacts, ItemText, ItemsFile, ItemTextFile } from "./item-info.js";
+export type { CraftingSession } from "./crafting.js";
 export { createCraftingSession } from "./crafting.js";
 export { RecipeCatalog } from "./recipe-catalog.js";
 export type {
@@ -83,3 +84,5 @@ export {
 	normalizeForMatch,
 	unmatchedKey,
 } from "./loot.js";
+
+export type { MarketPricesFile, RegionPrices } from "./market-prices.js";

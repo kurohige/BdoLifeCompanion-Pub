@@ -1,6 +1,6 @@
 export type BarterTier = 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
-/** Barter levels (Beginner 1 through Guru 50) — subset of LIFE_SKILL_RANKS */
+/** Barter levels (Beginner 1 through Guru 50) */
 export const BARTER_LEVELS: readonly string[] = [
 	"Beginner 1", "Beginner 2", "Beginner 3", "Beginner 4", "Beginner 5",
 	"Beginner 6", "Beginner 7", "Beginner 8", "Beginner 9", "Beginner 10",
@@ -30,15 +30,15 @@ export const BARTER_LEVELS: readonly string[] = [
 	"Guru 46", "Guru 47", "Guru 48", "Guru 49", "Guru 50",
 ] as const;
 
-/** Shared tier color/style config */
+/** Shared tier color/style config. Text uses the -ink tokens (>= 4.5:1 on white); fills and stripes the plain ones. */
 export const TIER_COLORS: Record<BarterTier, { color: string; bg: string; border: string }> = {
-	1: { color: "text-gray-300", bg: "bg-gray-500/20 border-gray-500/40", border: "border-l-gray-400" },
-	2: { color: "text-green-400", bg: "bg-green-500/20 border-green-500/40", border: "border-l-green-400" },
-	3: { color: "text-blue-400", bg: "bg-blue-500/20 border-blue-500/40", border: "border-l-blue-400" },
-	4: { color: "text-yellow-400", bg: "bg-yellow-500/20 border-yellow-500/40", border: "border-l-yellow-400" },
-	5: { color: "text-orange-400", bg: "bg-orange-500/20 border-orange-500/40", border: "border-l-orange-400" },
-	6: { color: "text-purple-400", bg: "bg-purple-500/20 border-purple-500/40", border: "border-l-purple-400" },
-	7: { color: "text-red-400", bg: "bg-red-500/20 border-red-500/40", border: "border-l-red-400" },
+	1: { color: "text-[color:var(--t1-ink)]", bg: "bg-[color-mix(in_srgb,var(--t1)_14%,transparent)] border-[color-mix(in_srgb,var(--t1)_40%,transparent)]", border: "border-l-[color:var(--t1)]" },
+	2: { color: "text-[color:var(--t2-ink)]", bg: "bg-[color-mix(in_srgb,var(--t2)_14%,transparent)] border-[color-mix(in_srgb,var(--t2)_40%,transparent)]", border: "border-l-[color:var(--t2)]" },
+	3: { color: "text-[color:var(--t3-ink)]", bg: "bg-[color-mix(in_srgb,var(--t3)_14%,transparent)] border-[color-mix(in_srgb,var(--t3)_40%,transparent)]", border: "border-l-[color:var(--t3)]" },
+	4: { color: "text-[color:var(--t4-ink)]", bg: "bg-[color-mix(in_srgb,var(--t4)_14%,transparent)] border-[color-mix(in_srgb,var(--t4)_40%,transparent)]", border: "border-l-[color:var(--t4)]" },
+	5: { color: "text-[color:var(--t5-ink)]", bg: "bg-[color-mix(in_srgb,var(--t5)_14%,transparent)] border-[color-mix(in_srgb,var(--t5)_40%,transparent)]", border: "border-l-[color:var(--t5)]" },
+	6: { color: "text-[color:var(--t6-ink)]", bg: "bg-[color-mix(in_srgb,var(--t6)_14%,transparent)] border-[color-mix(in_srgb,var(--t6)_40%,transparent)]", border: "border-l-[color:var(--t6)]" },
+	7: { color: "text-[color:var(--t7-ink)]", bg: "bg-[color-mix(in_srgb,var(--t7)_14%,transparent)] border-[color-mix(in_srgb,var(--t7)_40%,transparent)]", border: "border-l-[color:var(--t7)]" },
 };
 
 export interface BarterItemDef {
@@ -170,7 +170,6 @@ export interface ShipUpgradePathDef {
 	variant: CarrackVariant;
 	baseShip: "caravel" | "galleass" | "panokseon";
 	label: string;
-	description: string;
 	stages: ShipUpgradeStageDef[];
 }
 
@@ -255,6 +254,9 @@ export interface ShipStatsTier {
 	reloadSeconds: number;
 }
 
+/** Gear tier shown in the Ships comparison table. */
+export type ShipStatsTierKey = "blue+10" | "yellow+10";
+
 export interface ShipVariantStats {
 	variant: CarrackVariant;
 	label: string;
@@ -263,6 +265,7 @@ export interface ShipVariantStats {
 		base: ShipStatsTier;
 		"green+10": ShipStatsTier;
 		"blue+10": ShipStatsTier;
+		"yellow+10": ShipStatsTier;
 	};
 }
 

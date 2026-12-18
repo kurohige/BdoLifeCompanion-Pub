@@ -28,20 +28,20 @@
 		justify-content: center;
 		gap: 6px;
 		font-family: "IBM Plex Sans", sans-serif;
-		font-weight: 600;
+		font-weight: var(--fw-title);
 		border: 1px solid transparent;
 		border-radius: 10px;
 		cursor: pointer;
 		transition: background 0.15s, border-color 0.15s, filter 0.15s;
 		white-space: nowrap;
 	}
-	.size-md { font-size: 12px; padding: 8px 13px; }
-	.size-sm { font-size: 12.5px; padding: 7px 12px; border-radius: 9px; }
+	.size-md { font-size: var(--fs-body); line-height: var(--lh-body); padding: 8px 13px; }
+	.size-sm { font-size: var(--fs-meta); line-height: var(--lh-meta); padding: 7px 12px; border-radius: 9px; }
 
 	.btn-primary {
 		background: var(--teal);
 		color: #ffffff;
-		font-weight: 700;
+		font-weight: var(--fw-strong);
 	}
 	.btn-primary:hover { filter: brightness(1.08); }
 
@@ -70,7 +70,11 @@
 	.btn-danger:hover { background: var(--rust-tint); }
 
 	.btn:disabled {
-		opacity: 0.5;
+		background: transparent;
+		color: var(--ink-faint);
+		border-style: dashed;
+		border-color: var(--input-border);
+		opacity: 1;
 		cursor: not-allowed;
 		filter: none;
 	}

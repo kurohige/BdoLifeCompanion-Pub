@@ -1,17 +1,28 @@
 <script lang="ts">
-	import { routeLogsStore, deleteRouteLog, islandsDataStore, barterMapLayoutStore } from "$lib/stores";
+	import {
+		routeLogsStore,
+		deleteRouteLog,
+		islandsDataStore,
+		barterMapLayoutStore,
+		barterLogsRangeStore,
+		type BarterLogsRange,
+	} from "$lib/stores";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
-	import { formatDuration } from "$lib/utils/format";
+	import { formatDuration, formatListDate, formatNumber } from "$lib/utils/format";
 	import RouteMapPreview from "./RouteMapPreview.svelte";
 	import TierBadge from "./ui/TierBadge.svelte";
 	import { Button } from "./ui";
+	import { onDestroy } from "svelte";
+	import { createArmConfirm } from "$lib/utils/arm-confirm";
+	import StatTile from "./ui/StatTile.svelte";
+	import ChipGroup from "./ui/ChipGroup.svelte";
 	import type { RouteLog, IslandNode } from "$lib/models/bartering";
 	import { m } from "$lib/paraglide/messages";
+	import { itemsText, stopsText } from "$lib/utils/count-labels";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 
-	type Filter = "all" | "today" | "week" | "month";
-
-	let filter = $state<Filter>("all");
+	// Kept in a store so the range survives leaving Bartering → Logs and coming back.
+	const filter = $derived($barterLogsRangeStore);
 	let openId = $state<string | null>(null);
 
 	let nodeById = $derived.by(() => {
@@ -62,17 +73,20 @@
 		return d.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 	}
 	function logDateLabel(log: RouteLog): string {
-		const d = new Date(log.startedAt);
-		return d.toLocaleDateString(getCurrentLocale(), { month: "short", day: "numeric" });
+		return formatListDate(log.startedAt, getCurrentLocale(), new Date());
 	}
 	function silverPerHour(log: RouteLog): number {
 		if (log.durationSeconds <= 0) return 0;
 		return Math.round((log.totalSilver / log.durationSeconds) * 3600);
 	}
 
+	// Delete: first press arms the button ("Delete?"), a second press within 3 s deletes.
+	let armedId = $state<string | null>(null);
+	const arm = createArmConfirm((id) => (armedId = id));
+	onDestroy(() => arm.disarm());
+
 	function onDelete(log: RouteLog) {
-		const label = log.label || logDateLabel(log);
-		if (confirm(m.bartering_logs_delete_confirm({ label }))) {
+		if (arm.press(log.id)) {
 			deleteRouteLog(log.id);
 			if (openId === log.id) openId = null;
 		}
@@ -93,9 +107,11 @@
 			<button
 				type="button"
 				class="delete-btn"
+				class:armed={armedId === openLog.id}
 				onclick={() => onDelete(openLog!)}
-				aria-label={m.bartering_logs_delete_aria()}
-			>×</button>
+				onblur={() => arm.disarm()}
+				aria-label={armedId === openLog.id ? m.confirm_row_delete_armed() : m.bartering_logs_delete_aria()}
+			>{armedId === openLog.id ? m.confirm_row_delete_armed() : "×"}</button>
 		</div>
 
 		{#if openLog.legacy}
@@ -115,37 +131,17 @@
 		{/if}
 
 		<div class="stat-ribbon">
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_earned()}</span>
-				<span class="stat-val font-mono">
-					{formatSilverShort(openLog.totalSilver)}
-				</span>
-			</div>
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_duration()}</span>
-				<span class="stat-val font-mono">
-					{openLog.legacy ? "—" : formatDuration(openLog.durationSeconds)}
-				</span>
-			</div>
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_silver_hr()}</span>
-				<span class="stat-val font-mono">
-					{formatSilverShort(silverPerHour(openLog))}
-				</span>
-			</div>
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_parley()}</span>
-				<span class="stat-val font-mono">
-					{Math.round(openLog.parleySpent / 1000)}K
-				</span>
-			</div>
+			<StatTile label={m.bartering_logs_stat_earned()} value={formatSilverShort(openLog.totalSilver)} />
+			<StatTile label={m.bartering_logs_stat_duration()} value={openLog.legacy ? "—" : formatDuration(openLog.durationSeconds)} />
+			<StatTile label={m.bartering_logs_stat_silver_hr()} value={formatSilverShort(silverPerHour(openLog))} />
+			<StatTile label={m.bartering_logs_stat_parley()} value={`${Math.round(openLog.parleySpent / 1000)}K`} />
 		</div>
 
 		{#if openLog.trades.length > 0}
 			<div class="ledger paper-card">
 				<div class="ledger-head">
 					<span class="ledger-title">{m.bartering_routes_ledger_title({ count: openLog.trades.length })}</span>
-					<span class="ledger-meta font-mono">{m.bartering_logs_meta_stops_items({ stops: openLog.visitedNodeIds.length, items: openLog.totalQty })}</span>
+					<span class="ledger-meta font-mono">{stopsText(openLog.visitedNodeIds.length)} · {itemsText(openLog.totalQty)}</span>
 				</div>
 				<div class="ledger-rows">
 					{#each openLog.trades as trade, i (trade.id || `t-${i}`)}
@@ -158,7 +154,7 @@
 							<span class="row-node">{node ? node.name : trade.nodeId}</span>
 							<TierBadge tier={trade.receiveTier} sp={trade.receiveSp} size={16} />
 							<span class="row-name">{trade.receiveName}</span>
-							<span class="row-qty font-mono">×{trade.qty}</span>
+							<span class="row-qty font-mono">×{formatNumber(trade.qty)}</span>
 							<span class="row-silver font-mono">
 								{trade.silverPerUnit > 0 ? formatSilverShort(trade.silverPerUnit * trade.qty) : "—"}
 							</span>
@@ -172,39 +168,22 @@
 	<!-- List view -->
 	<div class="logs-view">
 		<div class="stat-ribbon">
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_logs()}</span>
-				<span class="stat-val font-mono">{stats.count}</span>
-			</div>
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_total()}</span>
-				<span class="stat-val font-mono">
-					{formatSilverShort(stats.totalSilver)}
-				</span>
-			</div>
-			<div class="stat-cell">
-				<span class="stat-label">{m.bartering_logs_stat_on_water()}</span>
-				<span class="stat-val font-mono">
-					{formatDuration(stats.totalDuration)}
-				</span>
-			</div>
+			<StatTile label={m.bartering_logs_stat_logs()} value={String(stats.count)} />
+			<StatTile label={m.bartering_logs_stat_total()} value={formatSilverShort(stats.totalSilver)} />
+			<StatTile label={m.bartering_logs_stat_on_water()} value={formatDuration(stats.totalDuration)} />
 		</div>
 
-		<div class="filter-row">
-			{#each [
-				["all", m.bartering_logs_filter_all()],
-				["today", m.bartering_logs_filter_today()],
-				["week", m.bartering_logs_filter_week()],
-				["month", m.bartering_logs_filter_month()],
-			] as [k, label] (k)}
-				<button
-					type="button"
-					class="chip"
-					class:active={filter === k}
-					onclick={() => (filter = k as Filter)}
-				>{label}</button>
-			{/each}
-		</div>
+		<ChipGroup
+			label={m.dashboard_range_aria()}
+			items={[
+				{ id: "all", label: m.bartering_logs_filter_all() },
+				{ id: "today", label: m.bartering_logs_filter_today() },
+				{ id: "week", label: m.bartering_logs_filter_week() },
+				{ id: "month", label: m.bartering_logs_filter_month() },
+			]}
+			value={filter}
+			onSelect={(id) => barterLogsRangeStore.set(id as BarterLogsRange)}
+		/>
 
 		<div class="log-list">
 			{#if filteredLogs.length === 0}
@@ -244,7 +223,7 @@
 										{/if}
 									{/each}
 									<span class="dots-meta">
-										{m.bartering_logs_meta_stops_items({ stops: log.visitedNodeIds.length, items: log.totalQty })}
+										{stopsText(log.visitedNodeIds.length)} · {itemsText(log.totalQty)}
 									</span>
 								</div>
 							{/if}
@@ -265,70 +244,25 @@
 		height: 100%;
 		min-height: 0;
 	}
+	/* Tiles wrap to a second row rather than squeezing a figure like "2h 0m 0s" onto two lines. */
 	.stat-ribbon {
 		display: grid;
-		grid-template-columns: repeat(var(--cells, 3), 1fr);
-		gap: 4px;
+		grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+		gap: 8px;
 	}
-	.detail-view .stat-ribbon {
-		--cells: 4;
-	}
-	.stat-cell {
-		padding: 6px 8px;
-		background: var(--surface-low);
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 25%, transparent);
-	}
-	.stat-label {
-		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 10.5px;
-		letter-spacing: 0.18em;
-		color: var(--outline-hud);
-		font-weight: 600;
-	}
-	.stat-val {
-		font-size: 14px;
-		color: var(--on-surface);
-	}
-
-	.filter-row {
-		display: flex;
-		gap: 4px;
-	}
-	.chip {
-		flex: 1;
-		padding: 5px 0;
-		background: var(--surface-lowest);
-		color: var(--outline-hud);
-		border: 0;
-		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		font-weight: 700;
-		letter-spacing: 0.18em;
-		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 20%, transparent);
-		cursor: pointer;
-	}
-	.chip.active {
-		background: var(--surface-container);
-		color: var(--primary-container);
-		box-shadow: inset 0 -2px 0 var(--primary-container);
-	}
-
 	.log-list {
 		flex: 1;
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
+		container-type: inline-size;
 	}
 	.empty {
 		text-align: center;
 		padding: 24px 0;
-		font-size: 12.5px;
-		color: var(--outline-hud);
-		opacity: 0.6;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-faint);
 	}
 	.log-row {
 		display: grid;
@@ -357,10 +291,10 @@
 		justify-content: center;
 		background: var(--surface-low);
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.16em;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		letter-spacing: var(--ls-eyebrow);
 		color: var(--outline-hud);
-		font-weight: 700;
+		font-weight: var(--fw-strong);
 	}
 	.log-meta {
 		display: flex;
@@ -370,37 +304,39 @@
 	}
 	.log-row1 {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: 6px;
+		column-gap: 6px;
 	}
 	.log-label {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.log-when {
-		font-size: 12px;
-		color: var(--outline-hud);
-		opacity: 0.7;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-faint);
 	}
 	.log-row2 {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: 8px;
+		column-gap: 8px;
 	}
 	.log-silver {
-		font-size: 13px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 	}
 	.log-rate, .log-dur {
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 	}
 	.log-dots {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 3px;
 		align-items: center;
 		margin-top: 2px;
@@ -412,14 +348,13 @@
 	}
 	.dots-meta {
 		font-family: 'IBM Plex Mono', ui-monospace, monospace;
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 		margin-left: 4px;
 	}
 	.log-arrow {
-		color: var(--outline-hud);
-		font-size: 14px;
-		opacity: 0.5;
+		color: var(--ink-faint);
+		font-size: var(--fs-body); line-height: var(--lh-body);
 	}
 
 	/* Detail view */
@@ -430,25 +365,28 @@
 	}
 	.detail-title {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
-		font-weight: 600;
+		font-weight: var(--fw-title);
 	}
 	.detail-when {
-		font-size: 12px;
-		color: var(--outline-hud);
-		opacity: 0.7;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-faint);
 	}
 	.delete-btn {
 		margin-left: auto;
 		background: none;
 		border: 0;
 		color: var(--outline-hud);
-		font-size: 14px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		cursor: pointer;
 	}
-	.delete-btn:hover {
+	.delete-btn:hover,
+	.delete-btn.armed {
 		color: var(--destructive);
+	}
+	.delete-btn.armed {
+		font-weight: var(--fw-title);
 	}
 	.detail-map {
 		height: 220px;
@@ -464,13 +402,13 @@
 	}
 	.legacy-label {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.2em;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+		letter-spacing: var(--ls-eyebrow);
 		color: var(--on-surface);
-		font-weight: 700;
+		font-weight: var(--fw-strong);
 	}
 	.legacy-note {
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 	}
 
@@ -489,13 +427,13 @@
 	}
 	.ledger-title {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.18em;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		letter-spacing: var(--ls-eyebrow);
 		color: var(--outline-hud);
-		font-weight: 600;
+		font-weight: var(--fw-title);
 	}
 	.ledger-meta {
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 	}
 	.ledger-rows {
@@ -522,30 +460,45 @@
 	}
 	.row-node {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--row-color);
-		letter-spacing: 0.04em;
+		letter-spacing: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.row-name {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.row-qty {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--row-color);
 		min-width: 28px;
 		text-align: right;
 	}
 	.row-silver {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 		min-width: 56px;
 		text-align: right;
+	}
+
+	/* Last in the block so it wins. A narrow list (the 378 px window with Bold on)
+	   puts the route map above the text instead of squeezing both side by side. */
+	@container (max-width: 340px) {
+		.log-row {
+			grid-template-columns: 1fr auto;
+		}
+		.log-map {
+			grid-column: 1 / -1;
+		}
+		.log-label {
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
 	}
 </style>

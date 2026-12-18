@@ -8,6 +8,7 @@
  */
 
 import { writable, get } from "svelte/store";
+import { clampSavedInt } from "$lib/utils/quantity";
 import { generateId } from "$lib/utils/id";
 import {
 	normalizeForMatch,
@@ -34,6 +35,7 @@ import { LootDedupPipeline } from "$lib/services/loot-dedup";
 import { StabilityGate } from "$lib/services/loot-stability";
 import { clearRecording, recordOcrEvent, type RecordVerdict } from "$lib/services/loot-recording";
 import { isWindowBlurred } from "$lib/services/loot-diagnostic";
+import { ownLootId, sharedLootIds } from "$lib/services/loot-shared-ids";
 import { addToInventory } from "./inventory";
 import { lootCatalogStore, getLootExactIndex, getQtyHint } from "./loot-catalog";
 import { addLootLog } from "./loot-logs";
@@ -176,8 +178,8 @@ export function finalizeCaptureSession(): CaptureLog | null {
 }
 
 /**
- * Push each matched row's `count` into the global inventory under its
- * `matchedItemId`. Unmatched / raw rows are skipped (no inventory key to
+ * Push each matched row's `count` into the global inventory, under the item
+ * its `matchedItemId` and name stand for (the store finds the row). Unmatched / raw rows are skipped (no inventory key to
  * target). Returns the number of rows actually merged so the caller can
  * surface a toast. Edited rows that the user manually linked to a catalog
  * item DO count as matched — they have `matchedItemId` set.
@@ -186,7 +188,7 @@ export function mergeMatchedRowsToInventory(rows: CapturedRow[]): { itemsMerged:
 	let itemsMerged = 0;
 	for (const r of rows) {
 		if (!r.matchedItemId || r.count <= 0) continue;
-		addToInventory(r.matchedItemId, r.count);
+		addToInventory(r.matchedItemId, r.count, r.displayName);
 		itemsMerged++;
 	}
 	return { itemsMerged };
@@ -537,7 +539,7 @@ export function renameRow(key: string, newName: string): void {
 }
 
 export function setRowCount(key: string, newCount: number): void {
-	const c = Math.max(0, Math.floor(newCount));
+	const c = clampSavedInt(newCount);
 	updateRow(key, (r) => ({ ...r, count: c, edited: true }));
 }
 
@@ -554,24 +556,45 @@ export function setRowNote(key: string, note: string): void {
 }
 
 /**
- * Pass 7.1 — manually add a catalog item as a row (`+ ADD ITEM`). Upsert: an
- * existing row with the same key gets +1; a new row starts at count 1 with
+ * Where an item picked by hand goes: the row it already has (-1 when none), the id
+ * to record, and a free key. A read finds its row by the catalog's id, so that stays
+ * the key while it is free; the second of two items that share it is keyed by its own.
+ */
+function placePick(
+	rows: CapturedRow[],
+	itemId: string,
+	displayName: string,
+): { index: number; ownId: string; key: string } {
+	const shared = sharedLootIds(get(lootCatalogStore));
+	const ownId = ownLootId(shared, itemId, displayName);
+	const index = rows.findIndex((r) =>
+		shared.has(itemId)
+			? r.matchedItemId !== undefined && ownLootId(shared, r.matchedItemId, r.displayName) === ownId
+			: r.key === itemId,
+	);
+	const taken = rows.some((r, i) => i !== index && r.key === itemId);
+	return { index, ownId, key: taken ? ownId : itemId };
+}
+
+/**
+ * Pass 7.1 — manually add a catalog item as a row (`+ ADD ITEM`). Upsert: the
+ * row the item already has gets +1; a new row starts at count 1 with
  * `edited: true` and no rawName (there was no OCR read behind it).
  */
 export function addManualRow(itemId: string, source: MatchSource, displayName: string): void {
 	captureSessionStore.update((s) => {
 		if (!s) return s;
-		const idx = s.rows.findIndex((r) => r.key === itemId);
+		const { index: idx, ownId, key } = placePick(s.rows, itemId, displayName);
 		const now = Date.now();
 		const rows = s.rows.slice();
 		if (idx !== -1) {
-			rows[idx] = { ...rows[idx], count: rows[idx].count + 1, lastSeenAt: now, edited: true };
+			rows[idx] = { ...rows[idx], matchedItemId: ownId, count: rows[idx].count + 1, lastSeenAt: now, edited: true };
 		} else {
 			rows.push({
-				key: itemId,
+				key,
 				rawName: "",
 				normalizedRawName: "",
-				matchedItemId: itemId,
+				matchedItemId: ownId,
 				matchedSource: source,
 				displayName,
 				count: 1,
@@ -584,6 +607,12 @@ export function addManualRow(itemId: string, source: MatchSource, displayName: s
 	});
 }
 
+/** The note of two rows that become one: both texts, or the only one, or none. */
+function joinNotes(a: CapturedRow, b: CapturedRow): { note?: string } {
+	const notes = [...new Set([a.note, b.note].filter((n): n is string => !!n))];
+	return notes.length > 0 ? { note: notes.join(" · ") } : {};
+}
+
 export function deleteRow(key: string): void {
 	captureSessionStore.update((s) =>
 		s ? { ...s, rows: s.rows.filter((r) => r.key !== key) } : s,
@@ -591,10 +620,10 @@ export function deleteRow(key: string): void {
 }
 
 /**
- * Link a row to a catalog item. The row's key changes to `itemId`, so if a row
- * already exists with that key (the OCR matched the same item under a different
- * raw spelling), the two rows are merged — counts sum, firstSeenAt/lastSeenAt
- * unioned. Always sets `edited: true` so future OCR events don't overwrite.
+ * Link a row to a catalog item. The row's key changes to the item's, so if the
+ * item already has a row (the OCR matched it under a different raw spelling), the
+ * two rows are merged — counts sum, firstSeenAt/lastSeenAt unioned. Always sets
+ * `edited: true` so future OCR events don't overwrite.
  */
 export function linkRowToItem(
 	key: string,
@@ -607,29 +636,32 @@ export function linkRowToItem(
 		const sourceIdx = s.rows.findIndex((r) => r.key === key);
 		if (sourceIdx === -1) return s;
 		const sourceRow = s.rows[sourceIdx];
-		const targetIdx = s.rows.findIndex((r) => r.key === itemId);
+		const others = s.rows.filter((_, i) => i !== sourceIdx);
+		const { index, ownId, key: itemKey } = placePick(others, itemId, displayName);
+		const targetRow = others[index];
 
 		let merged: CapturedRow = {
 			...sourceRow,
-			key: itemId,
-			matchedItemId: itemId,
+			key: itemKey,
+			matchedItemId: ownId,
 			matchedSource: source,
 			displayName,
 			edited: true,
 		};
 
-		if (targetIdx === -1 || targetIdx === sourceIdx) {
+		if (!targetRow) {
 			const rows = s.rows.slice();
 			rows[sourceIdx] = merged;
 			return { ...s, rows };
 		}
 
-		const targetRow = s.rows[targetIdx];
+		const targetIdx = s.rows.indexOf(targetRow);
 		merged = {
 			...merged,
 			count: sourceRow.count + targetRow.count,
 			firstSeenAt: Math.min(sourceRow.firstSeenAt, targetRow.firstSeenAt),
 			lastSeenAt: Math.max(sourceRow.lastSeenAt, targetRow.lastSeenAt),
+			...joinNotes(targetRow, sourceRow),
 		};
 
 		const rows = s.rows.filter((_, i) => i !== sourceIdx && i !== targetIdx);
@@ -641,23 +673,44 @@ export function linkRowToItem(
 	});
 }
 
-/** Revert a previously-linked row back to unmatched (raw) state. */
+/**
+ * Revert a previously-linked row back to unmatched (raw) state. A hand-added row
+ * has no OCR text to go back to, so it keeps its name. A raw row that already has
+ * the new key takes the count: two rows may never share a key.
+ */
 export function unlinkRow(key: string): void {
 	captureSessionStore.update((s) => {
 		if (!s) return s;
 		const idx = s.rows.findIndex((r) => r.key === key);
 		if (idx === -1) return s;
 		const row = s.rows[idx];
-		const newKey = unmatchedKey(row.rawName);
+		const name = row.rawName || row.displayName;
+		const newKey = unmatchedKey(name);
+		const twinIdx = s.rows.findIndex((r, i) => i !== idx && r.key === newKey);
+		if (twinIdx !== -1) {
+			const twin = s.rows[twinIdx];
+			const rows = s.rows.slice();
+			rows[twinIdx] = {
+				...twin,
+				count: twin.count + row.count,
+				firstSeenAt: Math.min(twin.firstSeenAt, row.firstSeenAt),
+				lastSeenAt: Math.max(twin.lastSeenAt, row.lastSeenAt),
+				edited: true,
+				...joinNotes(twin, row),
+			};
+			rows.splice(idx, 1);
+			return { ...s, rows };
+		}
 		const next: CapturedRow = {
 			key: newKey,
 			rawName: row.rawName,
 			normalizedRawName: row.normalizedRawName ?? normalizeForMatch(row.rawName),
-			displayName: row.rawName,
+			displayName: name,
 			count: row.count,
 			firstSeenAt: row.firstSeenAt,
 			lastSeenAt: row.lastSeenAt,
 			edited: true,
+			...(row.note ? { note: row.note } : {}),
 		};
 		const rows = s.rows.slice();
 		rows[idx] = next;

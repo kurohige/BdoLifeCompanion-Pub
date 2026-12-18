@@ -11,9 +11,12 @@
 
 import { writable, derived, get } from "svelte/store";
 import { tickStore } from "./boss-timer";
+import { generateId } from "$lib/utils/id";
 import type { RecipeCategory } from "$lib/models/recipe";
 
 export interface LiveCraftingSession {
+	/** Identity of this run: an undo only touches the run it was logged in. */
+	id: string;
 	isPaused: boolean;
 	category: RecipeCategory;
 	/** Wall-clock ms accumulated across pauses. */
@@ -30,6 +33,7 @@ export const craftingSessionStore = writable<LiveCraftingSession | null>(null);
 
 export function startCraftingSession(category: RecipeCategory): void {
 	craftingSessionStore.set({
+		id: generateId(),
 		isPaused: false,
 		category,
 		accumulatedMs: 0,
@@ -62,6 +66,15 @@ export function stopCraftingSession(): void {
 export function recordCraftInSession(crafted: number, yielded: number): void {
 	craftingSessionStore.update((s) =>
 		s ? { ...s, crafted: s.crafted + crafted, yielded: s.yielded + yielded } : s,
+	);
+}
+
+/** Take a logged craft back out of the run it was counted in. Floors at 0; a different run is left alone. */
+export function reverseCraftInSession(sessionId: string, crafted: number, yielded: number): void {
+	craftingSessionStore.update((s) =>
+		s && s.id === sessionId
+			? { ...s, crafted: Math.max(0, s.crafted - crafted), yielded: Math.max(0, s.yielded - yielded) }
+			: s,
 	);
 }
 

@@ -30,6 +30,8 @@
 		type GrindingSpot,
 	} from "$lib/stores";
 	import { m } from "$lib/paraglide/messages";
+	import { itemPanelStore, openItemPanel } from "$lib/stores/item-info";
+	import { inventoryKey } from "$lib/services/inventory-keys";
 	import { formatNumber } from "$lib/utils/format";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { Button } from "$lib/components/ui";
@@ -133,8 +135,9 @@
 	const ringOffset = $derived(RING_CIRCUMFERENCE * (1 - $grindingTimerProgress));
 	const timerActive = $derived($grindingTimerStore.isRunning || $grindingTimerStore.isPaused);
 	const hasElapsed = $derived($grindingTimerStore.totalSeconds - $grindingTimerStore.remainingSeconds > 0 || $grindingTimerStore.isFinished);
+	const nothingToLog = $derived(!hasElapsed && $totalLootCount === 0);
 	// Responsive font class: smaller for hour-format timers
-	const timerFontClass = $derived($grindingTimerDisplay.length > 5 ? "text-base" : "text-xl");
+	const timerFontClass = $derived($grindingTimerDisplay.length > 5 ? "text-fs-title" : "text-fs-figure");
 
 	// Silver/hr projection from loot value + timer elapsed (needs ≥1 min so a few
 	// seconds of runtime don't extrapolate into an absurd rate)
@@ -149,12 +152,12 @@
 	}
 </script>
 
-<div class="flex flex-col gap-3 h-full">
+<div class="tracker-root flex flex-col gap-3 h-full">
 	<!-- Top: Title (left) + Zone Search (right) -->
-	<div class="flex items-start gap-4">
+	<div class="tracker-top flex items-start gap-4">
 		<!-- Title -->
-		<div class="flex-shrink-0">
-			<h2 class="text-base font-bold text-foreground">{m.grinding_tracker_title()}</h2>
+		<div class="shrink-0">
+			<h2 class="text-fs-title font-bold text-foreground">{m.grinding_tracker_title()}</h2>
 		</div>
 
 		<!-- Zone Search & Selection (right side) -->
@@ -163,10 +166,11 @@
 				<input
 					type="text"
 					bind:value={$grindingSearchStore}
+					data-app-search
 					placeholder={m.grinding_zone_search_placeholder()}
 					onfocus={handleSearchFocus}
 					onblur={handleSearchBlur}
-					class="w-full paper-input text-foreground rounded px-2 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+					class="zone-search w-full paper-input text-foreground rounded px-2 py-1.5 text-fs-body focus:outline-hidden focus:ring-1 focus:ring-primary"
 				/>
 				{#if showDropdown && $filteredSpotsStore.length > 0}
 					<div class="absolute z-20 top-full left-0 right-0 mt-1 max-h-48 overflow-auto paper-dropdown rounded">
@@ -176,7 +180,7 @@
 								class="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-secondary/50 transition-colors text-left"
 							>
 								<img src={"/" + spot.image} alt="" class="w-8 h-8 rounded object-cover icon-frame" />
-								<span class="text-xs text-foreground">{spot.name}</span>
+								<span class="text-fs-body text-foreground">{spot.name}</span>
 							</button>
 						{/each}
 					</div>
@@ -186,10 +190,10 @@
 			{#if $selectedSpotStore}
 				<div class="flex items-center gap-2 bg-card border-l-2 border-l-primary border-y border-r border-outline-variant rounded px-2 py-1">
 					<img src={"/" + $selectedSpotStore.image} alt="" class="w-8 h-8 rounded object-cover icon-frame" />
-					<span class="text-xs font-bold text-foreground truncate flex-1">{$selectedSpotStore.name}</span>
+					<span class="text-fs-body font-bold text-foreground truncate flex-1">{$selectedSpotStore.name}</span>
 					<button
 						onclick={clearSpot}
-						class="text-[12px] text-muted-foreground hover:text-destructive transition-colors"
+						class="text-fs-meta text-muted-foreground hover:text-destructive transition-colors"
 						title={m.grinding_change_spot()}
 					>
 						✕
@@ -200,9 +204,9 @@
 	</div>
 
 	<!-- Main two-column layout -->
-	<div class="flex gap-4 flex-1 min-h-0">
+	<div class="tracker-cols flex gap-4 flex-1 min-h-0">
 		<!-- LEFT: Timer Component -->
-		<div class="w-[210px] flex-shrink-0 flex flex-col items-center gap-2">
+		<div class="tracker-left w-[210px] shrink-0 flex flex-col items-center gap-2">
 			<!-- Ring Timer -->
 			<div class="relative w-[110px] h-[100px]">
 				<svg viewBox="0 0 110 100" class="w-full h-full">
@@ -239,12 +243,12 @@
 			</div>
 
 			<!-- Session Timer Label -->
-			<p class="text-[12px] text-muted-foreground uppercase tracking-wider font-bold">{m.grinding_timer_session()}</p>
+			<p class="text-fs-eyebrow text-muted-foreground uppercase tracking-eyebrow font-bold">{m.grinding_timer_session()}</p>
 
 			<!-- Minutes / Seconds Inputs -->
 			<div class="flex gap-3">
 				<div class="flex flex-col items-center">
-					<span class="text-[12px] text-muted-foreground">{m.grinding_timer_minutes()}</span>
+					<span class="text-fs-meta text-muted-foreground">{m.grinding_timer_minutes()}</span>
 					<input
 						type="text"
 						inputmode="numeric"
@@ -256,11 +260,11 @@
 							else if (e.currentTarget.value === '') setGrindingTimerMinutes(0);
 						}}
 						disabled={$grindingTimerStore.isRunning}
-						class="w-[50px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-lg font-mono text-center focus:outline-none focus:ring-1 focus:ring-primary no-spinner disabled:opacity-50"
+						class="w-[50px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-fs-figure font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner"
 					/>
 				</div>
 				<div class="flex flex-col items-center">
-					<span class="text-[12px] text-muted-foreground">{m.grinding_timer_seconds()}</span>
+					<span class="text-fs-meta text-muted-foreground">{m.grinding_timer_seconds()}</span>
 					<input
 						type="text"
 						inputmode="numeric"
@@ -272,7 +276,7 @@
 							else if (e.currentTarget.value === '') setGrindingTimerSeconds(0);
 						}}
 						disabled={$grindingTimerStore.isRunning}
-						class="w-[50px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-lg font-mono text-center focus:outline-none focus:ring-1 focus:ring-primary no-spinner disabled:opacity-50"
+						class="w-[50px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-fs-figure font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner"
 					/>
 				</div>
 			</div>
@@ -280,56 +284,49 @@
 			<!-- Preset Buttons (additive — each click adds time) -->
 			<div class="grid grid-cols-3 gap-1">
 				{#each PRESETS as preset}
-					<button
-						onclick={() => setGrindingTimerPreset(preset.mins)}
-						class="px-2 py-1 text-[12.5px] bg-secondary border border-border rounded hover:bg-primary hover:text-primary-foreground transition-colors"
-					>
+					<Button variant="secondary" size="sm" class="px-2!" onclick={() => setGrindingTimerPreset(preset.mins)}>
 						{preset.label}
-					</button>
+					</Button>
 				{/each}
 			</div>
 
-			<!-- Timer Controls: Play/Pause, Stop, Reset -->
-			<div class="flex gap-3 justify-center mt-1">
-				<!-- Play / Pause -->
-				<button
+			<!-- Timer Controls: one labelled Start / Pause / Resume, then Stop and Reset -->
+			<div class="flex gap-2 items-center justify-center mt-1">
+				<Button
+					variant="primary"
 					onclick={handleTimerToggle}
-					class="w-6 h-6 flex items-center justify-center rounded bg-secondary border border-border hover:border-primary transition-colors {$grindingTimerStore.isRunning ? 'text-cyan' : 'text-foreground'}"
-					title={$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_timer_start()}
+					disabled={!timerActive && !$grindingTimerStore.isFinished && $grindingTimerStore.minutes * 60 + $grindingTimerStore.seconds <= 0}
+					title={!timerActive && $grindingTimerStore.minutes * 60 + $grindingTimerStore.seconds <= 0 ? m.grinding_timer_set_time_hint() : undefined}
 				>
-					{#if $grindingTimerStore.isRunning}
-						<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-					{:else}
-						<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-					{/if}
-				</button>
+					{$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_start_session()}
+				</Button>
 				<!-- Stop -->
-				<button
+				<Button variant="secondary" size="sm"
 					onclick={handleStopTimer}
 					disabled={!timerActive && !$grindingTimerStore.isFinished}
-					class="w-6 h-6 flex items-center justify-center rounded bg-secondary border border-border hover:border-destructive transition-colors disabled:opacity-30"
+					aria-label={m.grinding_timer_stop()}
 					title={m.grinding_timer_stop()}
 				>
 					<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor"><rect x="5" y="5" width="14" height="14"/></svg>
-				</button>
+				</Button>
 				<!-- Reset -->
-				<button
+				<Button variant="secondary" size="sm"
 					onclick={() => resetGrindingTimer()}
 					disabled={$grindingTimerStore.isRunning}
-					class="w-6 h-6 flex items-center justify-center rounded bg-secondary border border-border hover:border-primary transition-colors disabled:opacity-30"
+					aria-label={m.grinding_timer_reset()}
 					title={m.grinding_timer_reset()}
 				>
 					<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
-				</button>
+				</Button>
 			</div>
 		</div>
 
 		<!-- RIGHT: Loot List -->
 		<div class="flex-1 min-w-0 flex flex-col">
 			{#if $selectedSpotStore}
-				<div class="flex items-center justify-between mb-1">
+				<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1">
 					<div class="flex items-center gap-2">
-						<p class="text-[12px] text-muted-foreground uppercase tracking-wider font-bold">
+						<p class="text-fs-eyebrow text-muted-foreground uppercase tracking-eyebrow font-bold">
 							{m.grinding_items_header({ count: $selectedSpotStore.loot.length })} <span class="text-foreground font-mono">{$totalLootCount}</span>
 						</p>
 						<Button
@@ -346,21 +343,29 @@
 							{/if}
 						</Button>
 						{#if fetchPriceError}
-							<span class="text-[12px] text-destructive">{fetchPriceError}</span>
+							<span class="text-fs-body text-destructive">{fetchPriceError}</span>
 						{/if}
 					</div>
-					<div class="flex gap-2 text-[10.5px] text-muted-foreground/60 uppercase">
+					<!-- Same widths, gap and right inset as the inputs of a row, so each header sits over its input, wrapped or not. -->
+					<div class="flex gap-1.5 ml-auto pr-[7px] text-fs-eyebrow text-muted-foreground uppercase tracking-eyebrow">
 						<span class="w-[42px] text-center">{m.grinding_col_qty()}</span>
-						<span class="w-[58px] text-center">{m.grinding_col_value()}</span>
+						<span class="w-[70px] text-center">{m.grinding_col_value()}</span>
 					</div>
 				</div>
 				<div class="flex-1 min-h-0 overflow-auto space-y-0.5">
 					{#each $selectedSpotItems as item (item.id)}
 						{@const count = $lootCountsStore.get(item.id) ?? 0}
 						{@const value = $lootValuesStore.get(item.id) ?? 0}
-						<div class="flex items-center gap-1.5 border border-border {gradeColor(item.grade)} border-l-2 rounded px-1.5 py-0.5">
-							<img src={"/" + item.image} alt="" class="w-9 h-9 rounded object-contain flex-shrink-0 icon-frame" />
-							<span class="text-[12.5px] text-foreground truncate flex-1">{item.name}</span>
+						<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border border-border {gradeColor(item.grade)} border-l-2 rounded px-1.5 py-0.5">
+							<button
+								type="button"
+								class="item-trigger icon-frame w-9 h-9 rounded shrink-0 {$itemPanelStore?.originKey === inventoryKey(item.name) ? 'is-open' : ''}"
+								onclick={(e) => openItemPanel(item.name, e.currentTarget)}
+								aria-label={m.item_panel_open({ name: item.name })}
+								aria-expanded={$itemPanelStore?.originKey === inventoryKey(item.name) ? "true" : undefined}
+							><img src={"/" + item.image} alt="" class="w-full h-full rounded object-contain block" /></button>
+							<span class="text-fs-body text-foreground truncate flex-1 min-w-[7rem]" title={item.name}>{item.name}</span>
+							<span class="flex items-center gap-1.5 ml-auto">
 							<input
 								type="text"
 								inputmode="numeric"
@@ -368,7 +373,7 @@
 								value={count || ""}
 								placeholder="0"
 								oninput={(e) => handleLootChange(item.id, e.currentTarget.value)}
-								class="w-[42px] bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-[12.5px] font-mono text-center focus:outline-none focus:ring-1 focus:ring-primary no-spinner"
+								class="w-[42px] bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-fs-body font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner"
 							/>
 							<input
 								type="text"
@@ -376,8 +381,9 @@
 								value={value ? formatNumber(value) : ""}
 								placeholder={m.grinding_silver_placeholder()}
 								oninput={(e) => handleLootValueChange(item.id, e.currentTarget.value)}
-								class="w-[70px] bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-[12.5px] font-mono text-center focus:outline-none focus:ring-1 focus:ring-accent/50 no-spinner"
+								class="w-[70px] bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-fs-body font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-accent/50 no-spinner"
 							/>
+							</span>
 						</div>
 					{/each}
 				</div>
@@ -385,8 +391,8 @@
 				<div class="flex-1 flex items-center justify-center text-center text-muted-foreground">
 					<div>
 						<img src="/icons/grinding.png" alt={m.grinding_alt_image()} class="h-11 w-auto mx-auto mb-1 opacity-90" />
-						<p class="text-sm">{m.grinding_select_zone()}</p>
-						<p class="text-[12px] mt-1">{m.grinding_search_zones_above({ count: $grindingDataStore?.total_spots ?? 0 })}</p>
+						<p class="text-fs-body">{m.grinding_select_zone()}</p>
+						<p class="text-fs-body mt-1">{m.grinding_search_zones_above({ count: $grindingDataStore?.total_spots ?? 0 })}</p>
 					</div>
 				</div>
 			{/if}
@@ -395,10 +401,10 @@
 
 	<!-- Bottom Bar: AP/DP + Total Value + Log Session -->
 	{#if $selectedSpotStore}
-		<div class="flex items-end gap-3 paper-card rounded p-2">
+		<div class="flex flex-wrap items-end gap-x-3 gap-y-2 paper-card rounded p-2">
 			<div class="flex gap-3">
 				<div>
-					<label for="ap-input" class="text-[12px] text-muted-foreground">{m.grinding_ap_label()}</label>
+					<label for="ap-input" class="text-fs-meta text-muted-foreground">{m.grinding_ap_label()}</label>
 					<input
 						id="ap-input"
 						type="text"
@@ -406,11 +412,11 @@
 						pattern="[0-9]*"
 						bind:value={ap}
 						placeholder="0"
-						class="w-[60px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-xs font-mono text-center focus:outline-none focus:ring-1 focus:ring-primary no-spinner"
+						class="w-[60px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-fs-body font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner"
 					/>
 				</div>
 				<div>
-					<label for="dp-input" class="text-[12px] text-muted-foreground">{m.grinding_dp_label()}</label>
+					<label for="dp-input" class="text-fs-meta text-muted-foreground">{m.grinding_dp_label()}</label>
 					<input
 						id="dp-input"
 						type="text"
@@ -418,35 +424,51 @@
 						pattern="[0-9]*"
 						bind:value={dp}
 						placeholder="0"
-						class="w-[60px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-xs font-mono text-center focus:outline-none focus:ring-1 focus:ring-primary no-spinner"
+						class="w-[60px] bg-secondary text-foreground border border-border rounded px-1 py-1 text-fs-body font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner"
 					/>
 				</div>
 				{#if $totalLootValue > 0}
 					<div>
-						<span class="text-[12px] text-muted-foreground">{m.grinding_total_silver()}</span>
-						<p class="text-xs font-bold font-mono text-foreground">{formatSilver($totalLootValue)}</p>
+						<span class="text-fs-meta text-muted-foreground">{m.grinding_total_silver()}</span>
+						<p class="text-fs-body font-bold font-mono text-foreground">{formatSilver($totalLootValue)}</p>
 					</div>
 					{#if silverPerHour > 0}
 						<div>
-							<span class="text-[12px] text-muted-foreground">{m.grinding_silver_per_hour()}</span>
-							<p class="text-xs font-bold font-mono text-foreground">{formatSilverShort(silverPerHour)}</p>
+							<span class="text-fs-meta text-muted-foreground">{m.grinding_silver_per_hour()}</span>
+							<p class="text-fs-body font-bold font-mono text-foreground">{formatSilverShort(silverPerHour)}</p>
 						</div>
 					{/if}
 				{/if}
 			</div>
 			<div class="flex-1"></div>
-			<Button
-				variant="primary"
-				onclick={handleEndSession}
-				disabled={!hasElapsed && $totalLootCount === 0}
-			>
-				{m.grinding_log_session()}
-			</Button>
+			<div class="flex flex-col items-end gap-1 max-w-[180px] ml-auto">
+				<Button
+					variant="primary"
+					onclick={handleEndSession}
+					disabled={nothingToLog}
+					title={nothingToLog ? m.log_session_empty_hint() : undefined}
+					aria-describedby={nothingToLog ? "grind-log-hint" : undefined}
+				>
+					{m.grinding_log_session()}
+				</Button>
+				{#if nothingToLog}
+					<p id="grind-log-hint" class="text-fs-meta text-right leading-tight" style="color: var(--ink-muted)">{m.log_session_empty_hint()}</p>
+				{/if}
+			</div>
 		</div>
 	{/if}
 </div>
 
 <style>
+	/* Narrow pane (378 CSS px window, Bold): title over search, timer over loot list,
+	   so no column drops to one word per line. Shared breakpoint 460. */
+	.tracker-root { container-type: inline-size; }
+	@container (max-width: 460px) {
+		.tracker-top { flex-direction: column; gap: 6px; align-items: stretch; }
+		.tracker-cols { flex-direction: column; flex: 0 0 auto; }
+		.tracker-left { width: 100%; }
+	}
+	.zone-search::placeholder { color: var(--ink-faint); }
 	/* Smooth linear transition when timer is running (continuous arc) */
 	.timer-ring-running {
 		transition: stroke-dashoffset 1s linear;

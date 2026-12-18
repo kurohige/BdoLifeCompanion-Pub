@@ -77,6 +77,8 @@ export interface NotesData {
 	schema_version: number;
 	categories: NoteCategory[];
 	notes: Note[];
+	/** Text in the "Write a note..." box that was not entered yet, as typed. Absent when empty. */
+	draft?: string;
 }
 
 /**

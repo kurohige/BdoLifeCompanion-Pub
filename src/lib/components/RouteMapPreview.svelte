@@ -2,6 +2,7 @@
 	import { islandsDataStore, barterMapLayoutStore } from "$lib/stores";
 	import type { IslandNode } from "$lib/models/bartering";
 	import { m } from "$lib/paraglide/messages";
+	import { routeMapAria } from "$lib/utils/count-labels";
 
 	interface Props {
 		visitedNodeIds: string[];
@@ -68,6 +69,9 @@
 	let polyPoints = $derived(visitedNodes.map((n) => `${n.x},${n.y}`).join(" "));
 
 	let dotRadius = $derived(Math.max(3, Math.min(viewBox.w, viewBox.h) * 0.012));
+	// Map labels are never smaller than 11 screen px: the viewBox scales SVG units, so
+	// the floor is converted back into units.
+	let labelSize = $derived(Math.max(dotRadius * 2.2, 11 / Math.min(width / viewBox.w, height / viewBox.h)));
 </script>
 
 <div class="map-preview" style:width="{width}px" style:height="{height}px">
@@ -75,7 +79,7 @@
 		viewBox="{viewBox.x} {viewBox.y} {viewBox.w} {viewBox.h}"
 		preserveAspectRatio="xMidYMid meet"
 		role="img"
-		aria-label={m.route_map_aria({ stops: visitedNodes.length })}
+		aria-label={routeMapAria(visitedNodes.length)}
 	>
 		{#if visitedNodes.length > 1}
 			<polyline
@@ -102,8 +106,8 @@
 						x={n.x}
 						y={n.y + dotRadius * 2.5}
 						text-anchor="middle"
-						font-size={dotRadius * 2.2}
-						font-family="Space Grotesk, system-ui"
+						font-size={labelSize}
+						font-family="IBM Plex Sans, system-ui"
 						font-weight="600"
 						fill="var(--outline-hud)"
 						style="text-transform: uppercase;"

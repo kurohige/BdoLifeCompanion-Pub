@@ -4,7 +4,9 @@
  * Opens the `/note` route as a small always-on-top Tauri window holding ONE
  * note at a time — which note lives in `note_editing_id` (settings). The list
  * window writes that id; the editor watches it and swaps its contents in place,
- * so opening a second note is not a window reload.
+ * so opening a second note is not a window reload. Each webview has its own
+ * settings store: the id reaches the editor through `settings-changed`
+ * (stores/settings.ts), never by sharing the store.
  *
  * Copied from `scratchpad-window.ts` and deliberately NOT merged with it. The
  * two differ in the one place that matters: the scratchpad's destroy handler
@@ -18,8 +20,9 @@ import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { get } from "svelte/store";
 
-import { settingsStore, setNoteWin, setNoteEditingId } from "$lib/stores/settings";
-import { positionIsOnScreen } from "./window-bounds";
+import { flushNotes } from "$lib/stores/notes";
+import { settingsStore, setNoteWin, setNoteEditingId, flushSettings } from "$lib/stores/settings";
+import { clampToWorkArea, monitorWorkArea, clampRectToArea, positionIsOnScreen } from "./window-bounds";
 
 const LABEL = "note-editor";
 const DEFAULT_W = 380;
@@ -66,10 +69,19 @@ function schedulePersistBounds(win: WebviewWindow): void {
  * editor is only ever opened by a deliberate click.
  */
 export async function openNoteEditor(noteId: string): Promise<void> {
+	// A note created a moment ago sits in the notes store's 300ms debounce: write
+	// it first, so the editor's notes reload usually lands before it hears the
+	// new id. Not enough alone (the reload is async): the editor also waits for
+	// a held id it does not have yet (note-editor-follow.ts).
+	await flushNotes();
 	// The id goes first either way: the editor watches it, so an existing
 	// window swaps contents the moment settings change, and a cold window
 	// finds the right note as soon as it reads settings.
 	setNoteEditingId(noteId);
+	// The editor runs its own settings store and hears about the id through
+	// `settings-changed`, which only fires once the change is written: write
+	// it now rather than after the 500ms debounce, so the swap is immediate.
+	void flushSettings();
 
 	const existing = await WebviewWindow.getByLabel(LABEL).catch(() => null);
 	if (existing) {
@@ -110,8 +122,11 @@ export async function openNoteEditor(noteId: string): Promise<void> {
 			? await positionIsOnScreen(saved.x, saved.y, saved.w, saved.h)
 			: false;
 		if (saved && savedUsable) {
-			await win.setPosition(new PhysicalPosition(Math.round(saved.x), Math.round(saved.y))).catch(() => undefined);
-			await win.setSize(new PhysicalSize(Math.round(saved.w), Math.round(saved.h))).catch(() => undefined);
+			// Usable means a slice is reachable; pull the whole window inside the
+			// work area so no edge sits behind the taskbar or off-screen.
+			const r = await clampToWorkArea({ x: saved.x, y: saved.y, w: saved.w, h: saved.h });
+			await win.setPosition(new PhysicalPosition(r.x, r.y)).catch(() => undefined);
+			await win.setSize(new PhysicalSize(r.w, r.h)).catch(() => undefined);
 		} else {
 			if (saved) {
 				console.warn("Saved note editor position is off-screen; using the default:", saved.x, saved.y);
@@ -123,13 +138,20 @@ export async function openNoteEditor(noteId: string): Promise<void> {
 			const mon = await currentMonitor().catch(() => null);
 			if (mon) {
 				const scale = mon.scaleFactor || 1;
-				const x = mon.position.x + mon.size.width - Math.round((DEFAULT_W + 340) * scale) - 24;
-				const y = mon.position.y + mon.size.height - Math.round(DEFAULT_H * scale) - 24;
-				await win.setPosition(new PhysicalPosition(x, y)).catch(() => undefined);
+				const w = saved ? Math.round(saved.w) : Math.round(DEFAULT_W * scale);
+				const h = saved ? Math.round(saved.h) : Math.round(DEFAULT_H * scale);
+				// The WORK area, not the full monitor: the taskbar sits inside the
+				// monitor bounds, so a 24px inset from them can land behind it.
+				const area = monitorWorkArea(mon);
+				const r = clampRectToArea(
+					{ x: area.x + area.w - w - Math.round(340 * scale) - 24, y: area.y + area.h - h - 24, w, h },
+					area,
+				);
+				await win.setPosition(new PhysicalPosition(r.x, r.y)).catch(() => undefined);
+				await win.setSize(new PhysicalSize(r.w, r.h)).catch(() => undefined);
 			}
 		}
-		unlisteners.push(await win.onMoved(() => schedulePersistBounds(win)));
-		unlisteners.push(await win.onResized(() => schedulePersistBounds(win)));
+		await attachBoundsListeners(win);
 	});
 
 	win.once("tauri://error", (e) => {
@@ -141,12 +163,39 @@ export async function openNoteEditor(noteId: string): Promise<void> {
 	// Closing the editor closes the editor. Unlike the scratchpad's handler
 	// this re-attaches NOTHING — it just drops the held note so the list
 	// clears its EDITING marker and releases the frozen sort.
+	await attachDestroyListener(win);
+}
+
+async function attachBoundsListeners(win: WebviewWindow): Promise<void> {
+	unlisteners.push(await win.onMoved(() => schedulePersistBounds(win)));
+	unlisteners.push(await win.onResized(() => schedulePersistBounds(win)));
+}
+
+async function attachDestroyListener(win: WebviewWindow): Promise<void> {
 	unlisteners.push(
 		await win.once("tauri://destroyed", () => {
 			cleanupListeners();
 			setNoteEditingId(null);
 		}),
 	);
+}
+
+/**
+ * Take over an editor that another webview opened. The listeners live in the
+ * webview that ran `openNoteEditor`; when that is the detached pad and the pad
+ * closes first, they die with it and the editor stops saving its bounds and
+ * never clears `note_editing_id`. The main window (which outlives the pad)
+ * calls this from the pad's destroyed handler. A no-op when this webview
+ * already owns listeners or no editor is open.
+ */
+export async function adoptOpenNoteEditor(): Promise<void> {
+	if (unlisteners.length > 0) return;
+	const win = await WebviewWindow.getByLabel(LABEL).catch(() => null);
+	if (!win) return;
+	// Whatever the pad's debounce never got to write.
+	await persistBounds(win);
+	await attachBoundsListeners(win);
+	await attachDestroyListener(win);
 }
 
 /** Close the editor window (the destroyed listener clears the held note). */
@@ -156,9 +205,33 @@ export async function closeNoteEditor(): Promise<void> {
 }
 
 /**
+ * Write a bounds change still inside its 400ms debounce now. The window and its
+ * listeners stay as they are (Windows may be shutting down, or may not).
+ */
+export async function saveNoteEditorBoundsNow(): Promise<void> {
+	if (boundsTimeout === null) return;
+	clearTimeout(boundsTimeout);
+	boundsTimeout = null;
+	const win = await WebviewWindow.getByLabel(LABEL).catch(() => null);
+	if (win) await persistBounds(win);
+}
+
+/**
+ * First step of app exit, in WHICHEVER webview opened the editor (the main
+ * window or the detached pad — the listeners live where `openNoteEditor` ran).
+ * Writes a bounds change still inside its 400ms debounce, then drops the
+ * listeners so the coming destroy does not clear `note_editing_id`.
+ */
+export async function releaseNoteEditorForExit(): Promise<void> {
+	const bounds = saveNoteEditorBoundsNow();
+	cleanupListeners();
+	await bounds;
+}
+
+/**
  * App-exit teardown: destroy the window WITHOUT the destroy-handler side
  * effects, so `note_editing_id` survives and the editor reopens on the same
- * note next launch.
+ * note next launch. Call `releaseNoteEditorForExit` first.
  */
 export async function teardownNoteEditorForExit(): Promise<void> {
 	cleanupListeners();

@@ -18,9 +18,9 @@
 	];
 
 	const STATUS_COLORS: Record<SailorStatus, string> = {
-		below_average: "text-red-400",
-		average: "text-yellow-400",
-		above_average: "text-green-400",
+		below_average: "text-destructive",
+		average: "text-[color:var(--amber-ink)]",
+		above_average: "text-[color:var(--live-ink)]",
 	};
 
 	// Add form state
@@ -99,10 +99,10 @@
 	}
 </script>
 
-<div class="space-y-3">
+<div class="sailor-root space-y-3">
 	<!-- Header + Add Button -->
 	<div class="flex items-center justify-between">
-		<h3 class="text-xs font-headline font-bold text-foreground uppercase tracking-wider">{m.bartering_sailors_roster()}</h3>
+		<h3 class="text-fs-title font-headline font-bold text-foreground">{m.bartering_sailors_roster()}</h3>
 		<Button variant="secondary" size="sm" onclick={() => showAddForm = !showAddForm}>
 			{showAddForm ? m.bartering_sailors_cancel() : m.bartering_sailors_add()}
 		</Button>
@@ -111,38 +111,38 @@
 	<!-- Add Sailor Form -->
 	{#if showAddForm}
 		<div class="paper-card p-3 space-y-2">
-			<div class="flex gap-2">
-				<div class="flex-1">
-					<span class="text-[12px] text-muted-foreground">{m.bartering_sailors_name()}</span>
+			<div class="flex flex-wrap gap-2">
+				<div class="flex-1 min-w-[8rem]">
+					<span class="text-fs-meta text-muted-foreground">{m.bartering_sailors_name()}</span>
 					<input
 						type="text"
 						bind:value={newName}
 						placeholder={m.bartering_sailors_name_placeholder()}
-						class="paper-input text-[12.5px] px-2 py-1 w-full"
+						class="paper-input text-fs-body px-2 py-1 w-full"
 					/>
 				</div>
 				<div class="w-16">
-					<span class="text-[12px] text-muted-foreground">{m.bartering_sailors_level()}</span>
+					<span class="text-fs-meta text-muted-foreground">{m.bartering_sailors_level()}</span>
 					<input
 						type="number"
 						bind:value={newLevel}
 						min="1" max="10"
-						class="paper-input text-[12.5px] px-2 py-1 w-full no-spinner"
+						class="paper-input text-fs-body px-2 py-1 w-full no-spinner"
 					/>
 				</div>
 				<div class="w-16">
-					<span class="text-[12px] text-muted-foreground">{m.bartering_sailors_speed()}</span>
+					<span class="text-fs-meta text-muted-foreground">{m.bartering_sailors_speed()}</span>
 					<input
 						type="number"
 						bind:value={newSpeed}
 						step="0.1" min="0"
 						placeholder="0.0"
-						class="paper-input text-[12.5px] px-2 py-1 w-full no-spinner"
+						class="paper-input text-fs-body px-2 py-1 w-full no-spinner"
 					/>
 				</div>
 				<div class="w-24">
-					<span class="text-[12px] text-muted-foreground">{m.bartering_sailors_status()}</span>
-					<select bind:value={newStatus} class="paper-input text-[12.5px] px-1 py-1 w-full">
+					<span class="text-fs-meta text-muted-foreground">{m.bartering_sailors_status()}</span>
+					<select bind:value={newStatus} class="paper-input text-fs-body px-1 py-1 w-full">
 						{#each STATUS_OPTIONS as opt}
 							<option value={opt.value}>{opt.label()}</option>
 						{/each}
@@ -160,14 +160,22 @@
 	<!-- Sailor Table -->
 	{#if $sailorRosterStore.length === 0}
 		<div class="text-center py-6">
-			<p class="text-[32px] mb-1 opacity-30">&#9881;</p>
-			<p class="text-[12.5px] text-muted-foreground">{m.bartering_sailors_empty_title()}</p>
-			<p class="text-[12px] text-muted-foreground/60 mt-1">{m.bartering_sailors_empty_subtitle()}</p>
+			<img src="/icons/bartering.png" alt="" class="h-11 w-auto mx-auto mb-2" />
+			<p class="text-fs-meta text-muted-foreground">{m.bartering_sailors_empty_title()}</p>
+			<p class="text-fs-meta text-[var(--ink-faint)] mt-1">{m.bartering_sailors_empty_subtitle()}</p>
+			{#if !showAddForm}
+				<div class="mt-3">
+					<Button variant="primary" size="sm" onclick={() => (showAddForm = true)}>
+						{m.bartering_sailors_add()}
+					</Button>
+				</div>
+			{/if}
 		</div>
 	{:else}
-		<div class="paper-card overflow-hidden">
+		<div class="paper-card sailor-table-wrap">
+			<div class="sailor-table">
 			<!-- Table Header -->
-			<div class="grid grid-cols-[1fr_50px_55px_70px_60px_55px_30px] gap-1 px-3 py-1.5 border-b border-outline-variant/10 text-[12px] text-muted-foreground uppercase tracking-wider">
+			<div class="grid grid-cols-[1fr_50px_55px_70px_60px_55px_30px] gap-1 px-3 py-1.5 border-b text-fs-meta text-muted-foreground">
 				<span>{m.bartering_sailors_name()}</span>
 				<span class="text-center">{m.bartering_sailors_level()}</span>
 				<span class="text-center">{m.bartering_sailors_speed()}</span>
@@ -180,7 +188,7 @@
 			<!-- Sailor Rows -->
 			{#each $sailorRosterStore as sailor (sailor.id)}
 				{@const proj = projectSpeed(sailor.level, sailor.speed, sailor.status)}
-				<div class="grid grid-cols-[1fr_50px_55px_70px_60px_55px_30px] gap-1 px-3 py-1.5 items-center border-b border-outline-variant/5 hover:bg-white/[0.02] group">
+				<div class="grid grid-cols-[1fr_50px_55px_70px_60px_55px_30px] gap-1 px-3 py-1.5 items-center border-b hover:bg-white/[0.02] group">
 					<!-- Name (editable on click) -->
 					{#if editingId === sailor.id}
 						<input
@@ -188,12 +196,12 @@
 							value={sailor.name}
 							onchange={(e) => updateSailor(sailor.id, { name: (e.target as HTMLInputElement).value })}
 							onblur={() => editingId = null}
-							class="paper-input text-[12.5px] px-1 py-0.5"
+							class="paper-input text-fs-body px-1 py-0.5"
 						/>
 					{:else}
 						<button
 							type="button"
-							class="text-[12.5px] text-foreground cursor-pointer hover:text-primary text-left bg-transparent border-0 p-0"
+							class="text-fs-body text-foreground cursor-pointer hover:text-primary text-left bg-transparent border-0 p-0"
 							onclick={() => editingId = sailor.id}
 							title={m.bartering_sailors_edit_name()}
 						>{sailor.name}</button>
@@ -205,7 +213,7 @@
 						value={sailor.level}
 						onchange={(e) => handleLevelChange(sailor.id, (e.target as HTMLInputElement).value)}
 						min="1" max="10"
-						class="paper-input text-[12px] font-mono px-1 py-0.5 w-full text-center no-spinner"
+						class="paper-input text-fs-body font-mono px-1 py-0.5 w-full text-center no-spinner"
 					/>
 
 					<!-- Speed -->
@@ -214,14 +222,14 @@
 						value={sailor.speed}
 						onchange={(e) => handleSpeedChange(sailor.id, (e.target as HTMLInputElement).value)}
 						step="0.1" min="0"
-						class="paper-input text-[12px] font-mono px-1 py-0.5 w-full text-center no-spinner"
+						class="paper-input text-fs-body font-mono px-1 py-0.5 w-full text-center no-spinner"
 					/>
 
 					<!-- Status -->
 					<select
 						value={sailor.status}
 						onchange={(e) => handleStatusChange(sailor.id, (e.target as HTMLSelectElement).value)}
-						class="paper-input text-[12px] px-0.5 py-0.5 w-full {STATUS_COLORS[sailor.status]}"
+						class="paper-input text-fs-body px-0.5 py-0.5 w-full {STATUS_COLORS[sailor.status]}"
 					>
 						{#each STATUS_OPTIONS as opt}
 							<option value={opt.value}>{opt.label()}</option>
@@ -229,23 +237,24 @@
 					</select>
 
 					<!-- Projected Likely -->
-					<span class="text-[12px] font-mono text-center text-foreground">{proj.likely.toFixed(1)}</span>
+					<span class="text-fs-body font-mono text-center text-foreground">{proj.likely.toFixed(1)}</span>
 
 					<!-- Projected Max -->
-					<span class="text-[12px] font-mono text-center text-foreground">{proj.max.toFixed(1)}</span>
+					<span class="text-fs-body font-mono text-center text-foreground">{proj.max.toFixed(1)}</span>
 
 					<!-- Delete -->
 					<button
 						onclick={() => removeSailor(sailor.id)}
-						class="text-[12px] text-destructive/50 hover:text-destructive opacity-0 group-hover:opacity-100 transition-opacity text-center"
+						class="text-fs-body text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-center"
 						title={m.bartering_sailors_remove()}
 					>&#10005;</button>
 				</div>
 			{/each}
+			</div>
 		</div>
 
 		<!-- Summary -->
-		<div class="flex gap-4 text-[12px] text-muted-foreground px-1">
+		<div class="flex flex-wrap gap-x-4 gap-y-1 text-fs-meta text-muted-foreground px-1">
 			<span>{m.bartering_sailors_summary_count()} <span class="text-foreground font-mono">{$sailorRosterStore.length}</span></span>
 			<span>{m.bartering_sailors_summary_avg()} <span class="text-foreground font-mono">{avgSpeed.toFixed(2)}</span></span>
 			<span>{m.bartering_sailors_summary_best()} <span class="text-foreground font-mono">{bestSpeed.toFixed(1)}</span></span>
@@ -254,11 +263,11 @@
 
 	<!-- Speed Reference Table -->
 	<div class="paper-card p-3">
-		<h3 class="text-[12px] font-headline font-bold text-muted-foreground uppercase tracking-wider mb-2">{m.bartering_sailors_ref_title()}</h3>
+		<h3 class="text-fs-meta font-headline font-bold text-muted-foreground mb-2">{m.bartering_sailors_ref_title()}</h3>
 		<div class="overflow-x-auto">
-			<table class="w-full text-[12px]">
+			<table class="w-full text-fs-body">
 				<thead>
-					<tr class="border-b border-outline-variant/10">
+					<tr class="border-b">
 						<th class="text-left text-muted-foreground py-0.5">{m.bartering_sailors_level()}</th>
 						<th class="text-center text-muted-foreground py-0.5">{m.bartering_sailors_ref_min()}</th>
 						<th class="text-center text-muted-foreground py-0.5">{m.bartering_sailors_ref_median()}</th>
@@ -269,7 +278,7 @@
 				</thead>
 				<tbody>
 					{#each SAILOR_SPEED_TABLE as row}
-						<tr class="border-b border-outline-variant/5">
+						<tr class="border-b">
 							<td class="text-muted-foreground py-0.5">{m.bartering_sailors_ref_lv({ n: row.level })}</td>
 							<td class="text-center font-mono text-foreground py-0.5">{row.min}</td>
 							<td class="text-center font-mono text-foreground py-0.5">{row.median}</td>
@@ -283,3 +292,15 @@
 		</div>
 	</div>
 </div>
+
+<style>
+	.sailor-root {
+		container-type: inline-size;
+	}
+	.sailor-table-wrap {
+		overflow-x: auto;
+	}
+	.sailor-table {
+		min-width: 300px;
+	}
+</style>

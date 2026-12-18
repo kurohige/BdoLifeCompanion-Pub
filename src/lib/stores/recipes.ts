@@ -5,11 +5,12 @@
 import { writable, derived, get } from "svelte/store";
 import type { RecipeCatalog, Recipe, RecipeCategory } from "$lib/models";
 import { settingsStore } from "./settings";
+import { searchMatch } from "$lib/services/match-reason";
 
 /** All loaded recipe catalogs keyed by category */
 export const catalogsStore = writable<Map<string, RecipeCatalog>>(new Map());
 
-/** Currently active recipe category (cooking/alchemy/draughts) */
+/** Currently active recipe category (cooking/alchemy/draughts/furniture) */
 export const activeCategoryStore = writable<RecipeCategory>("cooking");
 
 /** Active catalog derived from catalogs + active category */
@@ -75,17 +76,10 @@ export const filteredRecipesStore = derived(
 
 		// Filter by search text
 		if ($searchText.trim()) {
-			const searchLower = $searchText.toLowerCase();
-			recipes = recipes.filter(
-				(r) =>
-					r.name.toLowerCase().includes(searchLower) ||
-					r.tags?.some((tag) => tag.toLowerCase().includes(searchLower)) ||
-					r.effect?.toLowerCase().includes(searchLower) ||
-					r.ingredients.some((ing) => {
-						const item = $catalog.itemFor(ing.itemId);
-						return item.name.toLowerCase().includes(searchLower);
-					})
-			);
+			// Same rule as the "uses X" line (services/match-reason.ts): name, tag, effect, main or alternative ingredient.
+			const searchLower = $searchText.trim().toLowerCase();
+			const nameOf = (id: string) => $catalog.itemFor(id).name;
+			recipes = recipes.filter((r) => searchMatch(r, searchLower, nameOf) !== null);
 		}
 
 		return recipes.sort((a, b) => a.name.localeCompare(b.name));

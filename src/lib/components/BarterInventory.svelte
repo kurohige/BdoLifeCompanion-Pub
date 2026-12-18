@@ -1,4 +1,5 @@
 <script lang="ts">
+	import QuantityInput from "./ui/QuantityInput.svelte";
 	import {
 		barterItemsStore,
 		barterInventoryStore,
@@ -7,8 +8,10 @@
 		getItemsByTier,
 	} from "$lib/stores";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
+	import { formatNumber } from "$lib/utils/format";
 	import { TIER_COLORS, type BarterTier } from "$lib/models/bartering";
 	import { m } from "$lib/paraglide/messages";
+	import { itemsText } from "$lib/utils/count-labels";
 
 	// label is a thunk so it re-translates when locale changes
 	const TIERS = ([7, 6, 5, 4, 3, 2, 1] as const).map((tier) => ({
@@ -76,23 +79,23 @@
 
 <div class="space-y-2">
 	<!-- Header: Crow Coins + Total Value -->
-	<div class="paper-card p-3 flex items-center justify-between">
+	<div class="paper-card p-3 flex flex-wrap items-center justify-between gap-2">
 		<div class="flex items-center gap-3">
 			<div>
-				<label for="crow-coins-input" class="text-[12px] text-muted-foreground">{m.bartering_inv_crow_coins()}</label>
-				<input
+				<label for="crow-coins-input" class="text-fs-meta text-muted-foreground">{m.bartering_inv_crow_coins()}</label>
+				<QuantityInput
 					id="crow-coins-input"
-					type="number"
-					bind:value={crowCoinsInput}
-					onchange={handleCrowCoinsChange}
-					min="0"
-					class="paper-input text-[12px] font-mono px-2 py-1 w-28 no-spinner"
+					value={crowCoinsInput}
+					oninput={(digits) => (crowCoinsInput = digits)}
+					oncommit={handleCrowCoinsChange}
+					fit={[8, 14]}
+					class="paper-input box-content text-fs-body font-mono px-2 py-1 min-w-0 max-w-full"
 				/>
 			</div>
 		</div>
 		<div class="text-right">
-			<p class="text-[12px] text-muted-foreground">{m.bartering_inv_total_value()}</p>
-			<p class="text-sm font-mono font-bold text-foreground">{formatSilverShort(inventoryValue.total)}</p>
+			<p class="text-fs-meta text-muted-foreground">{m.bartering_inv_total_value()}</p>
+			<p class="text-fs-body font-mono font-bold text-foreground">{formatSilverShort(inventoryValue.total)}</p>
 		</div>
 	</div>
 
@@ -109,11 +112,11 @@
 					class="w-full px-3 py-2 flex items-center justify-between hover:bg-white/[0.02] transition-colors cursor-pointer"
 				>
 					<div class="flex items-center gap-2">
-						<span class="text-[12px] {collapsed[tier] ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
-						<span class="text-xs font-headline font-bold {color}">{label()}</span>
-						<span class="text-[12px] text-muted-foreground">{m.bartering_inv_items_count({ count: tierCount })}</span>
+						<span class="text-fs-body {collapsed[tier] ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
+						<span class="text-fs-body font-headline font-bold {color}">{label()}</span>
+						<span class="text-fs-meta text-muted-foreground">{itemsText(tierCount)}</span>
 					</div>
-					<div class="flex gap-3 text-[12px]">
+					<div class="flex gap-3 text-fs-body">
 						{#if tierValue > 0}
 							<span class="text-foreground font-mono">{formatSilverShort(tierValue)}</span>
 						{/if}
@@ -122,29 +125,30 @@
 
 				<!-- Items List -->
 				{#if !collapsed[tier]}
-					<div class="border-t border-outline-variant/10">
+					<div class="border-t">
 						{#each items as item (item.id)}
 							{@const qty = $barterInventoryStore.items[item.id] ?? 0}
-							<div class="flex items-center gap-2 px-3 py-1.5 border-l-2 {border} hover:bg-white/[0.02] transition-colors">
+							<div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 border-l-2 {border} hover:bg-white/[0.02] transition-colors">
 								{#if item.image}
 									<img src="/{item.image}" alt={item.name} class="w-8 h-8 shrink-0 rounded icon-frame" />
 								{/if}
-								<span class="text-[12.5px] text-foreground flex-1">{item.name}</span>
+								<span class="text-fs-body text-foreground flex-1 min-w-[9rem]">{item.name}</span>
+<div class="flex items-center gap-2 ml-auto">
 								<button
 									onclick={() => decrementItem(item.id)}
-									class="w-5 h-5 flex items-center justify-center text-[12.5px] text-muted-foreground hover:text-foreground paper-input rounded"
+									class="w-5 h-5 flex items-center justify-center text-fs-meta text-muted-foreground hover:text-foreground paper-input rounded"
 								>-</button>
-								<input
-									type="number"
+								<QuantityInput
 									value={qty}
-									onchange={(e) => handleQuantityChange(item.id, (e.target as HTMLInputElement).value)}
-									min="0"
-									class="paper-input text-[12.5px] font-mono px-1 py-0.5 w-14 text-center no-spinner"
+									oncommit={(digits) => handleQuantityChange(item.id, digits)}
+									fit={[4, 14]}
+									class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center min-w-0 shrink"
 								/>
 								<button
 									onclick={() => incrementItem(item.id)}
-									class="w-5 h-5 flex items-center justify-center text-[12.5px] text-muted-foreground hover:text-foreground paper-input rounded"
+									class="w-5 h-5 flex items-center justify-center text-fs-meta text-muted-foreground hover:text-foreground paper-input rounded"
 								>+</button>
+</div>
 							</div>
 						{/each}
 					</div>
@@ -153,7 +157,7 @@
 		{/each}
 	{:else}
 		<div class="text-center py-6">
-			<p class="text-[12.5px] text-muted-foreground">{m.bartering_inv_loading()}</p>
+			<p class="text-fs-meta text-muted-foreground">{m.bartering_inv_loading()}</p>
 		</div>
 	{/if}
 </div>

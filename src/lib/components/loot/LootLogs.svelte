@@ -20,9 +20,14 @@
 	import { showToast } from "$lib/stores/toast";
 	import type { CaptureLog, CapturedRow, MatchSource } from "$lib/models/loot";
 	import { railClass, sourceLabel } from "$lib/utils/loot-format";
+	import { lootRowIcons } from "$lib/services/loot-shared-ids";
 	import { m } from "$lib/paraglide/messages";
+	import { lootExportedRowsText, lootRemergedText } from "$lib/utils/count-labels";
+	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
+	import { formatListDate, formatNumber } from "$lib/utils/format";
 	import { Button, StatTile } from "$lib/components/ui";
 	import LootLedgerRow from "./LootLedgerRow.svelte";
+	import ChipGroup from "../ui/ChipGroup.svelte";
 
 	let confirmingDelete = $state<string | null>(null);
 	let exportingLogId = $state<string | null>(null);
@@ -89,29 +94,23 @@
 		return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 	}
 
-	/** Short date — "1 Sep", not "01/09/2026". The year is never the question. */
+	/** Short date — "1 Sep", not "01/09/2026"; with the year when it is not this year. */
 	function fmtDate(ms: number): string {
-		const d = new Date(ms);
-		return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+		return formatListDate(ms, getCurrentLocale(), new Date());
+	}
+
+	/** Sessions saved without a name carry their start time as the label; the
+	 *  card then shows that time once, not again on the line below. */
+	function hasAutoLabel(log: CaptureLog): boolean {
+		return log.label === new Date(log.startedAt).toLocaleString();
 	}
 
 	function fmtTime(ms: number): string {
 		const d = new Date(ms);
-		return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+		return d.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit" });
 	}
 
-	const iconById = $derived.by(() => {
-		const map = new Map<string, string>();
-		for (const e of $lootCatalogStore) {
-			if (e.iconPath) map.set(`${e.source}:${e.id}`, e.iconPath);
-		}
-		return map;
-	});
-
-	function rowIcon(r: CapturedRow): string | undefined {
-		if (!r.matchedSource || !r.matchedItemId) return undefined;
-		return iconById.get(`${r.matchedSource}:${r.matchedItemId}`);
-	}
+	const rowIcon = $derived(lootRowIcons($lootCatalogStore));
 
 	/**
 	 * "grinding, gathering, 1 unmatched" — what replaces the six-dot cluster.
@@ -173,7 +172,7 @@
 		try {
 			const result = await exportLootLog(log);
 			if (result.status === "saved") {
-				showToast(m.loot_toast_export_success({ count: result.rowCount }), "success");
+				showToast(lootExportedRowsText(result.rowCount), "success");
 			} else if (result.status === "empty") {
 				showToast(m.loot_toast_export_empty(), "info");
 			}
@@ -212,7 +211,7 @@
 		const { itemsMerged } = mergeMatchedRowsToInventory(log.rows);
 		if (itemsMerged > 0) {
 			setLootLogMergedAt(log.id, Date.now());
-			showToast(m.loot_logs_remerge_done({ merged: itemsMerged }), "success");
+			showToast(lootRemergedText(itemsMerged), "success");
 		} else {
 			showToast(m.loot_logs_remerge_empty(), "info");
 		}
@@ -223,28 +222,23 @@
 	{#if !detail}
 		<!-- ========== LIST VIEW ========== -->
 
-		<div class="grid grid-cols-3 gap-2">
+		<div class="grid grid-cols-[repeat(auto-fit,minmax(96px,1fr))] gap-2">
 			<StatTile label={m.loot_logs_agg_logs()} value={String(visibleLogs.length)} />
-			<StatTile label={m.loot_logs_agg_items()} value={String(aggregate.totalQty)} />
+			<StatTile label={m.loot_logs_agg_items()} value={formatNumber(aggregate.totalQty)} />
 			<StatTile label={m.loot_logs_agg_time()} value={fmtDuration(aggregate.totalSeconds)} />
 		</div>
 
-		<div class="loot-filter-chips">
-			{#each [
-				{ id: "all" as const,   label: m.loot_logs_range_all() },
-				{ id: "today" as const, label: m.loot_logs_range_today() },
-				{ id: "week" as const,  label: m.loot_logs_range_week() },
-				{ id: "month" as const, label: m.loot_logs_range_month() },
-			] as opt}
-				<button
-					class="loot-filter-chip"
-					class:loot-filter-chip-active={range === opt.id}
-					onclick={() => lootLogsRangeStore.set(opt.id)}
-				>
-					{opt.label}
-				</button>
-			{/each}
-		</div>
+		<ChipGroup
+			label={m.dashboard_range_aria()}
+			items={[
+				{ id: "all", label: m.loot_logs_range_all() },
+				{ id: "today", label: m.loot_logs_range_today() },
+				{ id: "week", label: m.loot_logs_range_week() },
+				{ id: "month", label: m.loot_logs_range_month() },
+			]}
+			value={range}
+			onSelect={(id) => lootLogsRangeStore.set(id as typeof range)}
+		/>
 
 		<!-- name 1fr | items 92 | rows 62 | elapsed 92 -->
 		<div class="loot-logs-rows">
@@ -260,19 +254,21 @@
 						onclick={() => openDetail(log.id)}
 					>
 						<div class="loot-log-name">
-							<div class="loot-log-title">{log.label}</div>
+							<div class="loot-log-title" title={hasAutoLabel(log) ? undefined : log.label}>
+								{hasAutoLabel(log) ? `${fmtDate(log.startedAt)} · ${fmtTime(log.startedAt)}` : log.label}
+							</div>
 							<!-- The dot cluster's replacement: the sources are named, so no
 							     legend is needed — the words are the legend. -->
 							<div class="loot-log-sub">
-								{fmtDate(log.startedAt)} · {fmtTime(log.startedAt)} · {sourceSummary(log.rows)}
+								{#if !hasAutoLabel(log)}{fmtDate(log.startedAt)} · {fmtTime(log.startedAt)}{" · "}{/if}{sourceSummary(log.rows)}
 							</div>
 						</div>
 						<div class="loot-log-stat">
-							<div class="loot-log-stat-value">{totalQty}</div>
+							<div class="loot-log-stat-value">{formatNumber(totalQty)}</div>
 							<div class="loot-log-stat-unit">{m.loot_unit_items()}</div>
 						</div>
 						<div class="loot-log-stat">
-							<div class="loot-log-stat-value">{log.rows.length}</div>
+							<div class="loot-log-stat-value">{formatNumber(log.rows.length)}</div>
 							<div class="loot-log-stat-unit">{m.loot_unit_rows()}</div>
 						</div>
 						<div class="loot-log-stat">
@@ -291,9 +287,11 @@
 				◂ {m.loot_logs_back()}
 			</button>
 			<div class="loot-detail-title-text">
-				<div class="loot-detail-label">{detail.label}</div>
+				<div class="loot-detail-label">
+					{hasAutoLabel(detail) ? `${fmtDate(detail.startedAt)} · ${fmtTime(detail.startedAt)}` : detail.label}
+				</div>
 				<div class="loot-detail-date">
-					{fmtDate(detail.startedAt)} · {fmtTime(detail.startedAt)}
+					{#if !hasAutoLabel(detail)}{fmtDate(detail.startedAt)} · {fmtTime(detail.startedAt)}{/if}
 					{#if detail.mergedAt}
 						<span title={m.loot_logs_already_merged_title()}>
 							· {m.loot_logs_already_merged({ when: fmtTime(detail.mergedAt) })}
@@ -301,7 +299,7 @@
 					{/if}
 				</div>
 			</div>
-			<div class="flex items-center gap-2">
+			<div class="loot-detail-actions">
 				<Button
 					variant="secondary"
 					size="sm"
@@ -333,9 +331,9 @@
 			</div>
 		</div>
 
-		<div class="grid grid-cols-4 gap-2">
-			<StatTile label={m.loot_logs_agg_items()} value={String(detailTotalQty)} />
-			<StatTile label={m.loot_meta_rows()} value={String(detail.rows.length)} />
+		<div class="loot-detail-stats grid grid-cols-4 gap-2">
+			<StatTile label={m.loot_logs_agg_items()} value={formatNumber(detailTotalQty)} />
+			<StatTile label={m.loot_meta_rows()} value={formatNumber(detail.rows.length)} />
 			<StatTile
 				label={m.loot_meta_matched()}
 				value={`${detailMatched}/${detail.rows.length}`}
@@ -366,44 +364,13 @@
 </div>
 
 <style>
+
 	/* Values: LOOT_OCR_SPEC.css §6. Structure: LOOT_OCR_MARKUP.md §4.
 	   The ledger is defined once, :global, in LootView.svelte. It used to be
 	   mirrored here, which is how the two copies drifted apart (six columns
 	   against seven, no hover, no footer). Do not re-add a copy. */
 
 	.loot-logs { gap: 10px; }
-
-	/* The most-used control on this tab. Resting, hover and active are now
-	   three distinguishable things — the hover used to be #20211f text on a
-	   50% black wash. */
-	.loot-filter-chips {
-		display: flex;
-		gap: 6px;
-		flex-shrink: 0;
-	}
-	.loot-filter-chip {
-		padding: 5px 12px;
-		font: 500 12.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0;
-		text-transform: none;
-		color: #3d3a34;
-		background: transparent;
-		border: 1px solid var(--card-border);
-		border-radius: 999px;
-		cursor: pointer;
-		transition: color 120ms ease, background 120ms ease, border-color 120ms ease;
-	}
-	.loot-filter-chip:hover {
-		color: var(--on-surface);
-		background: #f4f2ed;
-		border-color: #c2bcb0;
-	}
-	.loot-filter-chip-active {
-		font-weight: 600;
-		color: var(--teal);
-		background: var(--teal-tint);
-		border-color: var(--teal);
-	}
 
 	.loot-logs-rows {
 		flex: 1;
@@ -445,30 +412,30 @@
 
 	.loot-log-name { min-width: 0; }
 	.loot-log-title {
-		font: 500 14px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.loot-log-sub {
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 
-	/* The stat stack, inverted: figure above, unit below. Three tracked 10.5px
+	/* The stat stack, inverted: figure above, unit below. Three tracked 11px
 	   caps per row × 14 rows was 42 shouted labels on one screen. */
 	.loot-log-stat { text-align: right; }
 	.loot-log-stat-value {
-		font: 600 16px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 	}
 	.loot-log-stat-unit {
-		font: 400 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--on-surface-variant);
@@ -488,7 +455,7 @@
 	}
 	.loot-detail-back {
 		padding: 4px 12px;
-		font: 500 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--on-surface);
@@ -499,13 +466,59 @@
 	}
 	.loot-detail-back:hover { background: #f4f2ed; border-color: #c2bcb0; }
 	.loot-detail-title-text { min-width: 0; }
+	/* Back, Re-merge, Export and Delete: they wrap to a second line when the card is
+	   too narrow for all of them, instead of running out of it. */
+	.loot-detail-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
 	/* The title of the screen — it used to be smaller than the rows below it. */
 	.loot-detail-label {
-		font: 600 14px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 	}
 	.loot-detail-date {
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
+	}
+	/* Narrow pane. Declared last: the base rules above have the same specificity, so a
+	   container query placed before them silently loses. */
+	@container (max-width: 460px) {
+		/* The title takes its own full-width row; the three figures sit under it. */
+		.loot-log-row {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: flex-start;
+			gap: 6px 12px;
+		}
+		.loot-log-name {
+			flex: 1 1 100%;
+		}
+		/* Date, time and sources take a second line instead of being cut. */
+		.loot-log-sub {
+			white-space: normal;
+			overflow: visible;
+			text-overflow: clip;
+		}
+		.loot-log-stat {
+			text-align: left;
+		}
+		.loot-detail-title-row {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 6px;
+		}
+		.loot-detail-back { justify-self: start; }
+		.loot-detail-stats {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	/* Two figures of a million wide do not fit side by side in the smallest window. */
+	@container (max-width: 220px) {
+		.loot-detail-stats {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 </style>

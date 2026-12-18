@@ -1,0 +1,207 @@
+/**
+ * Item details: which item the panel shows, and the usage index behind it
+ * (docs/ITEM_DATA_DESIGN.md, "Store design"). Plain writables and functions only:
+ * components combine them with `$derived` (no `derived()` in `.ts` files).
+ *
+ * The panel is a transient lookup, not a tab state to remember, so nothing here is
+ * persisted and `+page.svelte` closes it on a tab or sub-tab change.
+ */
+
+import { writable, get } from "svelte/store";
+import { catalogsStore } from "./recipes";
+import { grindingDataStore } from "./grinding";
+import { huntingDataStore } from "./hunting";
+import { navigateToRecipeStore } from "./planner";
+import { inventoryKey } from "$lib/services/inventory-keys";
+import { buildItemIndex, type ItemIndex, type RecipeRef, type SpotsInput } from "$lib/services/item-usage";
+import type { RecipeCategory, ItemFacts, ItemsFile, ItemTextFile } from "$lib/models";
+import type { Locale } from "$lib/services/persistence";
+
+// ── The usage index ──
+
+/** Built once the recipe catalogs are in; null until then. */
+export const itemIndexStore = writable<ItemIndex | null>(null);
+
+interface IdsFile {
+	ids: Record<string, number>;
+	kinds?: Record<string, string>;
+	groups: Record<string, { label: string; members: string[] }>;
+}
+interface GatheringFile {
+	items: Record<string, { name: string; image?: string }>;
+}
+
+let staticData: Promise<{ ids: IdsFile; gathering: GatheringFile | null }> | null = null;
+let builtFor: unknown = null;
+let building: Promise<void> | null = null;
+
+async function fetchJson<T>(url: string): Promise<T | null> {
+	try {
+		const response = await fetch(url);
+		if (!response.ok) return null;
+		return (await response.json()) as T;
+	} catch {
+		return null;
+	}
+}
+
+function loadStaticData() {
+	staticData ??= (async () => {
+		const [ids, gathering] = await Promise.all([
+			fetchJson<IdsFile>("/data/items/item-ids.json"),
+			fetchJson<GatheringFile>("/data/gathering/gathering-items.json"),
+		]);
+		return { ids: ids ?? { ids: {}, groups: {} }, gathering };
+	})();
+	return staticData;
+}
+
+/**
+ * Builds the usage index from the loaded catalogs and the data files. Cheap to call
+ * from anywhere: it does nothing once the index matches the current catalogs.
+ */
+export async function ensureItemIndex(): Promise<void> {
+	const catalogs = get(catalogsStore);
+	if (catalogs.size === 0) return;
+	if (builtFor === catalogs && get(itemIndexStore)) return;
+	if (building) return building;
+	building = (async () => {
+		try {
+			const { ids, gathering } = await loadStaticData();
+			const grinding =
+				get(grindingDataStore) ?? (await fetchJson<SpotsInput>("/data/grinding/grindspots.json"));
+			const hunting = get(huntingDataStore) ?? (await fetchJson<SpotsInput>("/data/hunting/huntingspots.json"));
+			const current = get(catalogsStore);
+			itemIndexStore.set(
+				buildItemIndex({
+					catalogs: current.values(),
+					groups: ids.groups,
+					ids: ids.ids,
+					kinds: ids.kinds ?? null,
+					gathering: gathering?.items ?? null,
+					grinding,
+					hunting,
+				}),
+			);
+			builtFor = current;
+		} finally {
+			building = null;
+		}
+	})();
+	return building;
+}
+
+// ── Game text (Phase C) ──
+
+export interface ItemDataState {
+	/** idle = nothing asked yet; missing = the language has no text file (public build, or Spanish before C2). */
+	status: "idle" | "loading" | "ready" | "missing";
+	locale: Locale | null;
+	/** Game facts by game id (`items.json`). */
+	facts: Record<string, ItemFacts>;
+	/** Game text by game id for `locale` (`text.<locale>.json`). */
+	text: ItemTextFile;
+}
+
+export const itemDataStore = writable<ItemDataState>({ status: "idle", locale: null, facts: {}, text: {} });
+
+let factsLoad: Promise<Record<string, ItemFacts>> | null = null;
+let textLoadFor: { locale: Locale; promise: Promise<ItemTextFile | null> } | null = null;
+
+/**
+ * Loads `items.json` once and the text file for `locale`, again when the language changes.
+ * A missing text file (404, or the public build) is "missing": the panel shows its empty
+ * state, never another language's text. Safe to call from an effect.
+ */
+export async function ensureItemData(locale: Locale): Promise<void> {
+	const current = get(itemDataStore);
+	if (current.locale === locale && (current.status === "ready" || current.status === "missing")) return;
+	if (textLoadFor?.locale === locale && current.status === "loading") {
+		await textLoadFor.promise;
+		return;
+	}
+	itemDataStore.update((s) => ({ ...s, status: "loading", locale }));
+	factsLoad ??= fetchJson<ItemsFile>("/data/items/items.json").then((f) => f?.items ?? {});
+	const promise = fetchJson<ItemTextFile>(`/data/items/text.${locale}.json`);
+	textLoadFor = { locale, promise };
+	const [facts, text] = await Promise.all([factsLoad, promise]);
+	// A language switch while this was loading wins: drop the stale answer.
+	if (textLoadFor?.locale !== locale) return;
+	itemDataStore.set({ status: text ? "ready" : "missing", locale, facts, text: text ?? {} });
+}
+
+// ── The panel ──
+
+export interface ItemPanelState {
+	/** inventoryKey of the item shown. */
+	key: string;
+	/** The name as the trigger spelled it (the title when the data does not know the item). */
+	name: string;
+	/** The icon that opened the panel: Esc and Close return focus here. */
+	trigger: HTMLElement | null;
+	/** The item the trigger belongs to: its icon keeps the hover ground while the panel is open. */
+	originKey: string;
+	/** One level of "Back": the item shown before a member or replacement row was opened. */
+	back: { key: string; name: string } | null;
+	/** The recipe the screen already shows (set by the recipe picture): "Open recipe" is hidden for it. */
+	hideRecipeId?: string;
+}
+
+/** null = closed. Not saved. */
+export const itemPanelStore = writable<ItemPanelState | null>(null);
+
+/** Opens the panel on an item from its icon. Another icon while open switches, never stacks. */
+export function openItemPanel(
+	name: string,
+	trigger: HTMLElement | null = null,
+	options: { hideRecipeId?: string } = {},
+): void {
+	const key = inventoryKey(name);
+	itemPanelStore.set({ key, name, trigger, originKey: key, back: null, hideRecipeId: options.hideRecipeId });
+	void ensureItemIndex();
+}
+
+/** Opens another item from inside the panel (a group member or a replacement); one level of Back. */
+export function openItemFromPanel(name: string): void {
+	itemPanelStore.update((state) => {
+		if (!state) return state;
+		return { ...state, key: inventoryKey(name), name, back: { key: state.key, name: state.name } };
+	});
+}
+
+export function panelBack(): void {
+	itemPanelStore.update((state) => {
+		if (!state?.back) return state;
+		return { ...state, key: state.back.key, name: state.back.name, back: null };
+	});
+}
+
+/** Closes the panel; focus goes back to the icon that opened it unless it is gone or `restoreFocus` is false. */
+export function closeItemPanel(restoreFocus = true): void {
+	const state = get(itemPanelStore);
+	if (!state) return;
+	itemPanelStore.set(null);
+	if (restoreFocus && state.trigger?.isConnected) state.trigger.focus();
+}
+
+/** Goes to a recipe from the panel, closes it and puts focus on the recipe's title. */
+export function openRecipeFromPanel(ref: RecipeRef): void {
+	for (const catalog of get(catalogsStore).values()) {
+		const recipe = catalog.recipes.find((r) => r.id === ref.recipeId);
+		if (recipe) {
+			navigateToRecipeStore.set({ recipe, category: catalog.category as RecipeCategory });
+			break;
+		}
+	}
+	closeItemPanel(false);
+	// The recipe card renders after the navigation settles: its title takes focus then.
+	setTimeout(() => document.getElementById("crafting-recipe-title")?.focus(), 80);
+}
+
+/** A spot to jump to from "Drops at": consumed by `+page.svelte`, which owns the tab state. */
+export const navigateToSpotStore = writable<{ kind: "grinding" | "hunting"; spotId: string } | null>(null);
+
+export function openSpotFromPanel(kind: "grinding" | "hunting", spotId: string): void {
+	navigateToSpotStore.set({ kind, spotId });
+	closeItemPanel(false);
+}

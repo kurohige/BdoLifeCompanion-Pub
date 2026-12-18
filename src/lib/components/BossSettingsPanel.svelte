@@ -9,6 +9,7 @@
 		showToast,
 	} from "$lib/stores";
 	import { BOSSES, type BossId } from "$lib/constants/boss-data";
+	import ToggleSwitch from "./ui/ToggleSwitch.svelte";
 	import { Button } from "$lib/components/ui";
 	import { m } from "$lib/paraglide/messages";
 	import { invoke } from "@tauri-apps/api/core";
@@ -126,25 +127,24 @@
 <div class="space-y-3">
 	<!-- Boss alert sound -->
 	<div class="paper-card rounded p-2 space-y-2">
-		<h3 class="text-[12.5px] font-bold text-muted-foreground uppercase tracking-wide">{m.bosses_alerts_section()}</h3>
+		<h3 class="text-fs-eyebrow font-bold text-muted-foreground uppercase tracking-eyebrow">{m.bosses_alerts_section()}</h3>
 		<label class="flex items-center justify-between gap-2 cursor-pointer">
 			<div class="min-w-0">
-				<p class="text-[12.5px] font-semibold text-foreground">{m.bosses_play_sound()}</p>
-				<p class="text-[12px] text-muted-foreground">{m.bosses_play_sound_subtitle()}</p>
+				<p class="text-fs-body font-semibold text-foreground">{m.bosses_play_sound()}</p>
+				<p class="text-fs-meta text-muted-foreground">{m.bosses_play_sound_subtitle()}</p>
 			</div>
-			<input
-				type="checkbox"
+			<ToggleSwitch
 				checked={$settingsStore.boss_sound_enabled}
-				onchange={(e) => setBossSoundEnabled((e.target as HTMLInputElement).checked)}
-				class="settings-toggle flex-shrink-0"
+				onchange={setBossSoundEnabled}
+				title={m.bosses_play_sound()}
 			/>
 		</label>
 
 		{#if $settingsStore.boss_sound_enabled}
 			<div class="flex items-center justify-between gap-2">
 				<div class="min-w-0">
-					<p class="text-[12.5px] font-semibold text-foreground">{m.bosses_alert_minutes()}</p>
-					<p class="text-[12px] text-muted-foreground">{m.bosses_alert_minutes_subtitle()}</p>
+					<p class="text-fs-body font-semibold text-foreground">{m.bosses_alert_minutes()}</p>
+					<p class="text-fs-meta text-muted-foreground">{m.bosses_alert_minutes_subtitle()}</p>
 				</div>
 				<input
 					type="number"
@@ -155,21 +155,21 @@
 						const v = parseInt((e.target as HTMLInputElement).value, 10);
 						if (!isNaN(v)) setBossAlertMinutes(v);
 					}}
-					class="w-14 bg-input border border-border rounded px-1.5 py-0.5 text-[12.5px] text-center text-foreground no-spinner flex-shrink-0"
+					class="w-14 bg-input border border-border rounded px-1.5 py-0.5 text-fs-body text-center text-foreground no-spinner shrink-0"
 				/>
 			</div>
 
 			<!-- Custom sound -->
-			<div class="border-t border-outline-variant/20 pt-2 space-y-1.5">
+			<div class="border-t pt-2 space-y-1.5">
 				<div class="min-w-0">
-					<p class="text-[12.5px] font-semibold text-foreground">{m.bosses_custom_sound()}</p>
-					<p class="text-[12px] text-muted-foreground">{m.bosses_custom_sound_subtitle()}</p>
+					<p class="text-fs-body font-semibold text-foreground">{m.bosses_custom_sound()}</p>
+					<p class="text-fs-meta text-muted-foreground">{m.bosses_custom_sound_subtitle()}</p>
 				</div>
 				<div class="flex items-center justify-between gap-2">
-					<span class="text-[12px] text-muted-foreground truncate" title={$settingsStore.boss_sound_custom_name || m.bosses_custom_sound_default()}>
+					<span class="text-fs-meta text-muted-foreground truncate" title={$settingsStore.boss_sound_custom_name || m.bosses_custom_sound_default()}>
 						{$settingsStore.boss_sound_custom_name || m.bosses_custom_sound_default()}
 					</span>
-					<div class="flex gap-1.5 flex-shrink-0">
+					<div class="flex gap-1.5 shrink-0">
 						<Button
 							type="button"
 							variant={previewing ? "primary" : "secondary"}
@@ -220,8 +220,8 @@
 	<!-- Boss Visibility -->
 	<div class="space-y-2">
 		<div class="space-y-0.5">
-			<h2 class="text-sm font-bold text-foreground">{m.bosses_visibility_title()}</h2>
-			<p class="text-[12px] text-muted-foreground">
+			<h2 class="text-fs-title font-bold text-foreground">{m.bosses_visibility_title()}</h2>
+			<p class="text-fs-meta text-muted-foreground">
 				{m.bosses_visibility_subtitle()}
 			</p>
 		</div>
@@ -236,7 +236,7 @@
 
 		<!-- Regular bosses -->
 		<div class="space-y-1.5 pt-1">
-			<h3 class="text-[12.5px] font-bold text-muted-foreground uppercase tracking-wide">{m.bosses_regular()}</h3>
+			<h3 class="text-fs-eyebrow font-bold text-muted-foreground uppercase tracking-eyebrow">{m.bosses_regular()}</h3>
 			<div class="grid grid-cols-2 gap-1.5">
 				{#each regularBosses as id (id)}
 					{@const boss = BOSSES[id]}
@@ -245,24 +245,24 @@
 						onclick={() => toggleBossHidden(id)}
 						class="flex items-center gap-2 p-1.5 rounded border transition-all text-left
 							{hidden
-								? 'border-outline-variant/20 bg-secondary/20 opacity-50'
-								: 'border-l-2 border-l-primary border-outline-variant/40 bg-secondary/40 hover:border-outline-hud'}"
+								? 'bg-secondary/20 opacity-50'
+								: 'border-l-2 border-l-primary bg-secondary/40 hover:border-outline-hud'}"
 						title={hidden ? m.bosses_card_hidden_title() : m.bosses_card_visible_title()}
 					>
 						<img
 							src={boss.image}
 							alt={boss.name}
-							class="w-7 h-7 rounded-full border border-outline-variant/30 object-cover {hidden ? 'grayscale' : ''}"
+							class="w-7 h-7 rounded-full border object-cover {hidden ? 'grayscale' : ''}"
 						/>
-						<span class="flex-1 text-[12.5px] font-semibold text-foreground truncate">{boss.name}</span>
+						<span class="flex-1 text-fs-body font-semibold text-foreground truncate">{boss.name}</span>
 						{#if boss.event}
 							<span
-								class="text-[12px] px-1 rounded border border-primary/40 text-primary/90 uppercase tracking-wide flex-shrink-0"
+								class="text-fs-eyebrow px-1 rounded border border-primary/40 text-primary/90 uppercase tracking-eyebrow shrink-0"
 								title={`${boss.event.from} → ${boss.event.until}`}>{m.bosses_event_tag()}</span
 							>
 						{/if}
 						<span
-							class="w-7 h-4 rounded-full border flex items-center flex-shrink-0 {hidden ? 'bg-secondary border-outline-variant/30 justify-start' : 'bg-primary/20 border-primary justify-end'}"
+							class="w-7 h-4 rounded-full border flex items-center shrink-0 {hidden ? 'bg-secondary justify-start' : 'bg-primary/20 border-primary justify-end'}"
 						>
 							<span
 								class="w-3 h-3 rounded-full mx-0.5 {hidden ? 'bg-muted-foreground' : 'bg-primary'}"
@@ -275,7 +275,7 @@
 
 		<!-- Rare bosses -->
 		<div class="space-y-1.5">
-			<h3 class="text-[12.5px] font-bold text-muted-foreground uppercase tracking-wide">{m.bosses_rare()}</h3>
+			<h3 class="text-fs-eyebrow font-bold text-muted-foreground uppercase tracking-eyebrow">{m.bosses_rare()}</h3>
 			<div class="grid grid-cols-2 gap-1.5">
 				{#each rareBosses as id (id)}
 					{@const boss = BOSSES[id]}
@@ -284,24 +284,24 @@
 						onclick={() => toggleBossHidden(id)}
 						class="flex items-center gap-2 p-1.5 rounded border transition-all text-left
 							{hidden
-								? 'border-outline-variant/20 bg-secondary/20 opacity-50'
-								: 'border-l-2 border-l-primary border-outline-variant/40 bg-secondary/40 hover:border-outline-hud'}"
+								? 'bg-secondary/20 opacity-50'
+								: 'border-l-2 border-l-primary bg-secondary/40 hover:border-outline-hud'}"
 						title={hidden ? m.bosses_card_hidden_title() : m.bosses_card_visible_title()}
 					>
 						<img
 							src={boss.image}
 							alt={boss.name}
-							class="w-7 h-7 rounded-full border border-outline-variant/30 object-cover {hidden ? 'grayscale' : 'opacity-70'}"
+							class="w-7 h-7 rounded-full border object-cover {hidden ? 'grayscale' : 'opacity-70'}"
 						/>
-						<span class="flex-1 text-[12.5px] font-semibold text-foreground/80 truncate">{boss.name}</span>
+						<span class="flex-1 text-fs-body font-semibold text-foreground/80 truncate">{boss.name}</span>
 						{#if boss.event}
 							<span
-								class="text-[12px] px-1 rounded border border-primary/40 text-primary/90 uppercase tracking-wide flex-shrink-0"
+								class="text-fs-eyebrow px-1 rounded border border-primary/40 text-primary/90 uppercase tracking-eyebrow shrink-0"
 								title={`${boss.event.from} → ${boss.event.until}`}>{m.bosses_event_tag()}</span
 							>
 						{/if}
 						<span
-							class="w-7 h-4 rounded-full border flex items-center flex-shrink-0 {hidden ? 'bg-secondary border-outline-variant/30 justify-start' : 'bg-primary/20 border-primary justify-end'}"
+							class="w-7 h-4 rounded-full border flex items-center shrink-0 {hidden ? 'bg-secondary justify-start' : 'bg-primary/20 border-primary justify-end'}"
 						>
 							<span
 								class="w-3 h-3 rounded-full mx-0.5 {hidden ? 'bg-muted-foreground' : 'bg-primary'}"

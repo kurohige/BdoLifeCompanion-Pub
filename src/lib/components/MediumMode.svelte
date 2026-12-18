@@ -17,7 +17,6 @@
 		resumeGrindingTimer,
 		nextBossSpawn,
 		previousBossSpawn,
-		previousBossElapsed,
 		previousBossNames,
 		getBossNames,
 	} from "$lib/stores";
@@ -27,6 +26,8 @@
 	import { BOSSES } from "$lib/constants/boss-data";
 	import { getRegionUtcOffset } from "$lib/utils/dst";
 	import { m } from "$lib/paraglide/messages";
+	import { formatResetCountdown } from "$lib/utils/reset";
+	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 
 	const appWindow = getCurrentWindow();
 
@@ -50,6 +51,20 @@
 		return "teal";
 	});
 	const spawningSoon = $derived(spawnState === "rust" && $nextBossSpawn != null);
+
+	// Last kill: honours show_last_kill; localised "2h 5m ago". It is the first
+	// line to go when the card is short (container query below) — the next
+	// boss's name is the line that survives.
+	function agoText(ms: number): string {
+		const totalMin = Math.floor(ms / 60_000);
+		if (totalMin < 1) return m.boss_just_now();
+		const h = Math.floor(totalMin / 60);
+		const d = Math.floor(h / 24);
+		const elapsed = h < 1 ? `${totalMin}m` : h < 24 ? `${h}h ${totalMin % 60}m` : `${d}d ${h % 24}h`;
+		return m.boss_elapsed_ago({ elapsed });
+	}
+	const lastKillAgo = $derived($previousBossSpawn ? agoText($previousBossSpawn.elapsedMs) : "");
+	const showLastKill = $derived(!!$previousBossSpawn && $settingsStore.show_last_kill);
 
 	// ── Session ring ──
 	const hasTimer = $derived(
@@ -86,14 +101,9 @@
 		candidates.sort((a, b) => a.at.getTime() - b.at.getTime());
 		const soonest = candidates[0];
 		const ms = soonest.at.getTime() - now.getTime();
-		const h = Math.floor(ms / 3600000);
-		const min = Math.floor((ms % 3600000) / 60000);
-		const countdown = h >= 24
-			? `${Math.floor(h / 24)}d ${h % 24}h`
-			: `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
-		const unit = h >= 24 ? m.medium_unit_days() : m.medium_unit_hours();
-		const localTime = soonest.at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-		return { label: soonest.label, countdown, subline: `${unit} · ${m.medium_reset_local({ time: localTime })}` };
+		const countdown = formatResetCountdown(ms);
+		const localTime = soonest.at.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
+		return { label: soonest.label, countdown, subline: m.medium_reset_local({ time: localTime }) };
 	});
 </script>
 
@@ -103,7 +113,8 @@
 	<!-- SESSION -->
 	<div class="med-card items-center">
 		<span class="med-eyebrow">{m.medium_card_session()}</span>
-		<div class="ring" style="background: conic-gradient(var(--teal) 0 {ringPct}%, var(--overlay-chip) {ringPct}% 100%)">
+		<!-- "session-ring", not "ring": that name is a Tailwind utility (a blue 3px box-shadow) -->
+		<div class="session-ring" style="background: conic-gradient(var(--teal) 0 {ringPct}%, var(--overlay-chip) {ringPct}% 100%)">
 			<div class="ring-hole">
 				{$grindingTimerStore.isFinished ? m.medium_timer_done() : $grindingTimerDisplay}
 			</div>
@@ -116,7 +127,11 @@
 		{/if}
 		{#if hasTimer}
 			<button onclick={handleTimerToggle} class="pause-chip">
-				<span class="text-[8px]">{$grindingTimerStore.isRunning ? "⏸" : "▶"}</span>
+				{#if $grindingTimerStore.isRunning}
+					<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><rect x="1.2" y="1" width="1.9" height="6" rx="0.5" fill="currentColor" /><rect x="4.9" y="1" width="1.9" height="6" rx="0.5" fill="currentColor" /></svg>
+				{:else}
+					<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2.2 1.3v5.4L6.6 4z" fill="currentColor" stroke="currentColor" stroke-width="0.6" stroke-linejoin="round" /></svg>
+				{/if}
 				<span>{$grindingTimerStore.isRunning ? m.medium_timer_pause() : m.medium_timer_play()}</span>
 			</button>
 		{/if}
@@ -127,20 +142,24 @@
 		<span class="med-eyebrow {spawningSoon ? 'eyebrow-rust' : ''}">
 			{spawningSoon ? m.medium_spawning_soon() : m.medium_card_next_boss()}
 		</span>
-		<div class="boss-portrait">
-			{#if primaryBoss}
-				<img src={primaryBoss!.image} alt={primaryBoss!.name}
-					class="w-full h-full object-cover {primaryBoss!.isRare ? 'opacity-50' : ''}" />
-			{:else}
-				<img src="/logo.png" alt="" class="w-full h-full object-contain p-1" />
-			{/if}
+		<div class="portrait-wrap">
+			<div class="boss-portrait">
+				{#if primaryBoss}
+					<img src={primaryBoss!.image} alt={primaryBoss!.name}
+						class="w-full h-full object-cover" />
+				{:else}
+					<img src="/logo.png" alt="" class="w-full h-full object-contain p-1" />
+				{/if}
+			</div>
+			{#if primaryBoss?.isRare}<span class="rare-mark">{m.boss_rare_mark()}</span>{/if}
 		</div>
-		<span class="boss-names">{bossNames || m.mini_no_boss()}</span>
+		<!-- Countdown and the names it counts down to read as one unit -->
 		<div class="boss-countdown">{bossCountdown}</div>
-		{#if $previousBossSpawn}
-			<div class="last-kill" title={m.medium_recent_spawn_title()}>
+		<span class="boss-names" title={bossNames || undefined}>{bossNames || m.mini_no_boss()}</span>
+		{#if showLastKill}
+			<div class="last-kill" title={m.strip_last_kill({ names: $previousBossNames, ago: lastKillAgo })}>
 				<span class="last-kill-name">{$previousBossNames}</span>
-				<span class="last-kill-ago">{$previousBossElapsed}</span>
+				<span class="last-kill-ago">{lastKillAgo}</span>
 			</div>
 		{/if}
 	</div>
@@ -192,24 +211,35 @@
 		border-left: 2px solid var(--teal);
 		border-radius: 4px 10px 10px 4px;
 	}
-	.med-card-boss { flex: 1.3; gap: 3px; padding: 8px 7px; }
+	/* Size container: when the card is too short for every line, the last kill
+	   goes first (query at the end of this block); nothing spills or clips. */
+	.med-card-boss {
+		flex: 1.3;
+		gap: 3px;
+		padding: 8px 7px;
+		overflow: hidden;
+		container: boss-card / size;
+	}
 	.med-card-boss.boss-soon {
 		background: #fbf1ec;
 		border-left-color: var(--rust);
 	}
 
 	.med-eyebrow {
-		font: 600 8.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.16em;
+		font: var(--fw-title) 11px/1.2 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		text-transform: uppercase;
 		color: var(--eyebrow-ink);
 		text-align: center;
 		width: 100%;
 	}
-	.eyebrow-rust { color: var(--rust); }
+	.eyebrow-rust { color: var(--rust-ink); }
 
 	/* ── Session ring ── */
-	.ring {
+	.session-ring {
 		width: 48px;
 		height: 48px;
 		flex: none;
@@ -226,7 +256,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		font: 600 11.5px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 11.5px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--teal);
 	}
@@ -237,7 +267,7 @@
 		max-width: 100%;
 	}
 	.place-name {
-		font-size: 9px;
+		font-size: 11px;
 		color: var(--ink-muted);
 		white-space: nowrap;
 		overflow: hidden;
@@ -253,14 +283,20 @@
 		border: none;
 		border-radius: 6px;
 		color: var(--ink-mid);
-		font: 700 8px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.08em;
+		font: var(--fw-strong) 11px 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		cursor: pointer;
 	}
 	.pause-chip:hover { filter: brightness(0.95); }
 
 	/* ── Boss card ── */
+	.portrait-wrap {
+		position: relative;
+		flex: none;
+		width: 40px;
+		height: 40px;
+	}
 	.boss-portrait {
 		box-sizing: border-box;
 		width: 40px;
@@ -274,20 +310,21 @@
 	.state-amber .boss-portrait { border-color: var(--amber); }
 	.state-rust .boss-portrait { border-color: var(--rust); }
 	.boss-names {
-		font: 600 10px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) 11px 'IBM Plex Sans', sans-serif;
 		max-width: 100%;
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.boss-countdown {
-		font: 600 21px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 21px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
+		white-space: nowrap;
 		color: var(--teal);
 	}
-	.state-amber .boss-countdown { color: var(--amber); }
-	.state-rust .boss-countdown { color: var(--rust); }
+	.state-amber .boss-countdown { color: var(--amber-ink); }
+	.state-rust .boss-countdown { color: var(--rust-ink); }
 	.last-kill {
 		margin-top: auto;
 		width: 100%;
@@ -299,40 +336,47 @@
 		border-top: 1px solid var(--card-border);
 	}
 	.last-kill-name {
-		font: 500 9px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) 11px 'IBM Plex Sans', sans-serif;
 		color: var(--ink-muted);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.last-kill-ago {
-		font: 500 9.5px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) 11px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--ink-faint);
 		flex: none;
 	}
+	/* Content box: eyebrow 11 + portrait 40 + countdown 21 + names 13 +
+	   last kill 18 + four 3 px gaps ≈ 116 px (the 460x150 widget gives 122):
+	   below that the last kill yields and the names stay. */
+	@container boss-card (max-height: 115px) {
+		.last-kill { display: none; }
+	}
 
 	/* ── Reset card ── */
 	.reset-label {
-		font: 600 10px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.08em;
+		font: var(--fw-title) 11px 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--ink-mid);
 	}
 	.reset-countdown {
-		font: 600 22px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 22px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
 		color: var(--teal);
 	}
 	.reset-subline {
-		font: 400 9px 'IBM Plex Sans', sans-serif;
-		color: var(--ink-faint);
+		font: var(--fw-meta) 11px 'IBM Plex Sans', sans-serif;
+		color: var(--ink-muted);
+		text-align: center;
 	}
 
 	/* ── Controls ── */
 	.wc-col {
-		width: 20px;
+		width: 28px;
 		flex: none;
 		display: flex;
 		flex-direction: column;

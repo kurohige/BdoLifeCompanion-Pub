@@ -26,6 +26,7 @@
 	} from "$lib/stores";
 	import { m } from "$lib/paraglide/messages";
 	import { Button } from "$lib/components/ui";
+	import SubTabs from "$lib/components/ui/SubTabs.svelte";
 	import LootSetup from "./loot/LootSetup.svelte";
 	import LootTrack from "./loot/LootTrack.svelte";
 	import LootLogs from "./loot/LootLogs.svelte";
@@ -60,17 +61,11 @@
 		</div>
 	{:else}
 		<!-- ========== SUB-TAB NAV ========== -->
-		<div class="loot-subtabs">
-			{#each TABS as t (t.id)}
-				<button
-					class="loot-subtab"
-					class:loot-subtab-active={tab === t.id}
-					onclick={() => lootSubTabStore.set(t.id)}
-				>
-					{t.label()}
-				</button>
-			{/each}
-		</div>
+		<SubTabs
+			tabs={TABS.map((t) => ({ id: t.id, label: t.label() }))}
+			active={tab}
+			onSelect={(id) => lootSubTabStore.set(id as LootSubTab)}
+		/>
 
 		{#if hasSession && !focusInGame}
 			<!-- Foreground-paused banner — shown on every sub-tab so the user
@@ -121,21 +116,21 @@
 		color: var(--on-surface);
 		/* Fills the host's remaining height so the ledger can scroll inside it. */
 		flex: 1;
-		min-height: 0;
+		min-height: min-content;
 	}
 
 	/* One eyebrow spec for all three sub-tabs, replacing four different
 	   uppercase treatments (.10em / .18em / .22em / none). */
 	:global(.loot-eyebrow) {
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--outline-hud);
 	}
 
 	:global(.loot-btn-primary) {
 		padding: 8px 13px;
-		font: 700 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-strong) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: #fff;
 		background: var(--teal);
 		border: none;
@@ -146,7 +141,7 @@
 
 	:global(.loot-btn-ghost) {
 		padding: 8px 13px;
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 		background: var(--surface-low);
 		border: 1px solid var(--card-border);
@@ -190,46 +185,16 @@
 	/* Fixed-width value column so the numbers form a comparable column. */
 	:global(.loot-slider-value) {
 		min-width: 52px;
-		font: 600 14px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 		text-align: right;
 	}
 
-	/* Checkbox, both states — the native input styled to the spec's 15px box. */
-	:global(.loot-check) {
-		box-sizing: border-box;
-		appearance: none;
-		-webkit-appearance: none;
-		flex: none;
-		width: 15px;
-		height: 15px;
-		margin: 2px 0 0;
-		border: 1.5px solid #c2bcb0;
-		border-radius: 3px;
-		background: transparent;
-		cursor: pointer;
-	}
-	:global(.loot-check:checked) {
-		background: var(--teal);
-		border-color: var(--teal);
-	}
-	/* The tick, drawn rather than relying on the UA's own glyph. */
-	:global(.loot-check:checked::after) {
-		content: "";
-		display: block;
-		width: 3px;
-		height: 7px;
-		margin: 1px auto 0;
-		border: solid #fff;
-		border-width: 0 2px 2px 0;
-		transform: rotate(45deg);
-	}
-
 	/* Toggle "On" state — teal text on tint, no border. */
 	:global(.loot-toggle-state-on) {
 		padding: 1px 7px;
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--teal);
 		background: var(--teal-tint);
 		border: none;
@@ -239,13 +204,16 @@
 	:global(.loot-input) {
 		background: var(--surface-lowest);
 		color: var(--on-surface);
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		padding: 5px 8px;
 		border: 1px solid var(--card-border);
 		border-radius: 7px;
 		outline: none;
 	}
 	:global(.loot-input:focus) { border-color: var(--teal); }
+	/* Typed text reads one step heavier under Bold (meta 500 looks regular on a field), as in the note editor.
+	   Bold off keeps --fw-meta, so nothing changes there. */
+	:global(body.app-bold .loot-input) { font-weight: var(--fw-body); }
 
 	/* ========== The ledger — shared by TRACK and the LOGS detail view ========== */
 
@@ -253,7 +221,7 @@
 		display: flex;
 		flex-direction: column;
 		flex: 1;
-		min-height: 0;
+		min-height: 150px;
 		overflow: hidden;
 		background: var(--surface-low);
 		box-shadow: inset 0 0 0 1px var(--card-border);
@@ -281,8 +249,8 @@
 	:global(.loot-ledger-header) {
 		padding: 7px 10px;
 		border-bottom: 1px solid var(--card-border);
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--outline-hud);
 	}
@@ -329,10 +297,10 @@
 	/* Match indicator. ✓ teal, ✎ amber (edited), ? quiet (unmatched). */
 	:global(.loot-row-ind) {
 		text-align: center;
-		font: 700 13px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-strong) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 	}
 	:global(.loot-row-ind-matched)   { color: var(--teal); }
-	:global(.loot-row-ind-edited)    { color: #c07c2c; }
+	:global(.loot-row-ind-edited)    { color: var(--amber-ink); }
 	:global(.loot-row-ind-unmatched) { color: var(--outline-hud); }
 
 	:global(.loot-row-icon) {
@@ -366,7 +334,7 @@
 		/* Load-bearing inside .loot-row-name-line: a flex item defaults to
 		   min-width:auto, which stops the ellipsis firing. */
 		min-width: 0;
-		font: 500 14px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 		white-space: nowrap;
 		overflow: hidden;
@@ -376,7 +344,7 @@
 	   the primary slot — mono, 400, body ink, so it still reads as a raw string
 	   and not as a name. */
 	:global(.loot-row-name-primary-raw) {
-		font: 400 14px 'IBM Plex Mono', monospace;
+		font: var(--fw-meta) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		color: #3d3a34;
 	}
 	/* The primary line becomes a flex row when a badge sits beside the name. */
@@ -388,7 +356,7 @@
 	}
 	:global(.loot-row-name-secondary) {
 		display: block;
-		font: 400 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		white-space: nowrap;
 		overflow: hidden;
@@ -396,9 +364,12 @@
 	}
 	:global(.loot-row-name-connector) { color: #756f66; }
 
+	/* Wide: transparent, so the count and the actions are grid cells of the row. */
+	:global(.loot-row-foot) { display: contents; }
+
 	/* The count is the datum. Largest thing in the row. No × prefix. */
 	:global(.loot-row-count) {
-		font: 600 16px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 		text-align: right;
@@ -408,7 +379,7 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: 4px;
-		font: 400 13px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 	}
 	:global(.loot-row-btn) {
@@ -421,21 +392,21 @@
 		cursor: pointer;
 	}
 	:global(.loot-row-btn:hover) { color: var(--on-surface); }
-	:global(.loot-row-danger:hover) { color: var(--rust); }
+	:global(.loot-row-danger:hover) { color: var(--rust-ink); }
 
 	/* EDITED badge, inline after the name. Replaces the 7px .loot-edit-chip. */
 	:global(.loot-row-badge) {
 		flex: none;
 		padding: 1px 5px;
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		color: #8a5a10;
 		background: #f7edd9;
 		border-radius: 3px;
 	}
 
 	:global(.loot-row-note) {
-		font: 400 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 	}
 
@@ -447,13 +418,13 @@
 		border-top: 1px solid #e9e4da;
 	}
 	:global(.loot-ledger-footer-label) {
-		font: 700 12.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--on-surface);
 	}
 	:global(.loot-ledger-footer-total) {
-		font: 600 16px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 		text-align: right;
@@ -463,7 +434,7 @@
 	:global(.loot-ledger-empty),
 	:global(.loot-logs-empty) {
 		padding: 18px 10px;
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		font-style: normal;
 		color: var(--on-surface-variant);
 		text-align: center;
@@ -517,41 +488,10 @@
 
 	.loot-host {
 		font-family: 'IBM Plex Sans', sans-serif;
-	}
-
-	.loot-subtabs {
-		display: grid;
-		grid-template-columns: 1fr 1fr 1fr;
-		box-shadow: inset 0 0 0 1px var(--card-border);
-		flex-shrink: 0;
-	}
-	.loot-subtab {
-		padding: 9px 12px 11px;
-		text-align: center;
-		font: 600 12.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
-		text-transform: uppercase;
-		color: var(--on-surface-variant);
-		background: transparent;
-		border: none;
-		cursor: pointer;
-		transition: color 150ms ease;
-	}
-	.loot-subtab:hover { color: var(--on-surface); }
-	.loot-subtab-active {
-		position: relative;
-		font-weight: 700;
-		color: var(--on-surface);
-	}
-	/* 2px teal underline, inset 12px each side. Not a background fill. */
-	.loot-subtab-active::after {
-		content: '';
-		position: absolute;
-		left: 12px;
-		right: 12px;
-		bottom: 0;
-		height: 2px;
-		background: var(--teal);
+		container-type: inline-size;
+		/* When the window is short, grow past it and let the page's own scroll
+		   take over, instead of letting the panes overprint the hint below. */
+		min-height: min-content;
 	}
 
 	.loot-disclaimer {
@@ -564,14 +504,14 @@
 		border-radius: 12px;
 	}
 	.loot-disclaimer-title {
-		font: 700 15px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-strong) var(--fs-title)/var(--lh-title) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 	}
 	.loot-disclaimer-body {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
-		font: 400 12.5px/1.5 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/1.5 'IBM Plex Sans', sans-serif;
 		color: #3d3a34;
 	}
 	.loot-disclaimer-body p { margin: 0; }
@@ -591,7 +531,7 @@
 		flex-shrink: 0;
 	}
 	.loot-focus-warn-icon {
-		font-size: 16px;
+		font-size: var(--fs-title); line-height: var(--lh-title);
 		color: var(--tertiary);
 	}
 	.loot-focus-warn-text {
@@ -599,11 +539,11 @@
 		flex-direction: column;
 	}
 	.loot-focus-warn-title {
-		font: 600 14px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 	}
 	.loot-focus-warn-sub {
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 	}
 
@@ -613,8 +553,60 @@
 	.loot-panic-hint {
 		text-align: center;
 		padding: 4px 10px;
-		font: 400 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		flex-shrink: 0;
+	}
+
+	/* Narrow pane. The fixed cells left the name 0 px at the minimum window, so
+	   the name gets the line beside the icon and wraps; the match mark sits under
+	   the icon, and a second line holds the actions on the left and the count on
+	   the right, under the header's Count and above the footer's total.
+	   Last in the block: a same-specificity base rule after it would win. */
+	@container (max-width: 460px) {
+		:global(.loot-ledger .loot-ledger-row) {
+			grid-template-columns: 24px minmax(0, 1fr);
+			grid-template-rows: auto 1fr auto;
+			grid-template-areas:
+				"icon name"
+				"ind name"
+				"foot foot";
+			gap: 0 8px;
+			align-items: start;
+		}
+		:global(.loot-ledger-row .loot-row-icon) { grid-area: icon; }
+		:global(.loot-ledger-row .loot-row-ind) { grid-area: ind; }
+		:global(.loot-ledger-row .loot-row-name) { grid-area: name; }
+		/* The badge follows the last word instead of taking width from the name. */
+		:global(.loot-ledger-row .loot-row-name-line) { display: block; }
+		:global(.loot-ledger-row .loot-row-name-primary) {
+			display: inline;
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+		:global(.loot-ledger-row .loot-row-badge) {
+			display: inline-block;
+			margin-left: 4px;
+		}
+		/* The count wraps under the actions only when both do not fit. */
+		:global(.loot-ledger-row .loot-row-foot) {
+			grid-area: foot;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 0 8px;
+		}
+		:global(.loot-ledger-row .loot-row-count) {
+			order: 1;
+			margin-left: auto;
+		}
+
+		:global(.loot-ledger .loot-ledger-header),
+		:global(.loot-ledger .loot-ledger-footer) {
+			grid-template-columns: minmax(0, 1fr) auto;
+		}
+		/* The spacers of the columns that are gone. */
+		:global(.loot-ledger-header > span:empty),
+		:global(.loot-ledger-footer > span:empty) { display: none; }
 	}
 </style>

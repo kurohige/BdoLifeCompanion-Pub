@@ -1,11 +1,20 @@
+import { createOwedWrite } from "$lib/services/owed-write";
+import { clampSavedInt } from "$lib/utils/quantity";
 import { writable, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
 import type {
 	WeeklyTasksData,
 	WeeklyTaskProgress,
 	WeeklyTaskProgressData,
 } from "$lib/models/weekly-tasks";
 import { getCurrentWeekStartIso } from "$lib/utils/reset";
+import { rollWeeklyProgress } from "$lib/services/weekly-rollover";
+import { debouncedPendingSave } from "$lib/services/pending-saves";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
+import { showToast } from "$lib/stores/toast";
+import { m } from "$lib/paraglide/messages";
+import { showSaveFailure } from "$lib/services/save-failure";
 
 // ============== Static Data ==============
 
@@ -35,49 +44,63 @@ export const weeklyTasksProgressLoadingStore = writable<boolean>(true);
 export async function loadWeeklyTasksProgress(): Promise<void> {
 	weeklyTasksProgressLoadingStore.set(true);
 	try {
-		const data = await invoke<WeeklyTaskProgressData>("load_weekly_tasks");
-		const currentWeek = getCurrentWeekStartIso();
-		let needsSave = false;
-
-		const updated = data.tasks.map((t) => {
-			if (t.weekStartIso !== currentWeek) {
-				needsSave = true;
-				return {
-					...t,
-					highestStageCleared: 0,
-					completedThisWeek: false,
-					weekStartIso: currentWeek,
-				};
-			}
-			return t;
-		});
+		const data = await loadFile<WeeklyTaskProgressData>("weekly-tasks", "load_weekly_tasks");
+		const { tasks: updated, changed: needsSave } = rollWeeklyProgress(
+			data.tasks,
+			new Date(),
+			data.lastResetCheck,
+		);
 
 		weeklyTasksProgressStore.set(updated);
+		allowSaves(GUARD_KEY);
 		if (needsSave) await saveWeeklyTasksProgress();
 	} catch (error) {
 		console.error("Failed to load weekly tasks progress:", error);
 		weeklyTasksProgressStore.set([]);
+		blockSaves(GUARD_KEY);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_weekly_tasks() }), "error", 10000);
 	} finally {
 		weeklyTasksProgressLoadingStore.set(false);
 	}
 }
 
-async function saveWeeklyTasksProgress(): Promise<void> {
-	try {
-		const tasks = get(weeklyTasksProgressStore);
-		await invoke("save_weekly_tasks", {
-			data: { tasks, lastResetCheck: new Date().toISOString() },
-		});
-	} catch (error) {
-		console.error("Failed to save weekly tasks progress:", error);
-	}
+/**
+ * Roll progress over if the week changed while the app was open. Called from the
+ * weekly view on the shared tick; a cheap no-op while the key still matches.
+ */
+export async function checkWeeklyRollover(nowMs: number = Date.now()): Promise<void> {
+	const { tasks, changed } = rollWeeklyProgress(get(weeklyTasksProgressStore), new Date(nowMs));
+	if (!changed) return;
+	weeklyTasksProgressStore.set(tasks);
+	await saveWeeklyTasksProgress();
 }
 
-let saveTimeout: ReturnType<typeof setTimeout> | null = null;
-function debouncedSaveWeeklyTasks(): void {
-	if (saveTimeout) clearTimeout(saveTimeout);
-	saveTimeout = setTimeout(() => saveWeeklyTasksProgress(), 500);
+const GUARD_KEY = "weekly-tasks";
+
+/** Write the progress file; throws on failure. Skipped while the file is unreadable. */
+async function writeWeeklyTasksProgress(): Promise<void> {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(GUARD_KEY)) return;
+	const tasks = get(weeklyTasksProgressStore);
+	await invoke("save_weekly_tasks", {
+		data: { tasks, lastResetCheck: new Date().toISOString() },
+	});
 }
+
+// The save after a reset check: a failure toasts once and stays owed.
+const saveWeeklyTasksProgress = createOwedWrite("weekly-tasks", writeWeeklyTasksProgress);
+
+// Registered with services/pending-saves while waiting, so quitting inside the
+// 500ms debounce still writes the progress.
+const debouncedSaveWeeklyTasks = debouncedPendingSave(
+	"weekly-tasks",
+	writeWeeklyTasksProgress,
+	500,
+	(error) => {
+		console.error("Failed to save weekly tasks progress:", error);
+		showSaveFailure(m.toast_save_failed({ label: m.recovered_label_weekly_tasks() }), "weekly-tasks");
+	},
+);
 
 // ============== Mutations ==============
 
@@ -110,7 +133,7 @@ function updateTaskProgress(
 export function setHighestStage(taskId: string, stage: number): void {
 	updateTaskProgress(taskId, (p) => ({
 		...p,
-		highestStageCleared: Math.max(0, stage),
+		highestStageCleared: clampSavedInt(stage), // saved as i32
 	}));
 }
 

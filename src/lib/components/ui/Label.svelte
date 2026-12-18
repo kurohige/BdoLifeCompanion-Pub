@@ -22,7 +22,7 @@
 
 <style>
 	.ui-label {
-		font-size: var(--text-label);
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: hsl(var(--muted-foreground));
 	}
 </style>

@@ -33,7 +33,10 @@ import { lootLogsStore, lootLogsLoadingStore } from "$lib/stores/loot-logs";
 import { loadLootCatalog } from "$lib/stores/loot-catalog";
 import { lootFocusInGameStore } from "$lib/stores/ui-state";
 import { showToast } from "$lib/stores/toast";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import { m } from "$lib/paraglide/messages";
+import { debouncedPendingSave, flushPendingSave, lastWriteFailed } from "$lib/services/pending-saves";
+import { showSaveFailure, pendingSaveLabel } from "$lib/services/save-failure";
 import {
 	loadLootSettingsFromDisk,
 	saveLootSettingsToDisk,
@@ -138,6 +141,11 @@ function parseLootSettings(v: unknown): LootSettings {
 	};
 }
 
+/**
+ * A row as the stores write it. An empty `rawName` is valid: a hand-added row
+ * has no OCR read behind it. Copy EVERY field of `CapturedRow` here: one that is
+ * missing is gone from the file at the next save (loot-save-load.test.ts).
+ */
 function parseRow(v: unknown): CapturedRow | null {
 	if (!isObj(v)) return null;
 	const key = typeof v.key === "string" ? v.key : null;
@@ -146,7 +154,7 @@ function parseRow(v: unknown): CapturedRow | null {
 	const count = typeof v.count === "number" ? v.count : null;
 	const firstSeenAt = typeof v.firstSeenAt === "number" ? v.firstSeenAt : null;
 	const lastSeenAt = typeof v.lastSeenAt === "number" ? v.lastSeenAt : firstSeenAt;
-	if (!key || !rawName || !displayName || count === null || firstSeenAt === null || lastSeenAt === null) {
+	if (!key || rawName === null || displayName === null || count === null || firstSeenAt === null || lastSeenAt === null) {
 		return null;
 	}
 	const row: CapturedRow = {
@@ -176,7 +184,26 @@ function parseRow(v: unknown): CapturedRow | null {
 		row.matchedSource = v.matchedSource;
 	}
 	if (v.edited === true) row.edited = true;
+	if (typeof v.note === "string" && v.note) row.note = v.note;
 	return row;
+}
+
+/**
+ * The rows of a session or a log. The screens key their lists by `row.key`, and
+ * versions before 2026-12-16 gave every unlinked hand-added row the same key, so
+ * a repeated one gets a number here.
+ */
+function parseRows(v: unknown): CapturedRow[] {
+	if (!Array.isArray(v)) return [];
+	const keys = new Set<string>();
+	return v.flatMap((entry: unknown) => {
+		const row = parseRow(entry);
+		if (!row) return [];
+		const base = row.key;
+		for (let n = 2; keys.has(row.key); n++) row.key = `${base}#${n}`;
+		keys.add(row.key);
+		return [row];
+	});
 }
 
 function parseScanLogEntry(v: unknown): import("$lib/models/loot").ScanLogEntry | null {
@@ -220,12 +247,7 @@ function parseCaptureSession(v: unknown): CaptureSession | null {
 		running: false,
 		elapsedSeconds: typeof v.elapsedSeconds === "number" ? v.elapsedSeconds : 0,
 		region: parseRegion(v.region),
-		rows: Array.isArray(v.rows)
-			? v.rows.flatMap((r: unknown) => {
-					const parsed = parseRow(r);
-					return parsed ? [parsed] : [];
-				})
-			: [],
+		rows: parseRows(v.rows),
 		scanLog: Array.isArray(v.scanLog)
 			? v.scanLog.flatMap((e: unknown) => {
 					const parsed = parseScanLogEntry(e);
@@ -247,50 +269,41 @@ function parseLogs(v: unknown): CaptureLog[] {
 		const startedAt = typeof entry.startedAt === "number" ? entry.startedAt : null;
 		const endedAt = typeof entry.endedAt === "number" ? entry.endedAt : null;
 		if (!id || !label || startedAt === null || endedAt === null) return [];
-		const rows = Array.isArray(entry.rows)
-			? entry.rows.flatMap((r: unknown) => {
-					const parsed = parseRow(r);
-					return parsed ? [parsed] : [];
-				})
-			: [];
+		const rows = parseRows(entry.rows);
 		const mergedAt = typeof entry.mergedAt === "number" ? entry.mergedAt : null;
 		return [{ id, label, startedAt, endedAt, rows, mergedAt }];
 	});
 }
 
+// ============== Load guard keys ==============
+
+const LOOT_SETTINGS_GUARD = "loot-settings";
+const LOOT_CURRENT_GUARD = "loot-current";
+const LOOT_LOG_GUARD = "loot-log";
+
 // ============== Debounce ==============
 
 const SAVE_DEBOUNCE_MS = 500;
 
-function createDebounced(label: string, fn: () => Promise<void>): {
+/**
+ * Debounced loot write. pending-saves runs it, so the backup and the exit see
+ * it while it waits, while it runs and after it failed, and two writes of one
+ * file never run beside each other. Nothing in a capture waits for it.
+ * A failure gives ONE toast per run of failures (the session saves about every
+ * half second during a capture; a full disk must not toast each time); the
+ * next toast waits for a successful write. `fn` reads the current store data,
+ * so a retry never writes a copy from the failure.
+ */
+export function createDebounced(key: string, fn: () => Promise<void>): {
 	schedule: () => void;
 	flush: () => Promise<void>;
 } {
-	let timeout: ReturnType<typeof setTimeout> | null = null;
-	let pending = false;
-	const schedule = () => {
-		pending = true;
-		if (timeout) clearTimeout(timeout);
-		timeout = setTimeout(() => {
-			timeout = null;
-			pending = false;
-			fn().catch((e) => console.error(`Failed to save ${label}:`, e));
-		}, SAVE_DEBOUNCE_MS);
-	};
-	const flush = async () => {
-		if (timeout) {
-			clearTimeout(timeout);
-			timeout = null;
-		}
-		if (!pending) return;
-		pending = false;
-		try {
-			await fn();
-		} catch (e) {
-			console.error(`Failed to flush ${label}:`, e);
-		}
-	};
-	return { schedule, flush };
+	const schedule = debouncedPendingSave(key, fn, SAVE_DEBOUNCE_MS, (e) => {
+		console.error(`Failed to save ${key}:`, e);
+		if (!lastWriteFailed(key)) showSaveFailure(m.toast_save_failed({ label: pendingSaveLabel(key) }), key);
+	});
+	// The exit's own flush: a failure is already toasted and logged.
+	return { schedule, flush: () => flushPendingSave(key) };
 }
 
 // ============== Public init ==============
@@ -309,20 +322,30 @@ export async function initLoot(): Promise<LootInitHandle> {
 	// 1) Load everything in parallel. Each loader catches its own errors so a
 	//    bad file doesn't strand the app.
 	lootLogsLoadingStore.set(true);
+	// A read that fails blocks that file's saves (services/load-guard) so the
+	// fallback below is never written over the real data; a clean read re-allows.
+	const guardedLoad = (
+		load: () => Promise<unknown>,
+		key: string,
+		label: string,
+	): Promise<unknown> =>
+		load().then(
+			(v) => {
+				allowSaves(key);
+				return v;
+			},
+			(e) => {
+				console.error(`Failed to load ${label}:`, e);
+				blockSaves(key);
+				showToast(m.toast_load_failed_no_save({ label }), "error", 10000);
+				return null;
+			},
+		);
 	const [, settingsRaw, currentRaw, logsRaw] = await Promise.all([
 		loadLootCatalog(),
-		loadLootSettingsFromDisk().catch((e) => {
-			console.error("Failed to load loot settings:", e);
-			return null;
-		}),
-		loadLootCurrentFromDisk().catch((e) => {
-			console.error("Failed to load loot current session:", e);
-			return null;
-		}),
-		loadLootLogsFromDisk().catch((e) => {
-			console.error("Failed to load loot logs:", e);
-			return null;
-		}),
+		guardedLoad(loadLootSettingsFromDisk, LOOT_SETTINGS_GUARD, m.recovered_label_loot_settings()),
+		guardedLoad(loadLootCurrentFromDisk, LOOT_CURRENT_GUARD, m.recovered_label_loot_current_session()),
+		guardedLoad(loadLootLogsFromDisk, LOOT_LOG_GUARD, m.recovered_label_loot_log()),
 	]);
 
 	lootSettingsStore.set(parseLootSettings(settingsRaw));
@@ -333,14 +356,17 @@ export async function initLoot(): Promise<LootInitHandle> {
 	// 2) Wire debounced auto-save subscriptions. The `firstFire` skip is because
 	//    Svelte's `subscribe` invokes the callback synchronously on subscribe;
 	//    saving the just-loaded state to disk would be a wasted round-trip.
-	const settingsSaver = createDebounced("loot settings", async () =>
-		saveLootSettingsToDisk(get(lootSettingsStore)),
-	);
+	const settingsSaver = createDebounced("loot:settings", async () => {
+		// The file could not be read this session: never overwrite it with the fallback.
+		if (savesBlocked(LOOT_SETTINGS_GUARD)) return;
+		await saveLootSettingsToDisk(get(lootSettingsStore));
+	});
 	// scanLog is intentionally dropped from the persisted payload — it's
 	// UI/debug data, can be MB-large after long sessions, and re-rendering
 	// historical OCR events on app restart isn't useful. Stripping it keeps
 	// the save fast even when the in-memory log is full.
-	const sessionSaver = createDebounced("loot current session", async () => {
+	const sessionSaver = createDebounced("loot:current session", async () => {
+		if (savesBlocked(LOOT_CURRENT_GUARD)) return;
 		const s = get(captureSessionStore);
 		const persistable = s ? { ...s, scanLog: [] as typeof s.scanLog } : null;
 		// Diagnostic probe: if the serialized session is unexpectedly large,
@@ -366,9 +392,10 @@ export async function initLoot(): Promise<LootInitHandle> {
 		}
 		await saveLootCurrentToDisk(persistable);
 	});
-	const logsSaver = createDebounced("loot log", async () =>
-		saveLootLogsToDisk(get(lootLogsStore)),
-	);
+	const logsSaver = createDebounced("loot:log", async () => {
+		if (savesBlocked(LOOT_LOG_GUARD)) return;
+		await saveLootLogsToDisk(get(lootLogsStore));
+	});
 
 	let firstSettings = true;
 	const unsubSettings = lootSettingsStore.subscribe(() => {

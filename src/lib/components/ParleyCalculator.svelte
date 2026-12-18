@@ -3,6 +3,8 @@
 		parleyMasteryStore,
 		settingsStore,
 	} from "$lib/stores";
+	import ToggleSwitch from "./ui/ToggleSwitch.svelte";
+	import QuantityInput from "./ui/QuantityInput.svelte";
 	import { BARTER_LEVELS } from "$lib/models/bartering";
 	import type { ParleyBaseCosts } from "$lib/models/bartering";
 	import { m } from "$lib/paraglide/messages";
@@ -41,7 +43,8 @@
 	// State
 	let barterLevel = $state($settingsStore.barter_level || "Beginner 1");
 	let hasValuePack = $state($settingsStore.has_value_pack || false);
-	let parleyBudget = $state(1_000_000);
+	let parleyBudgetText = $state("1000000");
+	const parleyBudget = $derived(Number(parleyBudgetText || 0));
 
 	// Route selections
 	let selectedRegular = $state<Record<string, boolean>>({});
@@ -123,20 +126,20 @@
 	];
 </script>
 
-<div class="space-y-3">
+<div class="parley-root space-y-3">
 	<!-- Settings -->
 	<div class="paper-card p-3 space-y-2">
 		<div class="flex items-center justify-between">
-			<h3 class="text-xs font-headline font-bold text-foreground uppercase tracking-wider">{m.bartering_parley_calc_title()}</h3>
-			<label class="flex items-center gap-1 text-[12px] text-muted-foreground cursor-pointer" title={m.bartering_parley_value_pack_title()}>
-				<input type="checkbox" bind:checked={hasValuePack} class="w-3 h-3 accent-primary" />
+			<h3 class="text-fs-title font-headline font-bold text-foreground">{m.bartering_parley_calc_title()}</h3>
+			<label class="flex items-center gap-1.5 text-fs-meta text-muted-foreground cursor-pointer" title={m.bartering_parley_value_pack_title()}>
+				<ToggleSwitch checked={hasValuePack} onchange={(v) => (hasValuePack = v)} />
 				{m.bartering_parley_value_pack_label()}
 			</label>
 		</div>
 
 		<div class="flex gap-2 items-center">
-			<span class="text-[12px] text-muted-foreground w-14 shrink-0">{m.bartering_parley_level()}</span>
-			<select bind:value={barterLevel} class="paper-input text-[12.5px] px-2 py-1 flex-1">
+			<span class="text-fs-meta text-muted-foreground min-w-14 shrink-0">{m.bartering_parley_level()}</span>
+			<select bind:value={barterLevel} class="paper-input text-fs-body px-2 py-1 flex-1">
 				{#each BARTER_LEVELS as level}
 					<option value={level}>{level}</option>
 				{/each}
@@ -144,18 +147,16 @@
 		</div>
 
 		<div class="flex gap-2 items-center">
-			<span class="text-[12px] text-muted-foreground w-14 shrink-0">{m.bartering_parley_budget()}</span>
-			<input
-				type="number"
-				bind:value={parleyBudget}
-				min="0"
-				step="100000"
-				class="paper-input text-[12.5px] font-mono px-2 py-1 flex-1 no-spinner"
+			<span class="text-fs-meta text-muted-foreground min-w-14 shrink-0">{m.bartering_parley_budget()}</span>
+			<QuantityInput
+				value={parleyBudgetText}
+				oninput={(digits) => (parleyBudgetText = digits)}
+				class="paper-input text-fs-body font-mono px-2 py-1 flex-1 min-w-0"
 			/>
 		</div>
 
 		<!-- Reduction summary -->
-		<div class="flex gap-4 text-[12px] pt-1 border-t border-outline-variant/10">
+		<div class="flex flex-wrap gap-x-4 gap-y-1 text-fs-body pt-1 border-t">
 			<span class="text-muted-foreground">{m.bartering_parley_mastery()} <span class="text-foreground font-mono">{(masteryReduction * 100).toFixed(2)}%</span></span>
 			{#if hasValuePack}
 				<span class="text-muted-foreground">{m.bartering_parley_plus_value_pack()} <span class="text-foreground font-mono">10%</span></span>
@@ -167,16 +168,16 @@
 	<!-- Cost Per Barter Table -->
 	{#if costs}
 		<div class="paper-card p-3">
-			<h3 class="text-[12px] font-headline font-bold text-muted-foreground uppercase tracking-wider mb-2">{m.bartering_parley_cost_per_barter()}</h3>
-			<div class="grid grid-cols-2 gap-x-4 gap-y-1">
+			<h3 class="text-fs-meta font-headline font-bold text-muted-foreground mb-2">{m.bartering_parley_cost_per_barter()}</h3>
+			<div class="route-grid grid grid-cols-2 gap-x-4 gap-y-1">
 				{#each COST_TABLE as { label, key } (key)}
 					<div class="flex items-center justify-between">
-						<span class="text-[12px] text-muted-foreground">{label()}</span>
-						<span class="text-[12.5px] font-mono text-foreground">{formatNumber((costs as Record<string, number>)[key])}</span>
+						<span class="text-fs-meta text-muted-foreground">{label()}</span>
+						<span class="text-fs-body font-mono text-foreground">{formatNumber((costs as Record<string, number>)[key])}</span>
 					</div>
 				{/each}
 			</div>
-			<div class="flex gap-4 mt-2 pt-2 border-t border-outline-variant/10 text-[12px]">
+			<div class="flex flex-wrap gap-x-4 gap-y-1 mt-2 pt-2 border-t text-fs-body">
 				<span class="text-muted-foreground">{m.bartering_parley_regular_barters()} <span class="text-foreground font-mono font-bold">{regularBartersAvailable}</span></span>
 				<span class="text-muted-foreground">{m.bartering_parley_crow_barters()} <span class="text-foreground font-mono font-bold">{crowCoinBartersAvailable}</span></span>
 			</div>
@@ -185,19 +186,19 @@
 
 	<!-- Route Planner -->
 	<div class="paper-card p-3 space-y-2">
-		<h3 class="text-[12px] font-headline font-bold text-muted-foreground uppercase tracking-wider">{m.bartering_parley_route_planner()}</h3>
-		<p class="text-[12px] text-muted-foreground/60">{m.bartering_parley_route_planner_subtitle()}</p>
+		<h3 class="text-fs-meta font-headline font-bold text-muted-foreground">{m.bartering_parley_route_planner()}</h3>
+		<p class="text-fs-meta text-[var(--ink-faint)]">{m.bartering_parley_route_planner_subtitle()}</p>
 
 		<!-- Regular Routes -->
 		<div>
-			<span class="text-[12px] text-muted-foreground uppercase tracking-wider">{m.bartering_parley_section_regular()}</span>
-			<div class="grid grid-cols-2 gap-1 mt-1">
+			<span class="text-fs-meta text-muted-foreground">{m.bartering_parley_section_regular()}</span>
+			<div class="route-grid grid grid-cols-2 gap-1 mt-1">
 				{#each REGULAR_ROUTES as route}
 					{@const cost = costs ? (costs as Record<string, number>)[route.costKey] : 0}
-					<label class="flex items-center gap-1.5 text-[12px] cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
+					<label class="flex items-center gap-1.5 text-fs-body cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
 						<input type="checkbox" bind:checked={selectedRegular[route.id]} class="w-3 h-3 accent-primary" />
 						<span class="flex-1 {selectedRegular[route.id] ? 'text-foreground' : 'text-muted-foreground'}">{route.name}</span>
-						<span class="font-mono text-[12px] text-muted-foreground/60">{formatNumber(cost)}</span>
+						<span class="font-mono text-fs-meta text-[var(--ink-faint)]">{formatNumber(cost)}</span>
 					</label>
 				{/each}
 			</div>
@@ -205,14 +206,14 @@
 
 		<!-- Margoria Routes -->
 		<div>
-			<span class="text-[12px] text-muted-foreground uppercase tracking-wider">{m.bartering_parley_section_margoria()}</span>
-			<div class="grid grid-cols-2 gap-1 mt-1">
+			<span class="text-fs-meta text-muted-foreground">{m.bartering_parley_section_margoria()}</span>
+			<div class="route-grid grid grid-cols-2 gap-1 mt-1">
 				{#each MARGORIA_ROUTES as route}
 					{@const cost = costs ? (costs as Record<string, number>)[route.costKey] : 0}
-					<label class="flex items-center gap-1.5 text-[12px] cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
+					<label class="flex items-center gap-1.5 text-fs-body cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
 						<input type="checkbox" bind:checked={selectedMargoria[route.id]} class="w-3 h-3 accent-primary" />
 						<span class="flex-1 {selectedMargoria[route.id] ? 'text-foreground' : 'text-muted-foreground'}">{route.name}</span>
-						<span class="font-mono text-[12px] text-muted-foreground/60">{formatNumber(cost)}</span>
+						<span class="font-mono text-fs-meta text-[var(--ink-faint)]">{formatNumber(cost)}</span>
 					</label>
 				{/each}
 			</div>
@@ -220,14 +221,14 @@
 
 		<!-- Crow Coin Routes -->
 		<div>
-			<span class="text-[12px] text-muted-foreground uppercase tracking-wider">{m.bartering_parley_section_crow()}</span>
-			<div class="grid grid-cols-2 gap-1 mt-1">
+			<span class="text-fs-meta text-muted-foreground">{m.bartering_parley_section_crow()}</span>
+			<div class="route-grid grid grid-cols-2 gap-1 mt-1">
 				{#each CROW_ROUTES as route}
 					{@const cost = costs ? (costs as Record<string, number>)[route.costKey] : 0}
-					<label class="flex items-center gap-1.5 text-[12px] cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
+					<label class="flex items-center gap-1.5 text-fs-body cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
 						<input type="checkbox" bind:checked={selectedCrow[route.id]} class="w-3 h-3 accent-primary" />
 						<span class="flex-1 {selectedCrow[route.id] ? 'text-foreground' : 'text-muted-foreground'}">{route.name}</span>
-						<span class="font-mono text-[12px] text-muted-foreground/60">{formatNumber(cost)}</span>
+						<span class="font-mono text-fs-meta text-[var(--ink-faint)]">{formatNumber(cost)}</span>
 					</label>
 				{/each}
 			</div>
@@ -235,31 +236,31 @@
 
 		<!-- Land Coin Routes -->
 		<div>
-			<span class="text-[12px] text-muted-foreground uppercase tracking-wider">{m.bartering_parley_section_land()}</span>
-			<div class="grid grid-cols-2 gap-1 mt-1">
+			<span class="text-fs-meta text-muted-foreground">{m.bartering_parley_section_land()}</span>
+			<div class="route-grid grid grid-cols-2 gap-1 mt-1">
 				{#each LAND_ROUTES as route}
 					{@const cost = costs ? (costs as Record<string, number>)[route.costKey] : 0}
-					<label class="flex items-center gap-1.5 text-[12px] cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
+					<label class="flex items-center gap-1.5 text-fs-body cursor-pointer hover:bg-white/[0.02] px-1.5 py-1 rounded">
 						<input type="checkbox" bind:checked={selectedLand[route.id]} class="w-3 h-3 accent-primary" />
 						<span class="flex-1 {selectedLand[route.id] ? 'text-foreground' : 'text-muted-foreground'}">{route.name}</span>
-						<span class="font-mono text-[12px] text-muted-foreground/60">{formatNumber(cost)}</span>
+						<span class="font-mono text-fs-meta text-[var(--ink-faint)]">{formatNumber(cost)}</span>
 					</label>
 				{/each}
 			</div>
 		</div>
 
 		<!-- Route Summary -->
-		<div class="pt-2 border-t border-outline-variant/10 space-y-1">
-			<div class="flex items-center justify-between text-[12px]">
+		<div class="pt-2 border-t space-y-1">
+			<div class="flex items-center justify-between text-fs-body">
 				<span class="text-muted-foreground">{m.bartering_parley_route_cost()}</span>
 				<span class="font-mono font-bold {totalRouteCost > 0 ? 'text-foreground' : 'text-muted-foreground'}">{formatNumber(totalRouteCost)}</span>
 			</div>
-			<div class="flex items-center justify-between text-[12px]">
+			<div class="flex items-center justify-between text-fs-body">
 				<span class="text-muted-foreground">{m.bartering_parley_remaining()}</span>
 				<span class="font-mono font-bold {parleyAfterRoutes >= 0 ? 'text-foreground' : 'text-destructive'}">{formatNumber(parleyAfterRoutes)}</span>
 			</div>
 			{#if parleyAfterRoutes > 0}
-				<div class="flex items-center justify-between text-[12px]">
+				<div class="flex items-center justify-between text-fs-body">
 					<span class="text-muted-foreground">{m.bartering_parley_regular_left()}</span>
 					<span class="font-mono font-bold text-foreground">{bartersAfterRoutes}</span>
 				</div>
@@ -274,8 +275,19 @@
 						style="width: {usagePct}%"
 					></div>
 				</div>
-				<div class="text-[12px] text-muted-foreground/60 text-right">{m.bartering_parley_budget_pct({ pct: usagePct })}</div>
+				<div class="text-fs-meta text-[var(--ink-faint)] text-right">{m.bartering_parley_budget_pct({ pct: usagePct })}</div>
 			{/if}
 		</div>
 	</div>
 </div>
+
+<style>
+	.parley-root {
+		container-type: inline-size;
+	}
+	@container (max-width: 330px) {
+		.parley-root :global(.route-grid) {
+			grid-template-columns: 1fr;
+		}
+	}
+</style>

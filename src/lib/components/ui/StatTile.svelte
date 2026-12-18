@@ -31,14 +31,14 @@
 		border-radius: 10px;
 	}
 	.stat-label {
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--eyebrow-ink);
 	}
 	.stat-value {
 		font-family: "IBM Plex Mono", ui-monospace, monospace;
 		font-variant-numeric: tabular-nums;
-		font-size: 15px;
-		font-weight: 600;
+		font-size: var(--fs-title); line-height: var(--lh-title);
+		font-weight: var(--fw-title);
 		color: var(--ink);
 	}
 	.tone-primary .stat-value { color: var(--teal); }

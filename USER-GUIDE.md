@@ -28,9 +28,13 @@ BDO Life Companion/
     ├── grinding_log.json         — Grinding session history
     ├── hunting_log.json          — Hunting session history
     ├── planner.json              — Your crafting plans
+    ├── market_prices.json        — Central Market prices from "Refresh prices"
     ├── treasure_progress.json    — Treasure collection progress
     ├── barter_inventory.json     — Barter item quantities and crow coins
     ├── barter_log.json           — Barter session history
+    ├── barter_route_current.json — The barter route in progress
+    ├── barter_route_log.json     — Saved barter routes
+    ├── barter_map_layout.json    — Island positions you moved on the barter map
     ├── ship_progress.json        — Carrack upgrade material tracking
     ├── sailor_roster.json        — Your sailors
     ├── weekly_tasks.json         — Weekly task progress (Altar of Blood, etc.)
@@ -44,8 +48,9 @@ BDO Life Companion/
 ### Good to know
 
 - **Files are created as you use features.** If you've never bartered, there won't be a `barter_log.json` yet.
-- **Backup** — Just copy the `data/` folder somewhere safe. To restore, paste it back.
-- **Fresh start** — Use Settings > Data > "Clear All Data" to wipe everything (settings are preserved), or delete the `data/` folder manually.
+- **Backup** — Settings > Data > **Export a backup...** copies all your data into a new dated folder (`BDO-Companion-backup-<date>-<time>`) inside a folder you pick, and tells you where it went. You can also just copy the `data/` folder yourself. To restore, paste it back.
+- **Fresh start** — Use Settings > Data > "Clear All Data". It asks you to make a backup first (or tick "I do not need a backup"), lists what it deletes, and has an "Also delete my notes (including the Scratchpad)" tick, off by default. Settings and your loot logs are kept. You can also delete the `data/` folder manually.
+- **A damaged file** — If a file cannot be read, the app keeps it aside as `<name>.corrupt-<time>` in the `data/` folder, starts that part empty and shows a message naming the file. If a file cannot be saved, a message says so and the app tries again at your next change, when you quit and when you make a backup.
 - **Moving the app** — Move the entire folder (exe + data) together. Your data travels with it.
 - **Nothing is stored in AppData**, the registry, or anywhere else on your system.
 
@@ -82,14 +87,18 @@ The side navigation has 8 icon buttons, ordered by activity:
 
 | Icon | Tab | What It Does |
 |------|-----|-------------|
-| 1 | **Crafting** | Recipe browser, planner, crafting log |
-| 2 | **Grinding** | Session tracker, treasure tracker, hunting |
-| 3 | **Bartering** | Barter tracker, inventory, ships, parley, sailors |
+| 1 | **Crafting** | Recipe browser (Cooking, Alchemy, Draughts, Furniture, Processing), planner, craft queue, craft log |
+| 2 | **Grinding** | Session tracker, treasure tracker, hunting, loot reader |
+| 3 | **Bartering** | Routes, logs, trade goods, ships, parley, sailors |
 | 4 | **Inventory** | Item quantity tracking with CSV import/export |
 | 5 | **Weekly** | Weekly task tracking (Altar of Blood) |
-| 6 | **Dashboard** | Charts and analytics across all activities |
+| 6 | **Dashboard** | Totals, charts and top items across all activities |
 | 7 | **Settings** | Display, notifications, game settings, data management |
 | 8 | **About** | App info, developer credit, support links |
+
+---
+
+Hover over a rail icon to see its name and shortcut. `Ctrl+1` to `Ctrl+8` open the tabs in this order, and `/` jumps to the search field on screens that have one (they work only while the app has the focus). The About tab lists every shortcut.
 
 ---
 
@@ -97,44 +106,75 @@ The side navigation has 8 icon buttons, ordered by activity:
 
 ### Crafting Tab
 
-The crafting tab has 4 sub-tabs (icon buttons):
+The crafting tab has icon sub-tabs: Cooking, Alchemy, Draughts, Furniture, Processing and Planner (Furniture and Processing appear when their recipe data is present).
 
 **Cooking / Alchemy / Draughts** — Browse and search recipes. Click a recipe to see:
 - Full ingredient list with images and quantities
 - "Used In" section showing every recipe that uses this item
-- Ingredients marked with `[alt]` have alternative substitutes (hover to see them)
+- Ingredients marked with `[alt]` have alternative substitutes (hover to see them). Searching an ingredient also finds recipes that accept it as an alternative, and the recipe says which one ("uses Deer Blood")
 - Double-click any ingredient to jump to its recipe
+- **Refresh prices** fetches the Central Market price of every product in the category, for your Market Region. It runs only when you click and shows "Prices from <time>". Lists then show each product's **Profit** (its market price) and can be sorted by it; items with no price show "—".
+- Alchemy and Processing have a **Crystals** pill that keeps only crystal items.
+- **Craft log (n)** under the screen title opens your logged crafts, with totals, a recipe search and a category filter.
+
+**Log a craft** — Press **Log a craft** on a recipe, enter Crafted and Yielded and press **Log & consume**. The log takes the ingredients from your Inventory (the listed one first, then the alternatives you hold) and adds the product. If you hold less than needed, a note says so first and nothing goes below zero. The message that follows has an **Undo** button for 8 seconds: it removes the log entry, takes the product back and returns the ingredients (it changes nothing if the product is already used).
+
+**Item panel** — Click an item's name or picture to open its panel: the game's description and effect, how to obtain it (including every way to process it), its type, weight (LT) and whether it is tradeable, the recipes it is used in, and what it can be replaced by. The text follows your language, and an item with text in only one language leaves the other empty.
+
+**Furniture** — A picture grid of every furniture recipe, with filters for region, Workshop type, "up to level" and Manor only. A recipe says where it is crafted.
+- **My workshops** opens a list of every workshop house by region. Pick the level of each house you have set up; each pick saves at once.
+- The **In my workshops** filter then shows only what your houses can craft, and the recipe card shows "Yours · level N" or "needs level N".
+
+**Processing** — One row per item you can make by Heating, Chopping, Drying, Filtering, Grinding, Shaking, Simple Alchemy or Simple Cooking.
+- Filter by **Method**, sort by **Most used** or **A–Z**, and turn on **Show gear melting** to include the ways that melt down weapons and armor (off by default).
+- The card shows the ingredients, the **Result** with its yield range (×1–4), byproducts (shown, never counted) and **Other ways** to make the item. Picking another way shows it in the card; plans still use the default one.
+- Logging a craft asks for **Crafted** and **Yielded**.
 
 **Planner** — Build a crafting plan:
 1. Search for a recipe and add it to your plan
 2. The planner builds a dependency tree, checking your inventory
 3. Switch between **Tree View** (visual breakdown), **Shopping List** (what to buy), and **Steps** (crafting order)
+4. **Include processing** (on by default) breaks processed materials such as Melted Iron Shard or Purified Water down into their own raw materials. Turn it off to list them as plain materials. The Planner never picks a recipe that melts gear.
+5. In the **Have** boxes, type the total you hold; it is saved in your Inventory.
 
 <!-- screenshot: crafting-planner.png -->
+
+#### Craft queue
+
+The Crafting screen has a **Queued** card for lining up batches before you craft. It is hidden on the Furniture and Processing sub-tabs.
+
+1. Select a recipe and press **+ Add**. It is queued as a batch of 100; adding the same recipe again grows its batch.
+2. Each batch row has an editable quantity. Setting it to 0 removes the batch, and **✕** (Remove batch) removes it too.
+3. A batch shows **Short N** when your inventory cannot cover it. Otherwise it shows its duration.
+4. **s / craft** sets the seconds per craft (default 10, between 1 and 600). The card shows the number of batches and crafts, the total time, and the time the queue will finish.
+5. **Run queue** starts a crafting session for the first batch's category, if no session is already running.
+
+The queue and the seconds-per-craft value are saved in `craft_queue.json`.
 
 ### Inventory Tab
 
 Track how many of each item you have. Search for items by name, click a row to edit its quantity.
 
-- **CSV Import/Export** — Back up your inventory or load it from a spreadsheet
-- **Merge** — Import without overwriting, just adds to existing quantities
+- **+ Add** adds to the stock you hold (the item's own row sets an exact amount). The box suggests ingredients first, then items recipes only accept as an alternative, then finished products.
+- **Export** saves your inventory as CSV. The **...** menu has **Import (merge)** (adds to existing quantities), **Replace from file...** and **Clear**.
+- Crafted, gathered and dropped items show their picture.
 
 ### Grinding Tab
 
 Four sub-tabs:
 
 **Tracker** — Pick a grinding spot, set a countdown timer, and log loot:
-- Search spots by name from 98+ zones
+- Search spots by name from more than 100 zones
 - Set timer presets (1m, 3m, 5m, 10m, 15m, 30m)
 - Track individual loot items with quantities
 - **Prices** button fetches current Central Market values
 - Hit **Log Session** when done to save everything
 
-**Treasures** — Track your progress across 5 treasure collections with checkboxes and hours spent.
+**Treasures** — Track your progress across 4 treasure collections (29 pieces) with checkboxes and hours spent.
 
 **Hunting** — Same as the grinding tracker, but with fields for hunting mastery, matchlock, and butchering knife.
 
-**OCR** — An optional loot reader. Draw a rectangle over your own loot log and the app reads that region a few times a second, tallying drops as they scroll past and matching them against its item catalog. Lines it cannot match stay as raw text you can rename, link or delete. You start and stop it yourself, `Ctrl+Shift+End` is a global panic stop, and it never sends input to the game. A first-run notice explains the bounds before scanning can begin.
+**Loot** — An optional loot reader. Draw a rectangle over your own loot log and the app reads that region a few times a second, tallying drops as they scroll past and matching them against its item catalog. Lines it cannot match stay as raw text you can rename, link or delete. You start and stop it yourself, `Ctrl+Shift+End` is a global panic stop, and it never sends input to the game. A first-run notice explains the bounds before scanning can begin.
 
 <!-- screenshot: grinding-tracker.png -->
 
@@ -142,17 +182,19 @@ Four sub-tabs:
 
 Six sub-tabs:
 
-**Tracker** — Count barters by tier (T1–T7) with +/- and +5/+10 buttons:
-- Live activity log shows each barter action with item name
-- Your draft form persists across tab switches — log whenever you're ready
-- Sales section for T5/Great Ocean/T6/T7 with silver calculations
-- Session history grouped by date (Today/Yesterday)
+**Routes** — Plan and run a barter route on the island map:
+- Type an island in the search box above the map and press Enter to center it and open its trade box (the empty box lists the regions). Clicking an island works too
+- Add a trade with the keyboard alone: item, Enter, amount, Enter. The amount starts at the last one you used for that tier. The trade ledger lists every stop and its − and + change an amount
+- A route timer with pause and reset, and a Parley counter with a **+ Refill** button
+- **Log route** saves the run when you are done
 
-**Inventory** — View and edit quantities for all 123 barter items across 7 tiers, with crow coin balance and total value.
+**Logs** — Your saved routes, filtered by All, Today, Week or Month, with earned silver, duration and silver per hour. Open a log to see its stops.
 
-**Ships** — Track material progress toward all 4 Carrack variants with per-stage completion.
+**Inventory** — View and edit quantities for all 123 barter items across 7 tiers, with crow coin balance and total value. The tab is labelled "Trade goods" in the app.
 
-**Parley** — Calculate parley costs based on mastery and Value Pack, with route planner for 16+ NPC routes.
+**Ships** — Track material progress toward all 4 Carrack variants with per-stage completion. **Total Materials Needed** adds up what is still missing, with a recipe for each craftable material and a raw shopping list. The **Blue +10 / Yellow +10** switch above the **Carrack Comparison** changes the totals of every Carrack.
+
+**Parley** — Calculate parley costs based on mastery and Value Pack, with a route planner for 17 NPC routes.
 
 **Sailors** — Manage your ship's crew with speed projections at level 10.
 
@@ -162,8 +204,8 @@ Six sub-tabs:
 
 Track weekly reset content:
 
-**Altar of Blood** — 21-stage progress tracker:
-- Stage progress bar with boss stage highlighting (stages 3/6/9/12/15/18/21)
+**Altar of Blood** — 24-stage progress tracker:
+- Stage progress bar with boss stage highlighting (stages 3/6/9/12/15/18/21/24)
 - AP/DP requirements table for each stage
 - First-clear reward checkboxes (persist across weeks)
 - Weekly progress auto-resets on Sunday 00:00 UTC
@@ -174,10 +216,10 @@ Track weekly reset content:
 
 Your activity analytics with time and activity filters:
 
-- **Summary cards** — Total sessions, time spent, silver earned
-- **Charts** — Profit over time, silver/hr, activity breakdown, top items, cumulative silver
-- **Time filters** — Today, 7 days, 30 days, All Time
-- **Activity filters** — All Activities, Grinding, Hunting, Crafting
+- **Summary** — Sessions, time spent and silver earned, then what earns the most (a table by spot, recipe or barter tier), your latest sessions, one silver chart and your top items. Today is compared with yesterday up to the same time, and days are your local days.
+- **Time filters** — Today, 7 days, 30 days, All time
+- **Activity filters** — All activities, Grinding, Hunting, Crafting, Bartering. Click an activity to see its spots, recipes or barter tiers.
+- **Crafting silver** — A logged craft saves the market price shown on its card times the amount made (ingredient costs are not taken off). A recipe with no price counts no silver, and the Dashboard says how many crafts have none.
 - **Export** — Download your logs as CSV or JSON
 
 <!-- screenshot: dashboard.png -->
@@ -189,7 +231,7 @@ Your activity analytics with time and activity filters:
 - **Notes** — Manage Scratchpad note categories
 - **Notifications** — Sound alerts for boss spawns and timer completion
 - **Game** — Server and market region, cooking/alchemy mastery, barter level, Value Pack
-- **Data** — Storage location, statistics, Clear All Data button
+- **Data** — Storage location, statistics, **Export a backup...** and the Clear All Data button
 
 ### About Tab
 
@@ -203,7 +245,7 @@ Your activity analytics with time and activity filters:
 ## View Modes
 
 ### Full Mode (560 x 680)
-The main interface with all tabs and features. The window is resizable.
+The main interface with all tabs and features. The window is resizable, down to 480 x 500. The chevron in the title bar steps Full, Mini, Medium; long-press or right-click steps back.
 
 ### Medium Mode (460 x 150)
 A compact dashboard strip showing:
@@ -215,6 +257,7 @@ A compact dashboard strip showing:
 A thin floating bar showing:
 - Next boss spawn with image and countdown
 - Active grinding session (if running)
+- A "Rare" mark when the next boss is rare
 
 All modes support always-on-top (toggleable in Settings) and transparency adjustment.
 
@@ -226,10 +269,12 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 
 - **Boss alerts** play a sound when a boss is about to spawn — toggle in Settings > Notifications
 - Your **window position and size** are saved automatically
-- The **barter draft** persists across tabs — switch to Inventory and back without losing your session
+- Your **sub-tab and filter choices** are remembered when you switch tabs and come back
 - Use **Clear All Data** in Settings to remove sample data and start fresh with your own
 - The **About tab** has the support links, the source-code link, and the safety statement
-- Press `Ctrl+N` for the **Scratchpad** — notes, checklists and reminders over any screen
+- Press `Ctrl+N` for the **Scratchpad** — notes, checklists and reminders over any screen. `Ctrl+Alt+N` brings it forward from any program, the game included, and works even while you are playing. Reminders understand a time: `/remind in 20m feed the horse`, `/remind tomorrow 9am daily login`
+- Amount boxes show thousands separators (1,000,000 in English, 1.000.000 in Spanish) and plain digits while you type. A decimal part is cut off, not rounded: 2.5 becomes 2
+- If a hotkey is taken by another program, the app opens anyway and tells you which one is unavailable
 - The app no longer checks for updates itself; watch the GitHub Releases page
 
 ---
@@ -246,6 +291,7 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 
 **Data seems lost**
 - Check that the `data/` folder is next to the `.exe`
+- Look for a `.corrupt-` copy of the file in `data/`: the app keeps a damaged file aside rather than deleting it
 - If you moved just the exe without the data folder, it'll start fresh
 
 **Market prices won't load**

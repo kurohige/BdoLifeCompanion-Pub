@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { untrack } from "svelte";
+
 	interface Props {
 		value: number;
 		duration?: number;
@@ -12,7 +14,8 @@
 
 	$effect(() => {
 		const target = value;
-		const start = displayValue;
+		// Untracked: read as a dependency, every frame restarted the count and it crept to the end for seconds.
+		const start = untrack(() => displayValue);
 		const diff = target - start;
 		if (diff === 0) return;
 

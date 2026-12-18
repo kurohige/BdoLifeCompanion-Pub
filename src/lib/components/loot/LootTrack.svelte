@@ -42,8 +42,11 @@
 	import { clearScanLog } from "$lib/stores/loot-session";
 	import { normalizeForMatch, type CapturedRow, type MatchSource } from "$lib/models/loot";
 	import { railClass, sourceLabel } from "$lib/utils/loot-format";
+	import { lootRowIcons } from "$lib/services/loot-shared-ids";
 	import { m } from "$lib/paraglide/messages";
+	import { lootDiagExportedText, lootExportedRowsText, lootLoggedText, lootMergedText, lootScanLogCountText } from "$lib/utils/count-labels";
 	import { Button } from "$lib/components/ui";
+	import OverflowMenu, { type OverflowItem } from "$lib/components/OverflowMenu.svelte";
 	import LootLedgerRow from "./LootLedgerRow.svelte";
 
 	// ============== Local UI state ==============
@@ -85,6 +88,8 @@
 	const SCAN_LOG_DISPLAY_CAP = 200;
 	const scanLogFilter = $derived($lootScanLogFilterStore);
 	const scanLogGrouped = $derived($lootScanLogGroupedStore);
+	// Keyed by the entry itself: two equal popups on the screen at once give two entries
+	// with the same time, name and quantity.
 	const recentScanLog = $derived.by(() => {
 		if (!session) return [];
 		let log = session.scanLog;
@@ -174,6 +179,8 @@
 	const matchedCount = $derived(sortedRows.filter((r) => r.matchedItemId).length);
 	const hiddenCount = $derived(sortedRows.length - visibleRows.length);
 
+	// Both searches key their rows by `normalized`: it is the one value the catalog never
+	// repeats. "[Party] X" and "X" share an id for 30 elixirs.
 	const linkResults = $derived.by(() => {
 		const q = normalizeForMatch(linkQuery);
 		if (!q || q.length < 2) return [];
@@ -224,13 +231,7 @@
 		expandedGroups = { ...expandedGroups, [key]: !expandedGroups[key] };
 	}
 
-	const iconById = $derived.by(() => {
-		const m = new Map<string, string>();
-		for (const e of $lootCatalogStore) {
-			if (e.iconPath) m.set(`${e.source}:${e.id}`, e.iconPath);
-		}
-		return m;
-	});
+	const rowIcon = $derived(lootRowIcons($lootCatalogStore));
 
 	// ============== Helpers ==============
 	function formatElapsed(s: number): string {
@@ -238,11 +239,6 @@
 		const min = Math.floor((s % 3600) / 60);
 		const sec = s % 60;
 		return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
-	}
-
-	function rowIcon(r: CapturedRow): string | undefined {
-		if (!r.matchedSource || !r.matchedItemId) return undefined;
-		return iconById.get(`${r.matchedSource}:${r.matchedItemId}`);
 	}
 
 	// ============== Scan lifecycle ==============
@@ -301,8 +297,8 @@
 			}
 			const msg =
 				itemsMerged > 0
-					? m.loot_toast_logged_and_merged({ count: log.rows.length, merged: itemsMerged })
-					: m.loot_toast_logged({ count: log.rows.length });
+					? `${lootLoggedText(log.rows.length)} ${lootMergedText(itemsMerged)}`
+					: lootLoggedText(log.rows.length);
 			showToast(msg, "success");
 		}
 	}
@@ -313,7 +309,7 @@
 		try {
 			const result = await exportLootCurrent();
 			if (result.status === "saved") {
-				showToast(m.loot_toast_export_success({ count: result.rowCount }), "success");
+				showToast(lootExportedRowsText(result.rowCount), "success");
 			} else if (result.status === "empty") {
 				showToast(m.loot_toast_export_empty(), "info");
 			}
@@ -330,7 +326,7 @@
 		try {
 			const result = await exportLootDiagnostics();
 			if (result.status === "saved") {
-				showToast(m.loot_toast_diag_success({ count: result.eventCount }), "success");
+				showToast(lootDiagExportedText(result.eventCount), "success");
 			} else if (result.status === "empty") {
 				showToast(m.loot_toast_diag_empty(), "info");
 			}
@@ -391,6 +387,20 @@
 		linkOpen = false;
 		linkQuery = "";
 	}
+
+	const actionMenuItems = $derived<OverflowItem[]>([
+		{
+			label: exporting ? m.loot_action_export_running() : m.loot_action_export(),
+			onclick: handleExport,
+			disabled: exporting || !hasSession || sortedRows.length === 0,
+		},
+		{
+			label: m.loot_action_export_diag(),
+			onclick: handleExportDiagnostics,
+			disabled: exporting || recordedEventCount === 0,
+			title: recordedEventCount === 0 ? m.loot_toast_diag_empty() : undefined,
+		},
+	]);
 </script>
 
 <div class="loot-pane">
@@ -436,30 +446,33 @@
 
 	<!-- Row actions, handed to the shared ledger row. LOGS passes none. -->
 	{#snippet actions(r: CapturedRow)}
-		<button class="loot-row-btn" title={m.loot_row_btn_edit()} onclick={() => beginEdit(r)}>✎</button>
+		<button class="loot-row-btn" title={m.loot_row_btn_edit()} onclick={() => beginEdit(r)} aria-label={m.loot_row_btn_edit()}><svg class="loot-row-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l1-3.5 7.5-7.5 2.5 2.5-7.5 7.5z"/></svg></button>
 		{#if r.matchedItemId}
-			<button class="loot-row-btn" title={m.loot_row_btn_unlink()} onclick={() => unlinkRow(r.key)}>⊘</button>
+			<button class="loot-row-btn" title={m.loot_row_btn_unlink()} onclick={() => unlinkRow(r.key)} aria-label={m.loot_row_btn_unlink()}><svg class="loot-row-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M4 12L12 4"/></svg></button>
 		{/if}
-		<button class="loot-row-btn loot-row-danger" title={m.loot_row_btn_delete()} onclick={() => deleteRow(r.key)}>×</button>
+		<button class="loot-row-btn loot-row-danger" title={m.loot_row_btn_delete()} onclick={() => deleteRow(r.key)} aria-label={m.loot_row_btn_delete()}><svg class="loot-row-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg></button>
 	{/snippet}
 
 	<!-- ========== LEDGER ========== -->
 	<!-- ind 24 | icon 26 | name 1fr | count 78 | actions 76 -->
 	<div class="loot-ledger">
-		<div class="loot-ledger-header">
-			<span></span>
-			<span></span>
-			<span>{m.loot_ledger_col_item()}</span>
-			<span class="loot-ledger-header-count">{m.loot_ledger_col_count()}</span>
+		<div class="loot-ledger-filter">
 			<button
 				type="button"
 				class="loot-ledger-header-toggle"
 				class:loot-ledger-header-toggle-active={hideUnmatched}
 				onclick={() => lootHideUnmatchedStore.set(!hideUnmatched)}
-				title={m.loot_filter_hide_unmatched()}
+				aria-pressed={hideUnmatched}
 			>
 				{hideUnmatched ? m.loot_filter_showing_matched() : m.loot_filter_hide_unmatched()}
 			</button>
+		</div>
+		<div class="loot-ledger-header">
+			<span></span>
+			<span></span>
+			<span>{m.loot_ledger_col_item()}</span>
+			<span class="loot-ledger-header-count">{m.loot_ledger_col_count()}</span>
+			<span></span>
 		</div>
 
 		<!-- Source legend — one chip per source present in this session. This is
@@ -502,9 +515,9 @@
 
 					{#if editingKey === r.key}
 						<div class="loot-row-edit-pane">
-							<div class="grid grid-cols-[1fr_auto] gap-2">
+							<div class="loot-edit-head">
 								<input type="text" class="loot-input" bind:value={editName} placeholder={m.loot_edit_name_placeholder()} />
-								<input type="number" class="loot-input w-20 text-right font-mono" min="0" bind:value={editCount} />
+								<input type="number" class="loot-input loot-edit-count text-right font-mono" min="0" bind:value={editCount} />
 							</div>
 							<input
 								type="text"
@@ -521,9 +534,9 @@
 							/>
 							{#if linkOpen && linkResults.length > 0}
 								<div class="loot-link-results">
-									{#each linkResults as entry (entry.source + ":" + entry.id)}
+									{#each linkResults as entry (entry.normalized)}
 										<button class="loot-link-result" onclick={() => handleLink(entry)}>
-											<span class="truncate">{entry.name}</span>
+											<span class="loot-link-name">{entry.name}</span>
 											<span class="loot-link-badge {railClass(entry.source)}">
 												<span class="loot-source-dot"></span>{sourceLabel(entry.source)}
 											</span>
@@ -583,7 +596,7 @@
 					{m.loot_scanlog_group()}
 				</button>
 				<span class="loot-scanlog-count">
-					{m.loot_scanlog_count({ shown: recentScanLog.length, total: session.scanLog.length })}
+					{lootScanLogCountText(recentScanLog.length, session.scanLog.length)}
 				</span>
 				<button class="loot-scanlog-clear" onclick={handleClearScanLog} title={m.loot_scanlog_clear()}>
 					{confirmingClearLog ? m.loot_scanlog_clear_confirm() : m.loot_scanlog_clear()}
@@ -602,7 +615,7 @@
 							<span class="loot-scanlog-source">{g.entries.length}</span>
 						</button>
 						{#if expandedGroups[g.key]}
-							{#each g.entries as entry (entry.ts + ":" + entry.rawName + ":" + entry.qty)}
+							{#each g.entries as entry (entry)}
 								<div class="loot-scanlog-row loot-scanlog-row-nested">
 									<span class="loot-scanlog-time">{fmtClock(entry.ts)}</span>
 									<span class="loot-scanlog-name" class:loot-scanlog-name-matched={entry.matchedItemId}>
@@ -615,7 +628,7 @@
 						{/if}
 					{/each}
 				{:else}
-					{#each recentScanLog as entry (entry.ts + ":" + entry.rawName + ":" + entry.qty)}
+					{#each recentScanLog as entry (entry)}
 						<div class="loot-scanlog-row">
 							<span class="loot-scanlog-time">{fmtClock(entry.ts)}</span>
 							<span
@@ -645,9 +658,9 @@
 			/>
 			{#if addResults.length > 0}
 				<div class="loot-link-results">
-					{#each addResults as entry (entry.source + ":" + entry.id)}
+					{#each addResults as entry (entry.normalized)}
 						<button class="loot-link-result" onclick={() => handleAddItem(entry)}>
-							<span class="truncate">{entry.name}</span>
+							<span class="loot-link-name">{entry.name}</span>
 							<span class="loot-link-badge {railClass(entry.source)}">
 								<span class="loot-source-dot"></span>{sourceLabel(entry.source)}
 							</span>
@@ -683,23 +696,6 @@
 		<Button
 			variant="secondary"
 			size="sm"
-			onclick={handleExport}
-			disabled={exporting || !hasSession || sortedRows.length === 0}
-		>
-			{exporting ? m.loot_action_export_running() : m.loot_action_export()}
-		</Button>
-		<Button
-			variant="secondary"
-			size="sm"
-			onclick={handleExportDiagnostics}
-			disabled={exporting || recordedEventCount === 0}
-			title={recordedEventCount === 0 ? m.loot_toast_diag_empty() : undefined}
-		>
-			{m.loot_action_export_diag()}
-		</Button>
-		<Button
-			variant="secondary"
-			size="sm"
 			onclick={handleSave}
 			disabled={!hasSession || sortedRows.length === 0}
 		>
@@ -713,6 +709,7 @@
 		>
 			{confirmingReset ? m.loot_action_reset_confirm() : m.loot_action_reset()}
 		</Button>
+		<OverflowMenu items={actionMenuItems} label={m.loot_action_more()} />
 	</div>
 </div>
 
@@ -764,19 +761,19 @@
 		min-width: 0;
 	}
 	.loot-hero-state {
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--teal);
 	}
 	.loot-hero-state-idle { color: var(--on-surface-variant); }
 	.loot-hero-total {
-		font: 600 26px/1.05 'IBM Plex Mono', monospace;
+		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 	}
 	.loot-hero-totlabel {
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--on-surface-variant);
@@ -788,20 +785,18 @@
 		gap: 2px;
 	}
 	.loot-hero-stat-label {
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
-		text-transform: uppercase;
+		font: var(--fw-strong) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--outline-hud);
 	}
 	.loot-hero-stat-value {
-		font: 600 15px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) var(--fs-title)/var(--lh-title) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 	}
 	/* The "/ 7" denominator — smaller and quieter than its numerator. */
 	.loot-hero-stat-of {
-		font-weight: 400;
-		font-size: 12.5px;
+		font-weight: var(--fw-meta);
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--on-surface-variant);
 	}
 
@@ -818,7 +813,7 @@
 		align-items: center;
 		gap: 5px;
 		padding: 3px 8px;
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: #3d3a34;
 		background: transparent;
 		border: 1px solid var(--card-border);
@@ -831,7 +826,7 @@
 		border-color: #c2bcb0;
 	}
 	.loot-source-legend-chip-active {
-		font-weight: 600;
+		font-weight: var(--fw-title);
 		color: var(--teal);
 		border-color: var(--teal);
 	}
@@ -852,8 +847,8 @@
 	}
 	.loot-scanlog-title {
 		flex: 1;
-		font: 700 12.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--on-surface);
 	}
@@ -867,7 +862,7 @@
 	}
 	.loot-scanlog-chip {
 		padding: 3px 8px;
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		background: transparent;
 		border: 1px solid var(--card-border);
@@ -875,18 +870,18 @@
 		cursor: pointer;
 	}
 	.loot-scanlog-chip-active {
-		font-weight: 600;
+		font-weight: var(--fw-title);
 		color: var(--teal);
 		border-color: var(--teal);
 	}
 	.loot-scanlog-count {
-		font: 500 12.5px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface-variant);
 	}
 	.loot-scanlog-clear {
 		padding: 3px 8px;
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		background: transparent;
 		border: 1px solid var(--card-border);
@@ -931,18 +926,18 @@
 	}
 	.loot-scanlog-group:hover { background: #f4f2ed; }
 	.loot-scanlog-caret {
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--on-surface-variant);
 	}
 
 	.loot-scanlog-time {
-		font-size: 12.5px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--on-surface-variant);
 	}
 	/* This pair was a no-op — the base class had no valid colour, so both
 	   states inherited the same ink. Matched is ink, unmatched is quiet. */
 	.loot-scanlog-name {
-		font-size: 13px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--on-surface-variant);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -950,8 +945,8 @@
 	}
 	.loot-scanlog-name-matched { color: var(--on-surface); }
 	.loot-scanlog-qty {
-		font-size: 13px;
-		font-weight: 600;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+		font-weight: var(--fw-title);
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 		text-align: right;
@@ -959,7 +954,7 @@
 	/* Sentence case sans. Was uppercase mono at .1em. */
 	.loot-scanlog-source {
 		font-family: 'IBM Plex Sans', sans-serif;
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--on-surface-variant);
@@ -981,24 +976,31 @@
 	.loot-link-result {
 		width: 100%;
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
-		gap: 8px;
+		gap: 2px 8px;
 		padding: 5px 8px;
 		background: transparent;
 		border: none;
 		cursor: pointer;
 		color: var(--on-surface);
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		text-align: left;
 	}
 	.loot-link-result:hover { background: #f4f2ed; }
+	/* Never cut: "[Party] X" and "X" differ in a few letters. A name that does not fit
+	   beside the source badge takes the whole line, and the badge goes under it. */
+	.loot-link-name {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
 	.loot-link-badge {
 		display: inline-flex;
 		align-items: center;
 		flex: none;
 		padding: 1px 8px;
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		border: 1px solid var(--card-border);
 		border-radius: 999px;
@@ -1012,8 +1014,63 @@
 		gap: 4px;
 		flex-shrink: 0;
 	}
+	.loot-actions {
+		align-items: center;
+	}
+	.loot-ledger-filter {
+		display: flex;
+		justify-content: flex-end;
+		padding: 6px 8px;
+		border-bottom: 1px solid var(--card-border);
+	}
+	.loot-ledger-filter :global(.loot-ledger-header-toggle) {
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
+		letter-spacing: 0;
+		text-transform: none;
+		border-radius: 6px;
+	}
+	.loot-ledger-filter :global(.loot-ledger-header-toggle:focus-visible) {
+		outline: 2px solid var(--teal);
+		outline-offset: 1px;
+	}
 	.loot-actions > :global(button) {
 		flex: 1 1 0;
 		min-width: 92px;
+	}
+	/* Name and count side by side. minmax(0, ...): an input's own width would
+	   otherwise push the count box out of the card. 8rem holds seven digits in Bold. */
+	.loot-edit-head {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+	.loot-edit-count { width: 8rem; min-width: 0; }
+	.loot-actions > :global(.overflow-root) {
+		flex: 0 0 auto;
+	}
+	.loot-actions :global(.overflow-menu) {
+		bottom: calc(100% + 4px);
+		top: auto;
+	}
+
+	/* Narrow: hero stats wrap under the figure instead of squeezing it. */
+	@container (max-width: 460px) {
+		/* Labels as long as "Reanudar escaneo" size their button instead of running out of it. */
+		.loot-actions > :global(button) {
+			flex: 1 1 auto;
+		}
+		.loot-hero {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px 14px;
+		}
+		.loot-hero-text {
+			flex: 1 1 8rem;
+		}
+	}
+	/* Narrow: the count box takes its own line under the name. */
+	@container (max-width: 460px) {
+		.loot-edit-head { grid-template-columns: minmax(0, 1fr); }
+		.loot-edit-count { justify-self: start; }
 	}
 </style>

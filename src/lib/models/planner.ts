@@ -3,12 +3,14 @@
  * Used by the planner store for tree resolution, shopping lists, and step tracking.
  */
 
-import type { RecipeCategory } from "./recipe.js";
+import type { ProcessingMethod, RecipeCategory } from "./recipe.js";
 
 /** Recursive dependency tree node */
 export interface PlannerNode {
 	id: string;
 	name: string;
+	/** The item name its stock is read and written under. Never the id: a recipe's id can mean another item. */
+	stockName: string;
 	image?: string;
 	category?: RecipeCategory;
 	quantityNeeded: number;
@@ -18,12 +20,18 @@ export interface PlannerNode {
 	isLeaf: boolean;
 	isRecipe: boolean;
 	children: PlannerNode[];
+	/** Processing nodes only: the method (label key processing_method_<id>), the actions to run and the yield per action. */
+	method?: ProcessingMethod;
+	crafts?: number;
+	outputAmount?: number;
 }
 
 /** Ingredient summary within a crafting step */
 export interface StepIngredient {
 	itemId: string;
 	name: string;
+	/** See PlannerNode.stockName. */
+	stockName: string;
 	amount: number;
 	totalAmount: number;
 }
@@ -38,12 +46,17 @@ export interface CraftingStep {
 	ingredients: StepIngredient[];
 	depth: number;
 	completed: boolean;
+	/** Processing steps only: the method and the actions to run (summed over the plan). */
+	method?: ProcessingMethod;
+	crafts?: number;
 }
 
 /** Aggregated leaf material for the shopping list */
 export interface ShoppingListItem {
 	itemId: string;
 	name: string;
+	/** See PlannerNode.stockName. */
+	stockName: string;
 	image?: string;
 	quantityNeeded: number;
 	inventoryQuantity: number;

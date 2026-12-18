@@ -15,8 +15,11 @@ import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { get } from "svelte/store";
 
+import { flushNotes } from "$lib/stores/notes";
 import { settingsStore, setScratchpadDetached, setScratchpadOpen, setScratchpadWin } from "$lib/stores/settings";
-import { positionIsOnScreen } from "./window-bounds";
+import { clampToWorkArea, monitorWorkArea, clampRectToArea, positionIsOnScreen } from "./window-bounds";
+import { summonPad } from "./pad-summon";
+import { adoptOpenNoteEditor } from "./note-window";
 
 const LABEL = "scratchpad";
 const DEFAULT_W = 320;
@@ -71,6 +74,11 @@ export async function openScratchpadWindow(opts?: { focus?: boolean }): Promise<
 		return;
 	}
 
+	// Text typed in the docked pad a moment ago: write it now, so the window
+	// reads it at its start. Not waited for: a disk that does not answer must
+	// not stop the pad from opening, and a late save reaches it anyway.
+	void flushNotes();
+
 	// Prod (adapter-static) serves the prerendered scratchpad.html; dev serves
 	// the plain route — same split as the loot picker.
 	const url = import.meta.env.DEV ? "/scratchpad" : "/scratchpad.html";
@@ -102,8 +110,11 @@ export async function openScratchpadWindow(opts?: { focus?: boolean }): Promise<
 			? await positionIsOnScreen(saved.x, saved.y, saved.w, saved.h)
 			: false;
 		if (saved && savedUsable) {
-			await win.setPosition(new PhysicalPosition(Math.round(saved.x), Math.round(saved.y))).catch(() => undefined);
-			await win.setSize(new PhysicalSize(Math.round(saved.w), Math.round(saved.h))).catch(() => undefined);
+			// Usable means a slice is reachable; pull the whole window inside the
+			// work area so no edge sits behind the taskbar or off-screen.
+			const r = await clampToWorkArea({ x: saved.x, y: saved.y, w: saved.w, h: saved.h });
+			await win.setPosition(new PhysicalPosition(r.x, r.y)).catch(() => undefined);
+			await win.setSize(new PhysicalSize(r.w, r.h)).catch(() => undefined);
 		} else {
 			if (saved) {
 				console.warn("Saved scratchpad position is off-screen; using the default:", saved.x, saved.y);
@@ -116,9 +127,17 @@ export async function openScratchpadWindow(opts?: { focus?: boolean }): Promise<
 			const mon = await currentMonitor().catch(() => null);
 			if (mon) {
 				const scale = mon.scaleFactor || 1;
-				const x = mon.position.x + mon.size.width - Math.round(DEFAULT_W * scale) - 24;
-				const y = mon.position.y + mon.size.height - Math.round(DEFAULT_H * scale) - 24;
-				await win.setPosition(new PhysicalPosition(x, y)).catch(() => undefined);
+				const w = saved ? Math.round(saved.w) : Math.round(DEFAULT_W * scale);
+				const h = saved ? Math.round(saved.h) : Math.round(DEFAULT_H * scale);
+				// The WORK area, not the full monitor: the taskbar sits inside the
+				// monitor bounds, so a 24px inset from them can land behind it.
+				const area = monitorWorkArea(mon);
+				const r = clampRectToArea(
+					{ x: area.x + area.w - w - 24, y: area.y + area.h - h - 24, w, h },
+					area,
+				);
+				await win.setPosition(new PhysicalPosition(r.x, r.y)).catch(() => undefined);
+				await win.setSize(new PhysicalSize(r.w, r.h)).catch(() => undefined);
 			}
 		}
 		unlisteners.push(await win.onMoved(() => schedulePersistBounds(win)));
@@ -138,6 +157,9 @@ export async function openScratchpadWindow(opts?: { focus?: boolean }): Promise<
 			cleanupListeners();
 			setScratchpadDetached(false);
 			setScratchpadOpen(true);
+			// An editor the pad opened had its listeners in the pad's webview,
+			// which is going with it: this window takes the editor over.
+			void adoptOpenNoteEditor();
 		}),
 	);
 
@@ -151,9 +173,33 @@ export async function closeScratchpadWindow(): Promise<void> {
 }
 
 /**
+ * Write a bounds change still inside its 400ms debounce now. The window and its
+ * listeners stay as they are (Windows may be shutting down, or may not).
+ */
+export async function saveScratchpadBoundsNow(): Promise<void> {
+	if (boundsTimeout === null) return;
+	clearTimeout(boundsTimeout);
+	boundsTimeout = null;
+	const win = await WebviewWindow.getByLabel(LABEL).catch(() => null);
+	if (win) await persistBounds(win);
+}
+
+/**
+ * First step of app exit, in the webview that opened the pad: write a bounds
+ * change still inside its 400ms debounce, then drop the listeners so the
+ * coming destroy does not re-attach the pad (scratchpad_detached must survive).
+ */
+export async function releaseScratchpadWindowForExit(): Promise<void> {
+	const bounds = saveScratchpadBoundsNow();
+	cleanupListeners();
+	await bounds;
+}
+
+/**
  * App-exit teardown: close the detached window WITHOUT the re-attach side
  * effects (the destroyed listener would clear scratchpad_detached, which must
- * survive so the pad respawns detached on the next launch).
+ * survive so the pad respawns detached on the next launch). Call
+ * `releaseScratchpadWindowForExit` first.
  */
 export async function teardownScratchpadWindowForExit(): Promise<void> {
 	cleanupListeners();
@@ -161,11 +207,28 @@ export async function teardownScratchpadWindowForExit(): Promise<void> {
 	if (win) await win.destroy().catch(() => undefined);
 }
 
-/** Focus the detached window if it exists. */
-export async function focusScratchpadWindow(): Promise<void> {
+/**
+ * Ctrl+N from the mini and medium widgets, where no docked pad exists: the
+ * detached window comes forward with the cursor in its composer, or opens (it
+ * takes the cursor itself).
+ */
+export async function summonScratchpadWindow(): Promise<void> {
+	const win = await WebviewWindow.getByLabel(LABEL).catch(() => null);
+	if (win) await focusScratchpadWindow({ composer: true });
+	else await openScratchpadWindow();
+}
+
+/**
+ * Focus the detached window if it exists. `composer: true` (Ctrl+N) also puts
+ * the cursor in its composer; the titlebar pill's click leaves the pad as it
+ * was (an open search stays open).
+ */
+export async function focusScratchpadWindow(opts?: { composer?: boolean }): Promise<void> {
 	const win = await WebviewWindow.getByLabel(LABEL).catch(() => null);
 	if (win) {
+		await win.unminimize().catch(() => undefined);
 		await win.setFocus().catch(() => undefined);
+		if (opts?.composer) await summonPad("scratchpad").catch(() => undefined);
 	} else {
 		// Flag says detached but the window is gone (crash?) — recover.
 		setScratchpadDetached(false);

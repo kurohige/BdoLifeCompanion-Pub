@@ -17,7 +17,7 @@ export interface SourceBadge {
 }
 
 const NEUTRAL = "text-muted-foreground bg-surface-high";
-const ACCENT = "text-blue-400 bg-blue-500/10";
+const ACCENT = "text-[color:var(--t3-ink)] bg-[color-mix(in_srgb,var(--t3)_12%,transparent)]";
 
 export const SOURCE_BADGES: Record<MaterialSource, SourceBadge> = {
 	barter: { code: "BT", title: () => m.bartering_ships_source_barter(), chip: ACCENT },

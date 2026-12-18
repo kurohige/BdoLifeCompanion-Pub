@@ -258,17 +258,17 @@
 
 	.hint-label {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-weight: 700;
-		font-size: 11px;
-		letter-spacing: 0.22em;
+		font-weight: var(--fw-strong);
+		font-size: var(--fs-eyebrow); line-height: var(--lh-eyebrow);
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: #bdf4ff;
 	}
 
 	.hint-sub {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 9px;
-		letter-spacing: 0.14em;
+		font-size: var(--fs-eyebrow); line-height: var(--lh-eyebrow);
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: #cfc2d4;
 	}
@@ -282,8 +282,8 @@
 		background: rgba(20, 0, 0, 0.85);
 		color: #ffb4ab;
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.14em;
+		font-size: var(--fs-eyebrow); line-height: var(--lh-eyebrow);
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		box-shadow: 0 0 0 1px rgba(255, 180, 171, 0.35);
 		border-radius: 2px;

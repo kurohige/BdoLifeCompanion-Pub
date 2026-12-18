@@ -1,13 +1,25 @@
 import { writable, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
 import { generateId } from "$lib/utils/id";
 import { showToast } from "$lib/stores/toast";
 import { m } from "$lib/paraglide/messages";
+import { showSaveFailure } from "$lib/services/save-failure";
+import { debouncedPendingSave, lastWriteFailed } from "$lib/services/pending-saves";
+import { createOwedWrite } from "$lib/services/owed-write";
+import { toPositiveInt, toWholeNonNegative, clampSavedInt } from "$lib/utils/quantity";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import {
 	barterInventoryStore,
 	barterItemsStore,
 	parleyMasteryStore,
+	saveBarterInventoryNow,
 } from "./bartering";
+
+// Load-guard keys: a file that failed to load is never overwritten by the fallback.
+const MAP_LAYOUT_GUARD = "barter-map-layout";
+const CURRENT_ROUTE_GUARD = "barter-route-current";
+const ROUTE_LOG_GUARD = "barter-route-log";
 import { settingsStore } from "./settings";
 import {
 	BARTER_MAP_LAYOUT_SCHEMA_VERSION,
@@ -28,17 +40,22 @@ import {
 
 // ============== Debounce Utility ==============
 
+// A pending write is registered with services/pending-saves, so quitting
+// inside the debounce still writes it.
+/** The internal save id as the user reads it (resolved at failure time, so it follows the app language). */
+function saveLabel(id: string): string {
+	switch (id) {
+		case "map layout": return m.recovered_label_map_layout();
+		case "current route": return m.recovered_label_current_route();
+		default: return id;
+	}
+}
+
 function createDebouncedSave(label: string, saveFn: () => Promise<void>, delay = 500): () => void {
-	let timeout: ReturnType<typeof setTimeout> | null = null;
-	return () => {
-		if (timeout) clearTimeout(timeout);
-		timeout = setTimeout(() => {
-			saveFn().catch((e) => {
-				console.error(`Failed to save ${label}:`, e);
-				showToast(m.toast_save_failed({ label }), "error");
-			});
-		}, delay);
-	};
+	return debouncedPendingSave(`bartering-routes:${label}`, saveFn, delay, (e) => {
+		console.error(`Failed to save ${label}:`, e);
+		showSaveFailure(m.toast_save_failed({ label: saveLabel(label) }), `bartering-routes:${label}`);
+	});
 }
 
 // ============== Constants ==============
@@ -87,7 +104,7 @@ export const barterMapLayoutLoadingStore = writable<boolean>(true);
 export async function loadBarterMapLayout(): Promise<void> {
 	barterMapLayoutLoadingStore.set(true);
 	try {
-		const data = await invoke<BarterMapLayout>("load_barter_map_layout");
+		const data = await loadFile<BarterMapLayout>("bartering-routes:map layout", "load_barter_map_layout");
 		const savedVersion = data.schemaVersion ?? 1;
 		// Stale overrides from before the canvas was reshaped — wipe and bump.
 		const positionOverrides =
@@ -98,24 +115,29 @@ export async function loadBarterMapLayout(): Promise<void> {
 			customNodes: data.customNodes ?? [],
 		};
 		barterMapLayoutStore.set(next);
+		allowSaves(MAP_LAYOUT_GUARD);
 		if (savedVersion < BARTER_MAP_LAYOUT_SCHEMA_VERSION) {
 			// Persist the wipe + version bump so it doesn't repeat next launch.
-			invoke("save_barter_map_layout", { data: next }).catch((e) =>
-				console.error("Failed to persist layout migration:", e)
-			);
+			void saveLayoutNow();
 		}
 	} catch (error) {
 		console.error("Failed to load barter map layout:", error);
 		barterMapLayoutStore.set({ ...DEFAULT_LAYOUT });
+		blockSaves(MAP_LAYOUT_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_map_layout() }), "error", 10000);
 	} finally {
 		barterMapLayoutLoadingStore.set(false);
 	}
 }
 
-const debouncedSaveLayout = createDebouncedSave("map layout", async () => {
+async function writeLayout(): Promise<void> {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(MAP_LAYOUT_GUARD)) return;
 	const data = get(barterMapLayoutStore);
 	await invoke("save_barter_map_layout", { data });
-});
+}
+const debouncedSaveLayout = createDebouncedSave("map layout", writeLayout);
+const saveLayoutNow = createOwedWrite("bartering-routes:map layout", writeLayout);
 
 export function applyPositionOverride(nodeId: string, x: number, y: number): void {
 	barterMapLayoutStore.update((l) => {
@@ -189,25 +211,32 @@ export function stopRouteTicker(): void {
 export async function loadCurrentRoute(): Promise<void> {
 	currentRouteLoadingStore.set(true);
 	try {
-		const data = await invoke<RouteSession | null>("load_barter_route_current");
+		const data = await loadFile<RouteSession | null>("bartering-routes:current route", "load_barter_route_current");
 		// On restart, force the timer to be paused even if it was running, so
 		// closed-window time doesn't double-count toward the route duration.
 		if (data && data.pausedAt === null) {
 			data.pausedAt = Date.now();
 		}
 		currentRouteStore.set(data);
+		allowSaves(CURRENT_ROUTE_GUARD);
 	} catch (error) {
 		console.error("Failed to load current route:", error);
 		currentRouteStore.set(null);
+		blockSaves(CURRENT_ROUTE_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_current_route() }), "error", 10000);
 	} finally {
 		currentRouteLoadingStore.set(false);
 	}
 }
 
-const debouncedSaveCurrentRoute = createDebouncedSave("current route", async () => {
+async function writeCurrentRoute(): Promise<void> {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(CURRENT_ROUTE_GUARD)) return;
 	const data = get(currentRouteStore);
 	await invoke("save_barter_route_current", { data });
-});
+}
+const debouncedSaveCurrentRoute = createDebouncedSave("current route", writeCurrentRoute);
+const saveCurrentRouteNow = createOwedWrite("bartering-routes:current route", writeCurrentRoute);
 
 function startNewSession(): RouteSession {
 	const settings = get(settingsStore);
@@ -272,8 +301,10 @@ export function addTrade(payload: AddTradePayload): void {
 			receiveName: payload.receiveName,
 			receiveTier: payload.receiveTier,
 			receiveSp: payload.receiveSp,
-			qty: Math.max(1, payload.qty),
-			silverPerUnit: payload.silverPerUnit,
+			// Whole numbers only: the Rust side stores qty as i32 and rejects the
+			// whole route file on a decimal, which broke every later save.
+			qty: toPositiveInt(payload.qty),
+			silverPerUnit: toWholeNonNegative(payload.silverPerUnit),
 			giveText: payload.giveText,
 			receiveItemId: payload.receiveItemId,
 		};
@@ -290,15 +321,35 @@ export function removeTrade(tradeId: string): void {
 	debouncedSaveCurrentRoute();
 }
 
+/**
+ * Change the amount of a trade already in the route (the - and + on a ledger row).
+ * Whole numbers, minimum 1 (x removes a trade). Nothing else is stored per trade that depends
+ * on the amount: silver, parley and the hourly rate are computed from qty, and the inventory
+ * credit happens at finalizeRoute from the then-current qty.
+ */
+export function setTradeQty(tradeId: string, qty: number): void {
+	const next = toPositiveInt(qty);
+	let changed = false;
+	currentRouteStore.update((s) => {
+		if (!s) return s;
+		const idx = s.trades.findIndex((t) => t.id === tradeId);
+		if (idx < 0 || s.trades[idx].qty === next) return s;
+		changed = true;
+		const trades = [...s.trades];
+		trades[idx] = { ...trades[idx], qty: next };
+		return { ...s, trades };
+	});
+	if (changed) debouncedSaveCurrentRoute();
+}
+
 export function clearRoute(): void {
 	currentRouteStore.set(null);
-	// Force-flush the empty state immediately rather than waiting for debounce
-	invoke("save_barter_route_current", { data: null }).catch((e) =>
-		console.error("Failed to clear current route:", e)
-	);
+	// Write the empty state immediately rather than waiting for the debounce.
+	void saveCurrentRouteNow();
 }
 
 export function refillParley(amount: number): { applied: number; capped: number } {
+	amount = toWholeNonNegative(amount); // parleyRefilled is saved as i64
 	const session = get(currentRouteStore);
 	if (!session) return { applied: 0, capped: 0 };
 	const totalCost = totalParleySpent(session);
@@ -413,30 +464,42 @@ export const routeLogsLoadingStore = writable<boolean>(true);
 export async function loadRouteLogs(): Promise<void> {
 	routeLogsLoadingStore.set(true);
 	try {
-		const logs = await invoke<RouteLog[]>("load_barter_route_log");
+		const logs = await loadFile<RouteLog[]>("bartering-routes:route log", "load_barter_route_log");
 		routeLogsStore.set(logs);
+		allowSaves(ROUTE_LOG_GUARD);
 		// One-shot legacy migration: if there's a legacy barter_log.json file, fold it in.
 		await migrateLegacyLog();
 	} catch (error) {
 		console.error("Failed to load route logs:", error);
 		routeLogsStore.set([]);
+		blockSaves(ROUTE_LOG_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_route_log() }), "error", 10000);
 	} finally {
 		routeLogsLoadingStore.set(false);
 	}
 }
 
-async function saveRouteLogs(): Promise<void> {
-	try {
-		const logs = get(routeLogsStore);
-		await invoke("save_barter_route_log", { logs });
-	} catch (error) {
-		console.error("Failed to save route logs:", error);
+const ROUTE_LOG_PENDING_KEY = "bartering-routes:route log";
+
+const saveRouteLogsNow = createOwedWrite(ROUTE_LOG_PENDING_KEY, async () => {
+	if (savesBlocked(ROUTE_LOG_GUARD)) return;
+	await invoke("save_barter_route_log", { logs: get(routeLogsStore) });
+});
+
+/** Save the route logs. Resolves false when the write fails or is blocked. */
+async function saveRouteLogs(): Promise<boolean> {
+	// The file could not be read this session: never overwrite it with the fallback.
+	// False makes finalizeRoute keep the route open instead of crediting it.
+	if (savesBlocked(ROUTE_LOG_GUARD)) {
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_route_log() }), "error", 10000);
+		return false;
 	}
+	return saveRouteLogsNow();
 }
 
 export async function migrateLegacyLog(): Promise<void> {
 	try {
-		const legacy = await invoke<BarterSession[] | null>("migrate_legacy_barter_log");
+		const legacy = await loadFile<BarterSession[] | null>("bartering:barter log", "migrate_legacy_barter_log");
 		if (!legacy || legacy.length === 0) return;
 		// Convert each old session into a no-trade RouteLog with legacy: true
 		const converted: RouteLog[] = legacy.map((s) => {
@@ -462,7 +525,7 @@ export async function migrateLegacyLog(): Promise<void> {
 		});
 		routeLogsStore.update((logs) => [...converted, ...logs]);
 		await saveRouteLogs();
-		showToast(m.toast_legacy_migrated({ count: converted.length }), "success");
+		showToast(converted.length === 1 ? m.toast_legacy_migrated_one() : m.toast_legacy_migrated({ count: converted.length }), "success");
 	} catch (error) {
 		console.error("Legacy log migration failed:", error);
 	}
@@ -476,8 +539,9 @@ export async function finalizeRoute(label?: string): Promise<RouteLog | null> {
 	}
 	const now = Date.now();
 	const durationSeconds = elapsedSeconds(session, now);
-	const totalSilver = session.trades.reduce((a, t) => a + t.silverPerUnit * t.qty, 0);
-	const totalQty = session.trades.reduce((a, t) => a + t.qty, 0);
+	// totalQty is saved as i32, totalSilver as i64 (kept inside the safe integer range).
+	const totalSilver = toWholeNonNegative(session.trades.reduce((a, t) => a + t.silverPerUnit * t.qty, 0));
+	const totalQty = clampSavedInt(session.trades.reduce((a, t) => a + t.qty, 0));
 	const parleySpent = totalParleySpent(session);
 	const visitedNodeIds: string[] = [];
 	for (const t of session.trades) {
@@ -501,6 +565,19 @@ export async function finalizeRoute(label?: string): Promise<RouteLog | null> {
 		hasValuePackAtStart: session.hasValuePackAtStart,
 	};
 
+	// Save the log FIRST. If it cannot be written the route stays open (nothing
+	// is credited, nothing is cleared), so the user can retry without a double
+	// credit and without losing the trades.
+	routeLogsStore.update((logs) => [log, ...logs]);
+	const toldBefore = lastWriteFailed(ROUTE_LOG_PENDING_KEY);
+	if (!(await saveRouteLogs())) {
+		// The save tells the user once per run of failures; a route that stays open
+		// after the button was pressed needs its reason every time.
+		if (toldBefore) showSaveFailure(m.toast_save_failed({ label: m.recovered_label_route_log() }), ROUTE_LOG_PENDING_KEY);
+		routeLogsStore.update((logs) => logs.filter((l) => l.id !== log.id));
+		return null;
+	}
+
 	// Apply inventory auto-sync — only known item ids get credited
 	const credits: { id: string; qty: number }[] = [];
 	for (const t of session.trades) {
@@ -515,13 +592,9 @@ export async function finalizeRoute(label?: string): Promise<RouteLog | null> {
 			return { ...inv, items, lastUpdated: new Date().toISOString() };
 		});
 		// Persist inventory immediately after a route — bypasses the inventory store's debounce
-		invoke("save_barter_inventory", { data: get(barterInventoryStore) }).catch((e) =>
-			console.error("Failed to save inventory after route:", e)
-		);
+		void saveBarterInventoryNow();
 	}
 
-	routeLogsStore.update((logs) => [log, ...logs]);
-	await saveRouteLogs();
 	clearRoute();
 	showToast(m.toast_route_logged(), "success");
 	return log;
@@ -542,36 +615,3 @@ export function clearAllRouteLogs(): void {
 export const routeEditModeStore = writable<boolean>(false);
 export const routeRegionFocusStore = writable<IslandRegion | null>(null);
 export const routeOpenNodeStore = writable<string | null>(null);
-
-/** Last 4 unique (nodeId, receiveItemId|receiveName) chips for quick-add — derived from current route trades */
-export interface QuickAddChip {
-	nodeId: string;
-	receiveName: string;
-	receiveItemId?: string;
-	receiveTier: BarterTier;
-	silverPerUnit: number;
-	receiveSp?: boolean;
-	giveText?: string;
-}
-
-export function recentQuickAddChips(session: RouteSession | null): QuickAddChip[] {
-	if (!session) return [];
-	const seen = new Set<string>();
-	const chips: QuickAddChip[] = [];
-	for (let i = session.trades.length - 1; i >= 0 && chips.length < 4; i--) {
-		const t = session.trades[i];
-		const key = `${t.nodeId}::${t.receiveItemId ?? t.receiveName}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		chips.push({
-			nodeId: t.nodeId,
-			receiveName: t.receiveName,
-			receiveItemId: t.receiveItemId,
-			receiveTier: t.receiveTier,
-			silverPerUnit: t.silverPerUnit,
-			receiveSp: t.receiveSp,
-			giveText: t.giveText,
-		});
-	}
-	return chips;
-}

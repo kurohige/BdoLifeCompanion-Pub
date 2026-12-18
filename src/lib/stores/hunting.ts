@@ -4,31 +4,41 @@
  * Reuses the grinding timer (only one activity runs at a time).
  */
 
+import { clampSavedInt } from "$lib/utils/quantity";
 import { writable, derived, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
 import { generateId } from "$lib/utils/id";
 import {
 	grindingTimerStore,
-	stopGrindingTimer,
+	resetGrindingTimer,
+	sessionLoggedMessage,
 } from "./grinding";
+import { showToast } from "./toast";
 import { settingsStore } from "./settings";
+import { m } from "$lib/paraglide/messages";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
+import { createOwedWrite } from "$lib/services/owed-write";
 
 // ============== Types ==============
 
 export interface HuntingSpot {
 	id: string;
 	name: string;
-	source_id: number;
-	image: string;
+	/** Absent while the game id is unknown (Sensitive Coral Stoneback Crab); nothing reads a spot's id. */
+	source_id?: number;
+	/** Absent while no portrait exists; the screens draw no picture. */
+	image?: string;
 	loot: string[];
 }
 
 export interface HuntingItem {
 	id: string;
 	name: string;
-	source_id: number;
-	grade: string;
-	image: string;
+	/** Absent while the id is unknown: such an item gets no price lookup. */
+	source_id?: number;
+	grade?: string;
+	image?: string;
 }
 
 export interface HuntingSpotsData {
@@ -140,6 +150,7 @@ export const huntingLootCountsStore = writable<Map<string, number>>(new Map());
 export const huntingLootValuesStore = writable<Map<string, number>>(new Map());
 
 export function setHuntingLootCount(itemId: string, count: number): void {
+	count = clampSavedInt(count);
 	huntingLootCountsStore.update((m) => {
 		const newMap = new Map(m);
 		if (count <= 0) {
@@ -152,6 +163,7 @@ export function setHuntingLootCount(itemId: string, count: number): void {
 }
 
 export function setHuntingLootValue(itemId: string, value: number): void {
+	value = clampSavedInt(value);
 	huntingLootValuesStore.update((m) => {
 		const newMap = new Map(m);
 		if (value <= 0) {
@@ -199,7 +211,7 @@ export async function fetchHuntingMarketPrices(): Promise<void> {
 
 	const items = spot.loot
 		.map((itemId) => data.items[itemId])
-		.filter((item): item is HuntingItem => !!item && item.source_id > 0);
+		.filter((item): item is HuntingItem & { source_id: number } => !!item && (item.source_id ?? 0) > 0);
 
 	if (items.length === 0) return;
 
@@ -241,24 +253,28 @@ export const huntingLogLoadingStore = writable<boolean>(true);
 export async function loadHuntingLog(): Promise<void> {
 	huntingLogLoadingStore.set(true);
 	try {
-		const sessions = await invoke<HuntingSession[]>("load_hunting_log");
+		const sessions = await loadFile<HuntingSession[]>("hunting-log", "load_hunting_log");
 		huntingLogStore.set(sessions);
+		allowSaves(HUNTING_LOG_GUARD);
 	} catch (error) {
 		console.error("Failed to load hunting log:", error);
 		huntingLogStore.set([]);
+		blockSaves(HUNTING_LOG_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_hunting_log() }), "error", 10000);
 	} finally {
 		huntingLogLoadingStore.set(false);
 	}
 }
 
-async function saveHuntingLog(): Promise<void> {
-	try {
-		const sessions = get(huntingLogStore);
-		await invoke("save_hunting_log", { sessions });
-	} catch (error) {
-		console.error("Failed to save hunting log:", error);
-	}
-}
+const HUNTING_LOG_GUARD = "hunting-log";
+
+export const HUNTING_LOG_PENDING_KEY = "hunting-log";
+
+const saveHuntingLog = createOwedWrite(HUNTING_LOG_PENDING_KEY, async () => {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(HUNTING_LOG_GUARD)) return;
+	await invoke("save_hunting_log", { sessions: get(huntingLogStore) });
+});
 
 export function endHuntingSession(
 	mastery?: number,
@@ -293,7 +309,7 @@ export function endHuntingSession(
 		spotName: spot.name,
 		durationSeconds: elapsed > 0 ? elapsed : timer.isFinished ? timer.totalSeconds : 0,
 		loot,
-		...(mastery != null ? { mastery } : {}),
+		...(mastery != null ? { mastery: clampSavedInt(mastery) } : {}),
 		...(matchlockTier ? { matchlockTier } : {}),
 		...(butcheringKnife ? { butcheringKnife } : {}),
 	};
@@ -301,18 +317,16 @@ export function endHuntingSession(
 	huntingLogStore.update((log) => [session, ...log]);
 	saveHuntingLog();
 
+	const silver = loot.reduce((sum, l) => sum + l.count * (l.value ?? 0), 0);
+	showToast(sessionLoggedMessage(spot.name, session.durationSeconds, silver), "success");
+
 	// Reset state
-	stopGrindingTimer();
+	resetGrindingTimer();
 	resetHuntingLootCounts();
 }
 
 export function deleteHuntingSession(id: string): void {
 	huntingLogStore.update((log) => log.filter((s) => s.id !== id));
-	saveHuntingLog();
-}
-
-export function clearHuntingLog(): void {
-	huntingLogStore.set([]);
 	saveHuntingLog();
 }
 

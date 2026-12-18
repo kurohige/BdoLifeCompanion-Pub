@@ -6,6 +6,147 @@
 
 ---
 
+## v2.9.0 — 2026-12-18
+
+A crafting release. Processing and furniture join the recipe browser, every item has a panel with
+the game's own text, recipes show their market profit, and the Planner now goes all the way down to
+raw materials. Underneath, a long pass made saving safer: the app tells you when a file cannot be
+saved or read, and Clear All Data can make a backup first.
+
+### New Features
+
+- **Processing tab.** A new sub-tab in Crafting, after Furniture, with about 1,200 items you can
+  make by Heating, Chopping, Drying, Filtering, Grinding, Shaking, Simple Alchemy or Simple
+  Cooking. Filter by Method, sort by Most used or A–Z, and switch on "Show gear melting" to see
+  the ways that melt down weapons and armor (off by default). The card shows the ingredients, the
+  yield range (such as ×1–4), any byproducts and the other ways to make the item. Logging a craft
+  asks for Crafted and Yielded.
+- **Furniture tab and My workshops.** Browse every furniture recipe in a picture grid with
+  filters for region, workshop type, level and Manor. A recipe says where it is crafted. Under
+  **My workshops** you set the level of each of your houses, and the **In my workshops** filter
+  then shows only what they can craft; the recipe card says "Yours · level N" or "needs level N".
+- **The Planner goes down to raw materials.** Processed materials such as Melted Iron Shard,
+  Purified Water, plywood and flour have their own recipe in the tree. An **Include processing**
+  switch turns this off if you prefer the old behavior. The Planner never picks a recipe that
+  melts gear on its own, and it shows icons for gathering-only materials.
+- **Game text for the item panel.** Over 5,000 items now show the game's description, effect,
+  how to obtain, type, weight and tradeable flag, in English and Spanish. The panel also lists
+  every processing recipe that makes the item, what the item can replace or be replaced by, and
+  the members of groups such as Meat, Fish, Seafood and Plants.
+- **Ingredient swaps.** 78 more "or" ingredients across cooking and alchemy recipes, with the
+  amounts the game lists (Mineral Water ×6 or Purified Water ×3, Deep Frying Oil or Olive Oil,
+  and the upgraded dishes). Logging a craft uses the listed ingredient first, then the
+  alternatives you hold.
+- **Search by alternative ingredients.** Crafting search also finds recipes that accept an
+  ingredient as an alternative and says which one. The Planner goal search finds recipes by tag,
+  effect, ingredient or alternative, and the Inventory add box suggests alternatives and finished
+  products too.
+- **Recipe profit.** **Refresh prices** in Crafting fetches the Central Market price of every
+  product in the category, per market region, only when you click. Recipe lists show each
+  product's profit and can be sorted by it. A logged craft saves its estimated silver, and the
+  Dashboard counts it.
+- **Undo after logging a craft.** The message after a log has an Undo button for 8 seconds. It
+  removes the entry, takes the product back and returns the ingredients, or tells you it cannot
+  if the product is already used.
+- **Backup before Clear All Data.** Settings > Data offers **Export a backup...** first: it
+  copies all your data into a new dated folder inside a folder you pick. Clear stays off until a
+  backup exists or you tick "I do not need a backup". The confirmation is now a panel with an
+  "Also delete my notes" tick, off by default.
+- **Crystals filter.** A "Crystals" pill in Alchemy and Processing, plus the 42 Magic Crystal of
+  Infinity recipes.
+- **A new Dashboard.** Totals first, then what earns the most, the latest sessions, one silver
+  chart and the top items. Bartering now counts like the other activities, days are your local
+  days, and Today compares with yesterday up to the same time.
+- **Island search and faster barter entry.** Bartering > Routes has a search box above the map:
+  type an island and press Enter to center it and open its trade box. Add a trade with the
+  keyboard alone (item, Enter, amount, Enter), and the amount starts at the last one you used for
+  that tier.
+- **Yellow +10 ships.** A "Blue +10" / "Yellow +10" switch in Bartering > Ships changes the totals
+  of every Carrack. The table is now called Carrack Comparison.
+- **Shortcuts and names.** Rail icons show their name and shortcut when you point at them.
+  `Ctrl+1` to `Ctrl+8` open the rail's screens and `/` jumps to the search field. They work only
+  while the app has the focus; About lists them all.
+- **A "Rare" mark** on rare bosses in the top bar and both widgets.
+- **A new hunting monster**, the Sensitive Coral Stoneback Crab, and Rawr-Rawr, the daily world
+  boss, in all four regions.
+
+### Scratchpad
+
+- **`Ctrl+Alt+N` brings the scratchpad forward from any program**, the game included, with the
+  cursor in the box. It only shows this app's own pad. `Ctrl+N` also works in the mini and medium
+  widgets now.
+- **Reminders understand a time**: `/remind in 20m feed the horse`, `/remind Guild war at 20:00`,
+  `/remind tomorrow 9am daily login`.
+- **Notes are grouped** under Pinned, Today and Earlier, the text is larger and easier to read,
+  and the box where you type grows with the text.
+- **The detached pad sits lightly over the game**: slightly see-through, and it fades when the
+  mouse has been away for 8 seconds.
+- **It always opens inside the window**, never behind the taskbar or off a screen edge, and text
+  you typed but did not enter is kept when you close or dock it.
+
+### Changed
+
+- **Names follow the game.** About 30 items that had two names now use the game's name
+  everywhere (Silver Apricot, Lizard Meat, Great Ocean Oil, Coral Sofa and others). Your stock,
+  favorites, plans and queue move over on the next start, and searching an old name still finds
+  the item.
+- **Game patches of September to December** are in: recipes the game removed are gone, Altar of
+  Blood has stages 22 to 24, and a few recipe details were updated.
+- **Thousands separators in amount boxes** (1,000,000 in English, 1.000.000 in Spanish), and
+  typing in an amount box is more forgiving: deleting the 1 of 100 and typing 5 gives 500, and
+  2.5 gives 2, not 25.
+- **Easier to read.** One type scale for the whole window, darker greys, readable placeholders
+  and disabled buttons, larger widget text, and a layout that fits the smallest window at large
+  Windows text sizes.
+- **Smaller windows.** Every screen works at the minimum size with a large font, the Inventory
+  buttons move into a "..." menu (Import (merge), Replace from file), and long names wrap instead
+  of being cut.
+- **The same controls everywhere.** Filters and time ranges are chips, and the app no longer opens
+  Windows pop-ups to confirm: removing one thing asks on its own button, and clearing a whole list
+  asks in a panel that says what is lost.
+- **Bartering "Inventory" is now "Trade goods"**, and Grinding "OCR" is now "Loot".
+- **Daylight saving.** NA and EU boss times follow the clock change instead of staying on summer
+  time.
+
+### Fixed
+
+- **Closing the app no longer loses your last change.** The close button, `Alt+F4` and a Windows
+  shutdown, restart or sign-out save what was still waiting, including a quantity you were typing.
+- **Saves cannot leave a half-written file.** Every save writes a temporary file and swaps it in.
+- **The app tells you when a file cannot be saved or read.** A damaged Planner, craft queue,
+  Inventory or settings file is set aside and named in a message instead of silently starting
+  empty or being overwritten. A disk that does not answer no longer freezes the app, and the
+  loading screen says which files it is waiting for.
+- **Notes**: changes made in two windows at once are both kept, and quitting with a note that
+  cannot be saved warns you once.
+- **Clear All Data** now deletes what it can and names what it could not, waits for pending
+  saves, and no longer brings deleted data back.
+- **The Planner's Have boxes keep the whole number you type**, and a crafted item no longer ends
+  up as two Inventory rows that add together on the next start.
+- **Stock counts correctly.** Thirteen items whose stock was saved under a name their recipes did
+  not read, and loot merged into Inventory, now count in Crafting and the Planner.
+- **Inventory shows a picture** for crafted, gathered and dropped items, and about 40 missing
+  item icons were added.
+- **Item weights** are right again (a Fried Vegetables no longer weighs 25.61 LT).
+- **Boss timers.** NA and EU spawns were one hour early in winter; fixed. Turning boss sound on
+  during an alert window no longer plays the alert at once.
+- **Weekly tasks reset on Sunday 00:00 UTC**, as the countdown says, also while the app is open.
+- **Grinding and Hunting**: Stop now ends the run, a fresh app no longer logs a phantom 5-minute
+  session, and Log Session records only the time that actually ran.
+- **Launching the app twice** brings the running window forward, and a hotkey taken by another
+  program no longer stops the app from opening.
+- **The main window keeps its size**, also after a trip through mini or medium mode and on a
+  second monitor.
+- **When a screen fails, the rest of the app keeps working**, with a "Try again" card.
+
+### Removed
+
+- **Black Shadow** from the boss schedules, which no longer list it.
+- **Hard-boiled Gargoyle Leg and Stir-fried Gazelle Hind Leg**, two cooking recipes with no game
+  entry. Anything of yours that names them is kept.
+
+---
+
 ## v2.8.0 — 2026-09-15
 
 The biggest release so far. The whole interface moves to a new light theme, the grinding

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { fade } from "svelte/transition";
-	import { getCurrentWindow, LogicalSize, PhysicalSize, PhysicalPosition } from "@tauri-apps/api/window";
+	import { getCurrentWindow } from "@tauri-apps/api/window";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
 	import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+	import { notifyRecoveredFiles } from "$lib/services/recovered-files";
 	import TitleBar from "$lib/components/TitleBar.svelte";
 	import MiniMode from "$lib/components/MiniMode.svelte";
 	import MediumMode from "$lib/components/MediumMode.svelte";
@@ -15,12 +16,14 @@
 	import BarteringView from "$lib/components/BarteringView.svelte";
 	import WeeklyTasksView from "$lib/components/WeeklyTasksView.svelte";
 	import AboutView from "$lib/components/AboutView.svelte";
-	import CraftingLogView from "$lib/components/CraftingLogView.svelte";
 	import DashboardView from "$lib/components/DashboardView.svelte";
 	import SettingsView from "$lib/components/SettingsView.svelte";
 	import StatusStrip from "$lib/components/StatusStrip.svelte";
 	import Scratchpad from "$lib/components/Scratchpad.svelte";
+	import ItemPanel from "$lib/components/ItemPanel.svelte";
 	import ToastContainer from "$lib/components/ToastContainer.svelte";
+	import ErrorGuard from "$lib/components/ErrorGuard.svelte";
+	import StartupWait from "$lib/components/StartupWait.svelte";
 	import SubTabs from "$lib/components/ui/SubTabs.svelte";
 	// Tabs import removed — using side nav with direct state switching
 	import { onMount, onDestroy } from "svelte";
@@ -38,6 +41,10 @@
 		settingsStore,
 		loadCraftingLog,
 		loadGrindingData,
+		grindingDataStore,
+		huntingDataStore,
+		selectSpot,
+		selectHuntingSpot,
 		loadGrindingLog,
 		loadPlannerData,
 		loadTreasureData,
@@ -56,11 +63,10 @@
 		loadSailorRoster,
 		loadWeeklyTasksData,
 		loadWeeklyTasksProgress,
+		loadMarketPrices,
 		loadNotesData,
 		initNotesSync,
-		flushNotes,
 		initAppVersion,
-		appVersionStore,
 		navigateToRecipeStore,
 		viewModeStore,
 		activeTabStore,
@@ -70,38 +76,110 @@
 		nextBossSpawn,
 		cleanupGrindingTimer,
 		saveWindowState,
-		flushSettings,
-		setViewMode,
 		setReminderFireCallback,
 		startReminderTick,
 		stopReminderTick,
 		showToast,
 		type ActiveTab,
-		type FontFamily,
 		type FontSize,
 	} from "$lib/stores";
-	import { craftingSubTabStore } from "$lib/stores/ui-state";
+	import { craftingSubTabStore, craftingLogOpenStore, myWorkshopsOpenStore, grindingSubTabStore, type GrindingSubTab } from "$lib/stores/ui-state";
+	import { closeItemPanel, navigateToSpotStore } from "$lib/stores/item-info";
 	import { loadCraftQueue } from "$lib/stores/craft-queue";
+	import { applyFontSettings } from "$lib/services/font-settings";
 	import { initLoot, type LootInitHandle } from "$lib/services/loot-init";
-	import { openScratchpadWindow, teardownScratchpadWindowForExit } from "$lib/services/scratchpad-window";
-	import { openNoteEditor, teardownNoteEditorForExit } from "$lib/services/note-window";
-	import { positionIsOnScreen } from "$lib/services/window-bounds";
+	import {
+		openScratchpadWindow,
+		summonScratchpadWindow,
+		saveScratchpadBoundsNow,
+	} from "$lib/services/scratchpad-window";
+	import {
+		openNoteEditor,
+		saveNoteEditorBoundsNow,
+	} from "$lib/services/note-window";
+	import { setShutdownTask, shutdownApp, exitTask } from "$lib/services/app-exit";
+	import { listenForSessionEnd } from "$lib/services/session-end";
+	import { isFullModeSize, restoreWindow } from "$lib/services/window-mode";
+	import { watchHotkeyStatus } from "$lib/services/hotkey-status";
+	import { lateFilesStore } from "$lib/services/disk-wait";
+	import { onPadSummon } from "$lib/services/pad-summon";
+	import { setFullWindowSize } from "$lib/stores/settings";
 	import { cleanupCaptureSession } from "$lib/stores/loot-session";
 	import { playBossAlert } from "$lib/utils/audio";
+	import { decideShortcut, isTypingTarget } from "$lib/services/app-shortcuts";
 	import { m } from "$lib/paraglide/messages";
 
 	const appWindow = getCurrentWindow();
 
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	/** A data file does not answer: the loading screen says so (StartupWait). */
+	const diskWaits = $derived(loading && $lateFilesStore.length > 0);
 
-	// Grinding sub-tab state
-	let grindingSubTab = $state<"tracker" | "treasures" | "hunting" | "ocr">("tracker");
 	// Active main tab (side nav)
-	let activeTab = $state("crafting");
+	let activeTab: ActiveTab = $derived($activeTabStore);
+	// Width of the main column in CSS px (zoom included): picks the item panel's shape.
+	let mainWidth = $state(0);
+	// The rail scrolls on short windows: keep the active button in view.
+	let railEl = $state<HTMLElement | null>(null);
+
+	// Rail tabs in their visible order (Ctrl+1..8 follows this order).
+	const railTabs = $derived([
+		{ id: "crafting", label: m.nav_crafting(), img: "/icons/crafting.png", bottom: false },
+		{ id: "timer", label: m.nav_grinding(), img: "/icons/grinding.png", bottom: false },
+		{ id: "bartering", label: m.nav_bartering(), img: "/icons/bartering.png", bottom: false },
+		{ id: "inventory", label: m.nav_inventory(), img: "/icons/inventory.png", bottom: false },
+		{ id: "weekly", label: m.nav_weekly(), img: "/icons/weekly.png", bottom: false },
+		{ id: "log", label: m.nav_dashboard(), img: "/icons/dashboard.png", bottom: false },
+		{ id: "settings", label: m.nav_settings(), img: "/icons/settings.png", bottom: true },
+		{ id: "about", label: m.nav_about(), img: "/icons/about.png", bottom: false },
+	]);
+
+	// Instant rail label (replaces the native title): hover and keyboard focus.
+	let railTip = $state<{ text: string; n: number; top: number; left: number } | null>(null);
+	function showRailTip(btn: HTMLElement, text: string, index: number) {
+		const r = btn.getBoundingClientRect();
+		railTip = { text, n: index + 1, top: r.top + r.height / 2, left: r.right + 6 };
+	}
+	function hideRailTip() {
+		railTip = null;
+	}
+
+	// In-app shortcuts: Ctrl+1..8 (rail tabs), "/" (focus the screen's search field)
+	// and, in the mini and medium widgets, Ctrl+N (the scratchpad's own window).
+	function findSearchField(): HTMLInputElement | null {
+		const fields = document.querySelectorAll<HTMLInputElement>("main [data-app-search]");
+		for (const f of fields) if (!f.disabled && f.offsetParent !== null) return f;
+		return null;
+	}
+	function handleShortcutKeydown(e: KeyboardEvent) {
+		const action = decideShortcut(e, {
+			typing: isTypingTarget(e.target),
+			fullMode: $viewModeStore === "full" && !loading && !error,
+			widgetMode: $viewModeStore !== "full" && !loading && !error,
+		});
+		if (!action) return;
+		if (action.kind === "tab") {
+			const tab = railTabs[action.index];
+			if (!tab) return;
+			e.preventDefault();
+			activeTabStore.set(tab.id as ActiveTab);
+		} else if (action.kind === "pad") {
+			e.preventDefault();
+			void summonScratchpadWindow();
+		} else {
+			const field = findSearchField();
+			if (!field) return;
+			e.preventDefault();
+			field.focus();
+			field.select();
+		}
+	}
 	let unlistenClickThrough: UnlistenFn | null = null;
+	let unlistenPadSummon: UnlistenFn | null = null;
 	let lootHandle: LootInitHandle | null = null;
 	let unlistenCloseRequested: UnlistenFn | null = null;
+	let unlistenSessionEnd: UnlistenFn | null = null;
 	let unlistenResized: UnlistenFn | null = null;
 	let unlistenMoved: UnlistenFn | null = null;
 	let unsubscribeSettings: (() => void) | null = null;
@@ -121,13 +199,6 @@
 	let lastAlertedSpawnTime: number | null = null;
 	let bossAlertInitialized = false;
 
-	// Font family CSS stacks — "system" is the Parchment default (bundled IBM Plex)
-	const FONT_FAMILIES: Record<FontFamily, string> = {
-		system: '"IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-		monospace: '"Consolas", "Courier New", monospace',
-		serif: '"Georgia", "Times New Roman", serif',
-	};
-
 	const FONT_ZOOM: Record<FontSize, string> = {
 		xs: "0.85",
 		small: "0.92",
@@ -137,21 +208,6 @@
 		xxl: "1.45",
 	};
 
-	// Apply font family + bold via CSS. Bold is a body class so a global rule can
-	// override explicit font-weights throughout the app (Tailwind classes, inline
-	// styles, etc.).
-	//
-	// Font SIZE is deliberately not applied here. It and UI scale are both webview
-	// zoom, and when this function owned one of them the two fought: this runs from
-	// a synchronous store subscription, the UI-scale $effect runs after it on the
-	// same store write, and the effect's setZoom(ui_scale) silently wiped the font
-	// zoom every time. The font-size buttons had been inert since UI scale shipped.
-	// Both factors are now composed in one place — see the zoom effect below.
-	function applyFontSettings(fontFamily: FontFamily, fontBold: boolean) {
-		document.body.style.setProperty("--app-font-family", FONT_FAMILIES[fontFamily] ?? FONT_FAMILIES.system);
-		document.body.classList.toggle("app-bold", fontBold);
-	}
-
 	// Save current window state to settings
 	async function persistWindowState() {
 		try {
@@ -159,15 +215,28 @@
 			// (-32000,-32000) and a collapsed size; persisting that strands the
 			// window off-screen on the next launch. Keep the last normal state.
 			if (await appWindow.isMinimized()) return;
-			const size = await appWindow.outerSize();
+			// innerSize, not outerSize: the saved size is restored with setSize(),
+			// which sets the inner size. Saving the outer size grew the window by
+			// its invisible frame (16x9 px) on every launch and every return to full.
+			const size = await appWindow.innerSize();
 			const pos = await appWindow.outerPosition();
+			const mode = $viewModeStore;
 			saveWindowState({
 				width: size.width,
 				height: size.height,
 				x: pos.x,
 				y: pos.y,
-				view_mode: $viewModeStore,
+				view_mode: mode,
 			});
+			// The full-mode size gets its own record: window_state above is
+			// rewritten with the widget size while mini/medium shows, which is
+			// why returning to full used to land on the default size.
+			if (mode === "full" && (await isFullModeSize(size.width, size.height, await appWindow.scaleFactor()))) {
+				const prev = $settingsStore.full_window_size;
+				if (!prev || prev.width !== size.width || prev.height !== size.height) {
+					setFullWindowSize({ width: size.width, height: size.height });
+				}
+			}
 		} catch {
 			// Window API may not be available during SSR
 		}
@@ -175,11 +244,20 @@
 
 	onMount(async () => {
 		try {
+			// The recipe catalogues are the slow part and show no message of
+			// their own: start them first. Settings come next and alone,
+			// because the loaders below build their "could not be loaded"
+			// toasts the moment they fail, and that text is written in the
+			// language initSettings applies. In parallel they spoke English
+			// to a Spanish user. One small file; the catalogues still load
+			// meanwhile.
+			const catalogsLoading = recipeRepository.loadAll();
+			catalogsLoading.catch(() => {}); // reported by the Promise.all below; this only avoids a stray unhandled rejection while settings load
+			await initSettings();
 			// Load all data in parallel
 			const [catalogs] = await Promise.all([
-				recipeRepository.loadAll(),
+				catalogsLoading,
 				initInventory(),
-				initSettings(),
 				loadCraftingLog(),
 				loadGrindingData(),
 				loadGrindingLog(),
@@ -200,6 +278,7 @@
 				loadSailorRoster(),
 				loadWeeklyTasksData(),
 				loadWeeklyTasksProgress(),
+				loadMarketPrices(),
 				loadNotesData().then(() => initNotesSync()),
 				loadCraftQueue(),
 				initAppVersion(),
@@ -209,6 +288,9 @@
 			]);
 
 			catalogsStore.set(catalogs);
+
+			// Every store has loaded: report any data file Rust had to set aside.
+			void notifyRecoveredFiles();
 
 			// The scratchpad was detached when the app last closed (or the
 			// detached-by-default migration just set it) — respawn its window.
@@ -236,53 +318,7 @@
 				});
 			});
 
-			// Restore saved window state. The whole block is wrapped in try/catch
-			// so a failing setSize/setPosition (e.g. saved coords on a monitor that
-			// no longer exists) can't abort app startup — we just log and continue.
-			// Note: persistWindowState saves PhysicalSize/PhysicalPosition, so we
-			// restore with the same units to avoid DPI scaling drift.
-			const savedState = $settingsStore.window_state;
-			if (savedState) {
-				try {
-					const mode = savedState.view_mode as "mini" | "medium" | "full";
-					if (mode === "mini") {
-						await appWindow.setMinSize(new LogicalSize(140, 40));
-						await appWindow.setSize(new LogicalSize(400, 56));
-						setViewMode("mini");
-					} else if (mode === "medium") {
-						await appWindow.setMinSize(new LogicalSize(140, 40));
-						await appWindow.setSize(new LogicalSize(460, 150));
-						setViewMode("medium");
-					} else {
-						// Full mode — restore saved size with min size enforced
-						const w = savedState.width || 560;
-						const h = Math.max(savedState.height || 680, 680);
-						await appWindow.setMinSize(new LogicalSize(480, 500));
-						await appWindow.setSize(new PhysicalSize(w, h));
-						setViewMode("full");
-					}
-					// Restore position if saved — but only when the point sits on a
-					// connected monitor. setPosition() accepts off-screen coords
-					// without throwing (disconnected monitor, or the -32000 minimized
-					// sentinel older builds persisted), so validate instead of relying
-					// on the catch.
-					if (savedState.x != null && savedState.y != null) {
-						const sx = savedState.x;
-						const sy = savedState.y;
-						try {
-							if (await positionIsOnScreen(sx, sy)) {
-								await appWindow.setPosition(new PhysicalPosition(sx, sy));
-							} else {
-								console.warn("Saved window position is off-screen; keeping default:", sx, sy);
-							}
-						} catch (err) {
-							console.warn("Failed to restore window position; ignoring:", err);
-						}
-					}
-				} catch (err) {
-					console.warn("Failed to restore window size/mode; ignoring:", err);
-				}
-			}
+			if ($settingsStore.window_state) await restoreWindow(appWindow, $settingsStore.window_state);
 
 			// Start boss countdown timer
 			startBossTimer();
@@ -303,10 +339,22 @@
 				await appWindow.setIgnoreCursorEvents(current);
 			});
 
+			// Ctrl+Shift+L / Ctrl+Shift+End / Ctrl+Alt+N are registered by Rust
+			// after startup and may be taken by another program: tell the user
+			// which one.
+			void watchHotkeyStatus();
+
+			// Ctrl+Alt+N while this window shows the mini or medium widget: the
+			// docked pad only exists in full mode, so the pad opens in its own
+			// window instead (it takes the cursor on open). In full mode the
+			// docked Scratchpad answers the same event itself.
+			unlistenPadSummon = await onPadSummon("main", () => {
+				if ($viewModeStore !== "full") void openScratchpadWindow();
+			});
+
 			// Capture window state on every resize/move, debounced so a drag doesn't
 			// spam disk writes. persistWindowState() schedules the settings save;
-			// flushSettings() in the close handler writes any pending change to disk
-			// before the window process exits.
+			// the exit flush below writes any pending change before the process ends.
 			unlistenResized = await appWindow.onResized(() => {
 				schedulePersistWindowState();
 			});
@@ -314,27 +362,35 @@
 				schedulePersistWindowState();
 			});
 
-			// On close: capture final state, then force-flush the pending debounced
-			// save. Tauri waits for this handler to resolve before destroying the
-			// window, so the write completes before the process dies.
-			unlistenCloseRequested = await appWindow.onCloseRequested(async () => {
+			// What must be saved before the process ends. Every way of quitting
+			// runs this exactly once through shutdownApp() (app-exit.ts), which
+			// first asks whether every note is saved and warns once if not: the
+			// title bar's ✕ calls it directly, and the OS close (Alt+F4, the
+			// taskbar) arrives at onCloseRequested below.
+			const persistWindowStateNow = async () => {
 				if (windowStateDebounce) {
 					clearTimeout(windowStateDebounce);
 					windowStateDebounce = null;
 				}
 				await persistWindowState();
-				await flushSettings();
-				await flushNotes();
-				if (lootHandle) await lootHandle.flush();
-				// Take the detached scratchpad down with the main window so the
-				// app doesn't linger as an orphaned always-on-top pad. Listener
-				// teardown keeps scratchpad_detached=true → respawns next launch.
-				await teardownScratchpadWindowForExit();
-				// Same treatment for the editor: destroy it without the destroy
-				// handler, so note_editing_id survives and it reopens on the
-				// same note next launch.
-				await teardownNoteEditorForExit();
+			};
+			setShutdownTask(() =>
+				exitTask({ windowState: persistWindowStateNow, loot: async () => lootHandle?.flush() }),
+			);
+
+			// OS close: Tauri's onCloseRequested would destroy only this window
+			// after the handler. Prevent that and take the one exit path, which
+			// flushes and then ends the process.
+			unlistenCloseRequested = await appWindow.onCloseRequested(async (event) => {
+				event.preventDefault();
+				await shutdownApp();
 			});
+
+			// Windows shutting down or signing out sends no close request: save
+			// only, nothing closes (another program may still cancel it).
+			unlistenSessionEnd = await listenForSessionEnd(() =>
+				Promise.all([persistWindowStateNow(), saveScratchpadBoundsNow(), saveNoteEditorBoundsNow()]),
+			);
 
 			loading = false;
 		} catch (e) {
@@ -349,7 +405,10 @@
 		cleanupGrindingTimer();
 		cleanupCaptureSession();
 		unlistenClickThrough?.();
+		unlistenPadSummon?.();
 		unlistenCloseRequested?.();
+		unlistenSessionEnd?.();
+		setShutdownTask(null);
 		unlistenResized?.();
 		unlistenMoved?.();
 		unsubscribeSettings?.();
@@ -372,10 +431,17 @@
 	$effect(() => {
 		const next = $nextBossSpawn;
 		const settings = $settingsStore;
-		if (!next || !settings.boss_sound_enabled || loading) return;
+		if (!next || loading) return;
 
 		const thresholdMs = settings.boss_alert_minutes * 60 * 1000;
 		const spawnTime = next.spawnDate.getTime();
+
+		// Sound off: stay silent, but remember a spawn already inside the window, so turning
+		// the sound on mid-window does not play the alert for it at once.
+		if (!settings.boss_sound_enabled) {
+			if (next.remainingMs <= thresholdMs) lastAlertedSpawnTime = spawnTime;
+			return;
+		}
 
 		// On first run, mark current spawn as alerted if already within threshold (no sound on launch)
 		if (!bossAlertInitialized) {
@@ -399,13 +465,54 @@
 	$effect(() => {
 		const nav = $navigateToRecipeStore;
 		if (nav) {
+			// The item panel can send you here from any screen.
+			activeTabStore.set("crafting");
 			craftingSubTabStore.set(nav.category);
+			// The craft log and My Workshops replace the recipe view: close them or the jump shows nothing.
+			craftingLogOpenStore.set(false);
+			myWorkshopsOpenStore.set(false);
 			activeCategoryStore.set(nav.category);
 			selectedRecipeStore.set(nav.recipe);
 			searchTextStore.set(nav.recipe.name);
 			showOnlyFavoritesStore.set(false);
 			navigateToRecipeStore.set(null);
 		}
+	});
+
+	// "Drops at" in the item panel jumps to a grinding or hunting spot. This page owns
+	// the tab state, so it consumes the request.
+	$effect(() => {
+		const nav = $navigateToSpotStore;
+		if (!nav) return;
+		navigateToSpotStore.set(null);
+		if (nav.kind === "grinding") {
+			const spot = $grindingDataStore?.spots.find((sp) => sp.id === nav.spotId);
+			if (!spot) return;
+			activeTabStore.set("timer");
+			grindingSubTabStore.set("tracker");
+			selectSpot(spot);
+		} else {
+			const spot = $huntingDataStore?.spots.find((sp) => sp.id === nav.spotId);
+			if (!spot) return;
+			activeTabStore.set("timer");
+			grindingSubTabStore.set("hunting");
+			selectHuntingSpot(spot);
+		}
+	});
+
+	$effect(() => {
+		void activeTab;
+		railEl?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest" });
+	});
+
+	// The item panel is a transient lookup: a tab or sub-tab change (or a widget mode)
+	// closes it. Focus is not restored: the icon that opened it has left the page.
+	$effect(() => {
+		void activeTab;
+		void $grindingSubTabStore;
+		void $craftingSubTabStore;
+		void $viewModeStore;
+		closeItemPanel(false);
 	});
 
 	// Mirror selectedRecipeStore + searchTextStore changes into per-category memory
@@ -428,23 +535,29 @@
 	});
 
 	// The ONE webview-zoom writer. Two settings ride on zoom and they compose:
-	//   - UI scale (7.3), full window only — the mini/medium widgets are
-	//     fixed-size shells whose layouts assume 1:1, so scale is pinned to 1.
-	//   - Font size, which applies in every view mode.
+	//   - UI scale (7.3)
+	//   - Font size
+	// Both apply to the full window only. The mini/medium widgets are
+	// fixed-size windows (400x56, 460x150 logical) whose layouts assume 1:1:
+	// at Font size XL the mini's Close button landed outside the window and
+	// medium clipped, so the zoom is pinned to 1 while a widget shows.
 	// Anything else that calls setZoom will fight this effect and lose, because
 	// the effect re-runs on every settings write.
 	$effect(() => {
-		const uiScale = $viewModeStore === "full" ? ($settingsStore.ui_scale ?? 100) / 100 : 1;
-		const fontZoom = parseFloat(FONT_ZOOM[$settingsStore.font_size] ?? "1");
+		const full = $viewModeStore === "full";
+		const uiScale = full ? ($settingsStore.ui_scale ?? 100) / 100 : 1;
+		const fontZoom = full ? parseFloat(FONT_ZOOM[$settingsStore.font_size] ?? "1") : 1;
 		getCurrentWebview()
 			.setZoom(uiScale * fontZoom)
 			.catch((e) => console.warn("Failed to set zoom:", e));
 	});
 </script>
 
+<svelte:window onkeydown={handleShortcutKeydown} />
+
 {#if $clickThroughStore}
 	<div class="fixed inset-0 z-50 pointer-events-none rounded click-through-border">
-		<div class="absolute top-0 left-1/2 -translate-x-1/2 bg-card/90 text-accent text-[10.5px] font-bold px-2 py-px rounded-b border border-t-0 border-accent/40">
+		<div class="absolute top-0 left-1/2 -translate-x-1/2 bg-card/90 text-accent text-fs-body font-bold px-2 py-px rounded-b border border-t-0 border-accent/40">
 			Ctrl+Shift+L
 		</div>
 	</div>
@@ -454,156 +567,166 @@
 {#if $viewModeStore === "mini"}
 	<!-- Mini Mode Widget -->
 	<div class="h-screen w-screen">
-		<MiniMode />
+		{#if diskWaits}<StartupWait shape="mini" />{:else}<ErrorGuard shape="mini"><MiniMode /></ErrorGuard>{/if}
 	</div>
 {:else if $viewModeStore === "medium"}
 	<!-- Medium Mode Widget -->
 	<div class="h-screen w-screen">
-		<MediumMode />
+		{#if diskWaits}<StartupWait shape="medium" />{:else}<ErrorGuard shape="medium"><MediumMode /></ErrorGuard>{/if}
 	</div>
 {:else}
 	<!-- Full Mode — Obsidian HUD layout -->
 	<div class="flex flex-col h-screen overflow-hidden relative z-[1]">
 		<!-- Title Bar -->
-		<div class="flex-shrink-0">
-			<TitleBar />
+		<div class="shrink-0">
+			<TitleBar starting={loading} />
 		</div>
 
 		<!-- Boss row — full-width status strip above the rail and content
 		     (slot 0; strip_slot preference can dock it below the body or hide it) -->
 		{#if !loading && !error && $settingsStore.strip_slot === "top"}
-			<div class="flex-shrink-0 px-4 pt-3">
-				<StatusStrip craftingActions={activeTab === "crafting"} />
+			<div class="shell-strip shell-strip-top">
+				<ErrorGuard shape="part" resetKey={activeTab}><StatusStrip craftingActions={activeTab === "crafting"} /></ErrorGuard>
 			</div>
 		{/if}
 
-		<!-- Body: Side Nav + Content (16px page padding, 16px gap — spec 5a) -->
-		<div class="flex flex-1 min-h-0 overflow-hidden p-4 pt-3 gap-4">
+		<!-- Body: Side Nav + Content (16px page padding, 16px gap — spec 5a;
+		     tighter on short or narrow windows, see .shell-body) -->
+		<div class="shell-body">
 
 			<!-- Side Navigation -->
 			{#if !loading && !error}
-				<nav class="nav-rail z-30">
-					{#each [
-						{ id: "crafting", label: m.nav_crafting(), img: "/icons/crafting.png" },
-						{ id: "timer", label: m.nav_grinding(), img: "/icons/grinding.png" },
-						{ id: "bartering", label: m.nav_bartering(), img: "/icons/bartering.png" },
-						{ id: "inventory", label: m.nav_inventory(), img: "/icons/inventory.png" },
-						{ id: "weekly", label: m.nav_weekly(), img: "/icons/weekly.png" },
-						{ id: "log", label: m.nav_dashboard(), img: "/icons/dashboard.png" },
-						{ id: "settings", label: m.nav_settings(), img: "/icons/settings.png", bottom: true },
-						{ id: "about", label: m.nav_about(), img: "/icons/about.png", glow: "neon" },
-					] as tab}
+				<nav class="nav-rail z-30" bind:this={railEl} onscroll={hideRailTip}>
+					{#each railTabs as tab, i}
 						<button
-							onclick={() => { activeTab = tab.id; activeTabStore.set(tab.id as ActiveTab); }}
-							class="rail-btn {activeTab === tab.id ? 'rail-active' : ''} {tab.glow === 'neon' && activeTab !== tab.id ? 'rail-pulse' : ''} {tab.bottom ? 'mt-auto' : ''}"
-							title={tab.label}
+							onclick={() => activeTabStore.set(tab.id as ActiveTab)}
+							onmouseenter={(e) => showRailTip(e.currentTarget, tab.label, i)}
+							onmouseleave={hideRailTip}
+							onfocus={(e) => { if (e.currentTarget.matches(":focus-visible")) showRailTip(e.currentTarget, tab.label, i); }}
+							onblur={hideRailTip}
+							class="rail-btn {activeTab === tab.id ? 'rail-active' : ''} {tab.bottom ? 'mt-auto' : ''}"
+							aria-label={tab.label}
+							aria-keyshortcuts="Control+{i + 1}"
 							aria-current={activeTab === tab.id ? "page" : undefined}
 						>
-							<img src={tab.img} alt={tab.label} class="rail-icon" />
+							<img src={tab.img} alt="" class="rail-icon" />
 						</button>
 					{/each}
 				</nav>
+				{#if railTip}
+					<!-- position: fixed so the rail's scroll overflow cannot clip it -->
+					<div class="rail-tip" role="tooltip" style="top:{railTip.top}px;left:{railTip.left}px">
+						<span>{railTip.text}</span><span class="rail-tip-key">Ctrl+{railTip.n}</span>
+					</div>
+				{/if}
 			{/if}
 
 			<!-- Main Content Area -->
-			<main class="flex-1 flex flex-col overflow-hidden min-w-0">
+			<main class="flex-1 flex overflow-hidden min-w-0 relative" bind:clientWidth={mainWidth}>
 				<!-- Scrollable content — top row is the status strip (boss row), per spec 5a -->
-				<div class="flex-1 overflow-auto flex flex-col min-h-0">
+				<div class="flex-1 overflow-auto flex flex-col min-h-0 min-w-0">
 					{#if loading}
 						<div class="text-center py-8">
-							<p class="timer-accent text-sm">{m.chrome_loading()}</p>
-							<p class="text-[var(--ink-faint)] text-xs mt-1">{m.chrome_loading_subtitle()}</p>
+							<p class="timer-accent text-fs-body">{m.chrome_loading()}</p>
+							{#if diskWaits}
+								<StartupWait />
+							{:else}
+								<p class="text-[var(--ink-faint)] text-fs-meta mt-1">{m.chrome_loading_subtitle()}</p>
+							{/if}
 						</div>
 					{:else if error}
 						<div class="text-center py-8">
-							<p class="text-destructive text-sm">{m.chrome_error()}</p>
-							<p class="text-[var(--ink-faint)] text-xs mt-1">{error}</p>
+							<p class="text-destructive text-fs-body">{m.chrome_error()}</p>
+							<p class="text-[var(--ink-faint)] text-fs-meta mt-1">{error}</p>
 						</div>
 					{:else}
-						<!-- Crafting -->
-						{#if activeTab === "crafting"}
-							<CraftingScreen />
+						<ErrorGuard resetKey={activeTab}>
+							<!-- Crafting -->
+							{#if activeTab === "crafting"}
+								<CraftingScreen />
 
-						<!-- Inventory -->
-						{:else if activeTab === "inventory"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<InventoryView />
-							</div>
-
-						<!-- Dashboard -->
-						{:else if activeTab === "log"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<DashboardView />
-							</div>
-
-						<!-- Grinding -->
-						{:else if activeTab === "timer"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<!-- Sub-tabs (unified, sticky) -->
-								<div class="sticky top-0 z-10 mb-2 -mx-2 px-2 border-b border-outline-variant flex-shrink-0" style="background: var(--surface-lowest);">
-									<SubTabs
-										tabs={[
-											{ id: "tracker", label: m.grinding_subtab_tracker() },
-											{ id: "treasures", label: m.grinding_subtab_treasures() },
-											{ id: "hunting", label: m.grinding_subtab_hunting() },
-											{ id: "ocr", label: m.grinding_subtab_ocr() },
-										]}
-										active={grindingSubTab}
-										onSelect={(id) => grindingSubTab = id as "tracker" | "treasures" | "hunting" | "ocr"}
-									/>
+							<!-- Inventory -->
+							{:else if activeTab === "inventory"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<InventoryView />
 								</div>
 
-								<div class="flex-1 flex flex-col min-h-0">
-									{#if grindingSubTab === "tracker"}
-										<GrindingTracker />
-									{:else if grindingSubTab === "treasures"}
-										<TreasureTracker />
-									{:else if grindingSubTab === "hunting"}
-										<HuntingTracker />
-									{:else}
-										<LootView />
-									{/if}
+							<!-- Dashboard -->
+							{:else if activeTab === "log"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<DashboardView />
 								</div>
-							</div>
 
-						<!-- Bartering -->
-						{:else if activeTab === "bartering"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<BarteringView />
-							</div>
+							<!-- Grinding -->
+							{:else if activeTab === "timer"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<!-- Sub-tabs (unified, sticky) -->
+									<div class="subtab-bar sticky top-3 z-10 mb-2 -mx-2 px-2 border-b border-outline-variant shrink-0" style="background: var(--surface-lowest);">
+										<SubTabs
+											tabs={[
+												{ id: "tracker", label: m.grinding_subtab_tracker() },
+												{ id: "treasures", label: m.grinding_subtab_treasures() },
+												{ id: "hunting", label: m.grinding_subtab_hunting() },
+												{ id: "ocr", label: m.grinding_subtab_ocr() },
+											]}
+											active={$grindingSubTabStore}
+											onSelect={(id) => grindingSubTabStore.set(id as GrindingSubTab)}
+										/>
+									</div>
 
-						<!-- Weekly Tasks -->
-						{:else if activeTab === "weekly"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<WeeklyTasksView />
-							</div>
+									<div class="flex-1 flex flex-col min-h-0">
+										<ErrorGuard resetKey={$grindingSubTabStore}>
+											{#if $grindingSubTabStore === "tracker"}
+												<GrindingTracker />
+											{:else if $grindingSubTabStore === "treasures"}
+												<TreasureTracker />
+											{:else if $grindingSubTabStore === "hunting"}
+												<HuntingTracker />
+											{:else}
+												<LootView />
+											{/if}
+										</ErrorGuard>
+									</div>
+								</div>
 
-						<!-- Settings -->
-						{:else if activeTab === "settings"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<SettingsView />
-							</div>
+							<!-- Bartering -->
+							{:else if activeTab === "bartering"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<BarteringView />
+								</div>
 
-						<!-- About -->
-						{:else if activeTab === "about"}
-							<div class="paper-card p-3 flex-1 flex flex-col min-h-0">
-								<AboutView />
-							</div>
-						{/if}
+							<!-- Weekly Tasks -->
+							{:else if activeTab === "weekly"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<WeeklyTasksView />
+								</div>
+
+							<!-- Settings -->
+							{:else if activeTab === "settings"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<SettingsView />
+								</div>
+
+							<!-- About -->
+							{:else if activeTab === "about"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<AboutView />
+								</div>
+							{/if}
+						</ErrorGuard>
 					{/if}
 				</div>
 
-				<!-- Status footer -->
-				<footer class="app-footer flex items-center justify-between px-3 flex-shrink-0">
-					<span>BDO Life Companion v{$appVersionStore}</span>
-				</footer>
+				<!-- Item details: a drawer beside the screen when the main column is wide
+				     enough to keep a usable screen next to it, a modal sheet over it when not. -->
+				<ErrorGuard shape="part" resetKey={activeTab}><ItemPanel wide={mainWidth >= 720} /></ErrorGuard>
 			</main>
 		</div>
 
 		<!-- Boss row docked below the body (strip_slot = "bottom", spec order 9) -->
 		{#if !loading && !error && $settingsStore.strip_slot === "bottom"}
-			<div class="flex-shrink-0 px-4 pb-3">
-				<StatusStrip craftingActions={activeTab === "crafting"} />
+			<div class="shell-strip shell-strip-bottom">
+				<ErrorGuard shape="part" resetKey={activeTab}><StatusStrip craftingActions={activeTab === "crafting"} /></ErrorGuard>
 			</div>
 		{/if}
 	</div>
@@ -612,7 +735,7 @@
 {/key}
 
 {#if $viewModeStore === "full" && !loading}
-	<Scratchpad />
+	<ErrorGuard shape="part" resetKey={activeTab}><Scratchpad /></ErrorGuard>
 {/if}
 
 <ToastContainer />
@@ -628,4 +751,31 @@
 		50% { border-color: hsl(var(--accent) / 0.8); }
 	}
 
+	/* ── Shell spacing (spec 5a: 16 px page padding, 16 px gap) ── */
+	.shell-strip {
+		flex: none;
+		padding: 12px 16px 0;
+	}
+	.shell-strip-bottom {
+		padding: 0 16px 12px;
+	}
+	.shell-body {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		overflow: hidden;
+		gap: 16px;
+		padding: 12px 16px 16px;
+	}
+
+	/* Short or narrow window (the minimum 480x500 at Font size XL is
+	   384x400 CSS px): the chrome gives its space back to the content. */
+	@media (max-height: 600px), (max-width: 520px) {
+		.shell-strip { padding: 8px 10px 0; }
+		.shell-strip-bottom { padding: 0 10px 8px; }
+		.shell-body {
+			gap: 10px;
+			padding: 8px 10px 10px;
+		}
+	}
 </style>

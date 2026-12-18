@@ -5,6 +5,13 @@
 
 import { writable, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
+import { createOwedWrite } from "$lib/services/owed-write";
+import { showToast } from "$lib/stores/toast";
+import { m } from "$lib/paraglide/messages";
+
+const GUARD_KEY = "treasure";
 
 // ============== Types ==============
 
@@ -71,25 +78,27 @@ export const treasureProgressLoadingStore = writable<boolean>(true);
 export async function loadTreasureProgress(): Promise<void> {
 	treasureProgressLoadingStore.set(true);
 	try {
-		const data = await invoke<TreasureProgressData>("load_treasure_progress");
+		const data = await loadFile<TreasureProgressData>("treasure-progress", "load_treasure_progress");
 		treasureProgressStore.set(data.pieces);
+		allowSaves(GUARD_KEY);
 	} catch (error) {
 		console.error("Failed to load treasure progress:", error);
 		treasureProgressStore.set([]);
+		blockSaves(GUARD_KEY);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_treasure_progress() }), "error", 10000);
 	} finally {
 		treasureProgressLoadingStore.set(false);
 	}
 }
 
 /** Save current treasure progress to disk */
-async function saveTreasureProgress(): Promise<void> {
-	try {
-		const pieces = get(treasureProgressStore);
-		await invoke("save_treasure_progress", { data: { pieces } });
-	} catch (error) {
-		console.error("Failed to save treasure progress:", error);
-	}
-}
+export const TREASURE_PENDING_KEY = "treasure-progress";
+
+const saveTreasureProgress = createOwedWrite(TREASURE_PENDING_KEY, async () => {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(GUARD_KEY)) return;
+	await invoke("save_treasure_progress", { data: { pieces: get(treasureProgressStore) } });
+});
 
 // ============== Progress Helpers ==============
 

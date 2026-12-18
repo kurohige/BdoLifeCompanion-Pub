@@ -21,7 +21,7 @@
 		border-radius: 11px;
 		color: var(--ink);
 		font-family: "IBM Plex Sans", system-ui, sans-serif;
-		font-size: 13px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		padding: 9px 13px;
 		outline: none;
 		transition: border-color 0.15s, box-shadow 0.15s;

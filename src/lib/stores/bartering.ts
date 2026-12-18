@@ -1,8 +1,14 @@
 import { writable, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
 import { generateId } from "$lib/utils/id";
 import { showToast } from "$lib/stores/toast";
 import { m } from "$lib/paraglide/messages";
+import { showSaveFailure } from "$lib/services/save-failure";
+import { debouncedPendingSave } from "$lib/services/pending-saves";
+import { createOwedWrite } from "$lib/services/owed-write";
+import { clampSavedInt } from "$lib/utils/quantity";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import type {
 	BarterItemsData,
 	BarterItemDef,
@@ -20,25 +26,37 @@ import type {
 	SailorStatus,
 } from "$lib/models/bartering";
 
+// Load-guard keys: a file that failed to load is never overwritten by the fallback.
+export const BARTER_INVENTORY_GUARD = "barter-inventory";
+const BARTER_LOG_GUARD = "barter-log";
+const SHIP_PROGRESS_GUARD = "ship-progress";
+const SAILOR_ROSTER_GUARD = "sailor-roster";
+
 // ============== Debounce Utility ==============
 
 // Label identifies what was being saved so a failure toast gives the user useful context
 // (e.g. "Failed to save barter inventory") instead of a silent console error.
+// A pending write is registered with services/pending-saves, so quitting
+// inside the debounce still writes it.
+/** The internal save id as the user reads it (resolved at failure time, so it follows the app language). */
+function saveLabel(id: string): string {
+	switch (id) {
+		case "barter inventory": return m.recovered_label_barter_inventory();
+		case "ship progress": return m.recovered_label_ship_progress();
+		case "sailor roster": return m.recovered_label_sailor_roster();
+		default: return id;
+	}
+}
+
 function createDebouncedSave(
 	label: string,
 	saveFn: () => Promise<void>,
 	delay = 500,
 ): () => void {
-	let timeout: ReturnType<typeof setTimeout> | null = null;
-	return () => {
-		if (timeout) clearTimeout(timeout);
-		timeout = setTimeout(() => {
-			saveFn().catch((e) => {
-				console.error(`Failed to save ${label}:`, e);
-				showToast(m.toast_save_failed({ label }), "error");
-			});
-		}, delay);
-	};
+	return debouncedPendingSave(`bartering:${label}`, saveFn, delay, (e) => {
+		console.error(`Failed to save ${label}:`, e);
+		showSaveFailure(m.toast_save_failed({ label: saveLabel(label) }), `bartering:${label}`);
+	});
 }
 
 // ============== Static Data ==============
@@ -94,22 +112,32 @@ export const barterInventoryLoadingStore = writable<boolean>(true);
 export async function loadBarterInventory(): Promise<void> {
 	barterInventoryLoadingStore.set(true);
 	try {
-		const data = await invoke<BarterInventory>("load_barter_inventory");
+		const data = await loadFile<BarterInventory>("bartering:barter inventory", "load_barter_inventory");
 		barterInventoryStore.set(data);
+		allowSaves(BARTER_INVENTORY_GUARD);
 	} catch (error) {
 		console.error("Failed to load barter inventory:", error);
 		barterInventoryStore.set(DEFAULT_INVENTORY);
+		blockSaves(BARTER_INVENTORY_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_barter_inventory() }), "error", 10000);
 	} finally {
 		barterInventoryLoadingStore.set(false);
 	}
 }
 
-const debouncedSaveInventory = createDebouncedSave("barter inventory", async () => {
+async function writeBarterInventory(): Promise<void> {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(BARTER_INVENTORY_GUARD)) return;
 	const data = get(barterInventoryStore);
 	await invoke("save_barter_inventory", { data });
-});
+}
+
+const debouncedSaveInventory = createDebouncedSave("barter inventory", writeBarterInventory);
+/** Without the debounce, for a finished route. Same key: one file, one queue of writes. */
+export const saveBarterInventoryNow = createOwedWrite("bartering:barter inventory", writeBarterInventory);
 
 export function updateBarterItemQuantity(itemId: string, quantity: number): void {
+	quantity = clampSavedInt(quantity); // Rust stores i32
 	barterInventoryStore.update((inv) => {
 		const items = { ...inv.items };
 		if (quantity <= 0) {
@@ -125,7 +153,7 @@ export function updateBarterItemQuantity(itemId: string, quantity: number): void
 export function setCrowCoins(amount: number): void {
 	barterInventoryStore.update((inv) => ({
 		...inv,
-		crowCoins: Math.max(0, amount),
+		crowCoins: clampSavedInt(amount),
 		lastUpdated: new Date().toISOString(),
 	}));
 	debouncedSaveInventory();
@@ -139,25 +167,27 @@ export const barterLogLoadingStore = writable<boolean>(true);
 export async function loadBarterLog(): Promise<void> {
 	barterLogLoadingStore.set(true);
 	try {
-		const sessions = await invoke<BarterSession[]>("load_barter_log");
+		const sessions = await loadFile<BarterSession[]>("bartering:barter log", "load_barter_log");
 		barterLogStore.set(sessions);
+		allowSaves(BARTER_LOG_GUARD);
 	} catch (error) {
 		console.error("Failed to load barter log:", error);
 		barterLogStore.set([]);
+		blockSaves(BARTER_LOG_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_barter_log() }), "error", 10000);
 	} finally {
 		barterLogLoadingStore.set(false);
 	}
 }
 
 // No debounce — session logging is explicit user action, save immediately
-async function saveBarterLog(): Promise<void> {
-	try {
-		const sessions = get(barterLogStore);
-		await invoke("save_barter_log", { sessions });
-	} catch (error) {
-		console.error("Failed to save barter log:", error);
-	}
-}
+export const BARTER_LOG_PENDING_KEY = "bartering:barter log";
+
+const saveBarterLog = createOwedWrite(BARTER_LOG_PENDING_KEY, async () => {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(BARTER_LOG_GUARD)) return;
+	await invoke("save_barter_log", { sessions: get(barterLogStore) });
+});
 
 export function logBarterSession(session: Omit<BarterSession, "id" | "timestamp">): void {
 	const fullSession: BarterSession = {
@@ -171,11 +201,6 @@ export function logBarterSession(session: Omit<BarterSession, "id" | "timestamp"
 
 export function deleteBarterSession(id: string): void {
 	barterLogStore.update((log) => log.filter((s) => s.id !== id));
-	saveBarterLog();
-}
-
-export function clearBarterLog(): void {
-	barterLogStore.set([]);
 	saveBarterLog();
 }
 
@@ -218,21 +243,27 @@ export async function loadShipData(): Promise<void> {
 export async function loadShipProgress(): Promise<void> {
 	shipProgressLoadingStore.set(true);
 	try {
-		const data = await invoke<{ paths: ShipProgress[]; ingredients?: Record<string, number> }>(
+		const data = await loadFile<{ paths: ShipProgress[]; ingredients?: Record<string, number> }>(
+			"bartering:ship progress",
 			"load_ship_progress",
 		);
 		shipProgressStore.set(data.paths ?? []);
 		shipIngredientsStore.set(data.ingredients ?? {});
+		allowSaves(SHIP_PROGRESS_GUARD);
 	} catch (error) {
 		console.error("Failed to load ship progress:", error);
 		shipProgressStore.set([]);
 		shipIngredientsStore.set({});
+		blockSaves(SHIP_PROGRESS_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_ship_progress() }), "error", 10000);
 	} finally {
 		shipProgressLoadingStore.set(false);
 	}
 }
 
 const debouncedSaveShipProgress = createDebouncedSave("ship progress", async () => {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(SHIP_PROGRESS_GUARD)) return;
 	const paths = get(shipProgressStore);
 	const ingredients = get(shipIngredientsStore);
 	// Both fields must be sent every time: the Rust struct re-serializes what it
@@ -259,6 +290,7 @@ function mutateShipProgress(variant: CarrackVariant, mutator: (progress: ShipPro
 }
 
 export function updateShipMaterial(variant: CarrackVariant, materialId: string, quantity: number): void {
+	quantity = clampSavedInt(quantity); // Rust stores i32
 	mutateShipProgress(variant, (p) => {
 		if (quantity <= 0) {
 			delete p.materials[materialId];
@@ -270,6 +302,7 @@ export function updateShipMaterial(variant: CarrackVariant, materialId: string, 
 
 /** Record how many of a raw crafting ingredient the player holds (all paths share it). */
 export function updateShipIngredient(ingredientId: string, quantity: number): void {
+	quantity = clampSavedInt(quantity); // Rust stores i32
 	shipIngredientsStore.update((all) => {
 		const next = { ...all };
 		if (quantity <= 0) delete next[ingredientId];
@@ -293,27 +326,40 @@ export const sailorRosterLoadingStore = writable<boolean>(true);
 export async function loadSailorRoster(): Promise<void> {
 	sailorRosterLoadingStore.set(true);
 	try {
-		const data = await invoke<SailorRoster>("load_sailor_roster");
+		const data = await loadFile<SailorRoster>("bartering:sailor roster", "load_sailor_roster");
 		sailorRosterStore.set(data.sailors ?? []);
+		allowSaves(SAILOR_ROSTER_GUARD);
 	} catch (error) {
 		console.error("Failed to load sailor roster:", error);
 		sailorRosterStore.set([]);
+		blockSaves(SAILOR_ROSTER_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_sailor_roster() }), "error", 10000);
 	} finally {
 		sailorRosterLoadingStore.set(false);
 	}
 }
 
 const debouncedSaveSailors = createDebouncedSave("sailor roster", async () => {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(SAILOR_ROSTER_GUARD)) return;
 	const sailors = get(sailorRosterStore);
 	await invoke("save_sailor_roster", { data: { sailors } });
 });
+
+/** Sailor level is saved as i32 and ranges 1..10: whole, in range, NaN becomes 1. */
+function clampSailorLevel(level: number): number {
+	return Number.isFinite(level) ? Math.max(1, Math.min(10, Math.trunc(level))) : 1;
+}
+function finiteOrZero(n: number): number {
+	return Number.isFinite(n) ? n : 0;
+}
 
 export function addSailor(name: string, level: number, speed: number, status: SailorStatus): void {
 	sailorRosterStore.update((list) => [...list, {
 		id: generateId(),
 		name,
-		level: Math.max(1, Math.min(10, level)),
-		speed,
+		level: clampSailorLevel(level),
+		speed: finiteOrZero(speed),
 		status,
 	}]);
 	debouncedSaveSailors();
@@ -321,7 +367,13 @@ export function addSailor(name: string, level: number, speed: number, status: Sa
 
 export function updateSailor(id: string, updates: Partial<Omit<Sailor, "id">>): void {
 	sailorRosterStore.update((list) =>
-		list.map((s) => (s.id === id ? { ...s, ...updates } : s))
+		list.map((s) => {
+			if (s.id !== id) return s;
+			const next = { ...s, ...updates };
+			if (updates.level !== undefined) next.level = clampSailorLevel(updates.level);
+			if (updates.speed !== undefined) next.speed = finiteOrZero(updates.speed);
+			return next;
+		})
 	);
 	debouncedSaveSailors();
 }

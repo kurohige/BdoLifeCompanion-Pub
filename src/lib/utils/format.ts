@@ -40,6 +40,14 @@ export function formatDuration(seconds: number): string {
 	return `${mins}m ${secs}s`;
 }
 
+/** Whole hours and minutes for totals: "4h 05m", "48m", "<1m" for a few seconds. */
+export function formatHoursMinutes(seconds: number): string {
+	const minutes = Math.floor(seconds / 60);
+	if (minutes < 1) return seconds > 0 ? "<1m" : "0m";
+	const hours = Math.floor(minutes / 60);
+	return hours > 0 ? `${hours}h ${String(minutes % 60).padStart(2, "0")}m` : `${minutes}m`;
+}
+
 /**
  * Format elapsed milliseconds as "Xm ago" / "Xh Ym ago" / "Xd Yh ago" (>24h).
  * Used for "last spawn ago" indicators.
@@ -61,10 +69,21 @@ export function formatElapsed(ms: number): string {
  * Format a yield rate as a percentage string (e.g., "125.0%").
  * Returns "0%" if crafted is zero.
  */
-/** Format an ISO timestamp as short date, e.g. "Apr 15" / "15 abr" */
+/**
+ * A saved date for a list: "Apr 15" / "15 abr" this year, "Apr 15, 2025" / "15 abr 2025" in any
+ * other year. The rule is per date (a list mixes both); the chart's is per axis (`chartDateLabel`).
+ * The locale and "now" are passed in so it can be tested.
+ */
+export function formatListDate(when: number | string | Date, locale: string, now: Date): string {
+	const d = new Date(when);
+	if (Number.isNaN(d.getTime())) return String(when);
+	const sameYear = d.getFullYear() === now.getFullYear();
+	return d.toLocaleDateString(locale, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** Format an ISO timestamp as short date, e.g. "Apr 15" / "15 abr"; with the year when it is not this year. */
 export function formatDateShort(isoString: string): string {
-	const d = new Date(isoString);
-	return d.toLocaleDateString(getCurrentLocale(), { month: "short", day: "numeric" });
+	return formatListDate(isoString, getCurrentLocale(), new Date());
 }
 
 export function formatYieldRate(crafted: number, yielded: number): string {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, onDestroy } from "svelte";
+	import { fade } from "svelte/transition";
 	import {
 		SvelteFlow,
 		SvelteFlowProvider,
@@ -22,6 +23,7 @@
 		resumeRoute,
 		elapsedSeconds,
 		removeTrade,
+		setTradeQty,
 		clearRoute,
 		refillParley,
 		totalParleySpent,
@@ -32,11 +34,17 @@
 	} from "$lib/stores";
 	import IslandNode, { type IslandNodeData } from "./IslandNode.svelte";
 	import RouteTradePopover from "./RouteTradePopover.svelte";
+	import RouteMapFitter, { type MapCommand } from "./RouteMapFitter.svelte";
 	import TierBadge from "./ui/TierBadge.svelte";
-	import { Button } from "./ui";
+	import QuantityInput from "./ui/QuantityInput.svelte";
+	import { Button, ConfirmPanel } from "./ui";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
-	import type { IslandNode as IslandNodeType } from "$lib/models/bartering";
+	import { formatNumber } from "$lib/utils/format";
+	import { REGION_LABELS, type IslandNode as IslandNodeType, type IslandRegion } from "$lib/models/bartering";
+	import { islandListRows, popoverShiftPx, type IslandListRow } from "$lib/services/barter-island-search";
+	import { goalListKey, goalListTyped } from "$lib/services/goal-search";
 	import { m } from "$lib/paraglide/messages";
+	import { islandsText } from "$lib/utils/count-labels";
 
 	// ==================== Map state ====================
 
@@ -143,7 +151,8 @@
 	let timerSeconds = $derived(
 		$currentRouteStore ? elapsedSeconds($currentRouteStore, $routeTickStore) : 0
 	);
-	let isRunning = $derived(($currentRouteStore?.pausedAt ?? null) === null);
+	let isRunning = $derived(!!$currentRouteStore && $currentRouteStore.pausedAt === null);
+	let mapShell: HTMLDivElement | undefined = $state();
 
 	function fmtTime(s: number): string {
 		const h = Math.floor(s / 3600);
@@ -176,9 +185,13 @@
 			clearRoute();
 			return;
 		}
-		if (confirm(m.bartering_routes_clear_confirm())) {
-			clearRoute();
-		}
+		// Whole route = bulk: ask in an in-app panel (shown between the timer strip and the map).
+		resetOpen = true;
+	}
+	let resetOpen = $state(false);
+	function confirmReset() {
+		resetOpen = false;
+		clearRoute();
 	}
 
 	async function onLogRoute() {
@@ -199,7 +212,8 @@
 	let parleyPct = $derived(parleyMax > 0 ? Math.round((parleyRem / parleyMax) * 100) : 0);
 
 	let refillOpen = $state(false);
-	let refillAmount = $state(250000);
+	let refillText = $state("250000");
+	const refillAmount = $derived(Number(refillText || 0));
 
 	function onRefill() {
 		const result = refillParley(refillAmount);
@@ -238,10 +252,94 @@
 		window.removeEventListener("keydown", onWindowKeyDown);
 	});
 
+	// ==================== Island search ====================
+
+	const REGION_ORDER = Object.keys(REGION_LABELS) as IslandRegion[];
+	let searchText = $state("");
+	let listOpen = $state(false);
+	let listIndex = $state(0);
+	let searchEl = $state<HTMLInputElement | null>(null);
+	let listEl = $state<HTMLDivElement | null>(null);
+	let mapCommand = $state<MapCommand | null>(null);
+	let cmdSeq = 0;
+	let popoverFocusSeq = $state(0);
+	let blurTimer: ReturnType<typeof setTimeout> | undefined;
+
+	let searchRows = $derived(
+		islandListRows(effectiveNodes, searchText, REGION_ORDER, (r) => REGION_LABELS[r])
+	);
+	let activeIdx = $derived(Math.min(listIndex, Math.max(searchRows.length - 1, 0)));
+
+	// Keep the keyboard highlight in view.
+	$effect(() => {
+		const idx = activeIdx;
+		if (!listOpen || !listEl) return;
+		requestAnimationFrame(() => {
+			(listEl?.querySelector(`[data-idx="${idx}"]`) as HTMLElement | null)?.scrollIntoView({ block: "nearest" });
+		});
+	});
+
+	function pickRow(row: IslandListRow) {
+		if (row.kind === "all") {
+			mapCommand = { seq: ++cmdSeq, kind: "all" };
+		} else if (row.kind === "region") {
+			const ids = effectiveNodes.filter((n) => n.region === row.region).map((n) => n.id);
+			mapCommand = { seq: ++cmdSeq, kind: "region", ids };
+		} else {
+			mapCommand = {
+				seq: ++cmdSeq,
+				kind: "island",
+				id: row.node.id,
+				x: row.node.x,
+				y: row.node.y,
+				shiftPx: popoverShiftPx(mapShell?.clientWidth ?? 0),
+			};
+			// Same island already open: the keyed popover is not rebuilt, so ask it for focus.
+			if ($routeOpenNodeStore === row.node.id) popoverFocusSeq++;
+			routeOpenNodeStore.set(row.node.id);
+		}
+		searchText = "";
+		listIndex = 0;
+		listOpen = false;
+	}
+
+	function onSearchKeyDown(e: KeyboardEvent) {
+		// A held Enter picks once, not again on whatever the list shows next.
+		if (e.key === "Enter" && e.repeat) {
+			e.preventDefault();
+			return;
+		}
+		if (e.key === "Escape" && listOpen) {
+			// Closes the list only: the window handler must not also close the popover.
+			e.preventDefault();
+			e.stopPropagation();
+			listOpen = false;
+			return;
+		}
+		const hit = goalListKey({ open: listOpen, index: activeIdx }, e.key, searchRows.length);
+		if (!hit) return;
+		e.preventDefault();
+		listOpen = hit.state.open;
+		listIndex = hit.state.index;
+		const row = hit.pick === undefined ? undefined : searchRows[hit.pick];
+		if (row) pickRow(row);
+	}
+
+	/** A trade was added from the popover: back to the search box, empty, ready for the next island. */
+	function onTradeAdded() {
+		searchText = "";
+		listIndex = 0;
+		searchEl?.focus();
+	}
+
 	// ==================== Ledger ====================
 
 	let trades = $derived($currentRouteStore?.trades ?? []);
 	let reversedTrades = $derived([...trades].reverse());
+
+	// Svelte transitions do not follow the system's animation setting by themselves.
+	const rowFadeMs =
+		typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200;
 </script>
 
 <div class="routes-view">
@@ -255,7 +353,14 @@
 			disabled={!$currentRouteStore}
 			aria-label={isRunning ? m.bartering_routes_timer_pause() : m.bartering_routes_timer_resume()}
 		>
-			{isRunning ? "❚❚" : "▶"}
+			<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+				{#if isRunning}
+					<rect x="2" y="1.5" width="3" height="9" rx="0.5" />
+					<rect x="7" y="1.5" width="3" height="9" rx="0.5" />
+				{:else}
+					<path d="M3 1.5v9l7.5-4.5z" />
+				{/if}
+			</svg>
 		</button>
 		<div class="timer-info">
 			<span class="timer-label">{m.bartering_routes_timer_label()}</span>
@@ -275,25 +380,108 @@
 		</Button>
 	</div>
 
+	{#if resetOpen}
+		<div class="reset-confirm">
+			<ConfirmPanel
+				message={m.bartering_routes_clear_confirm()}
+				confirmLabel={m.bartering_routes_btn_reset()}
+				cancelLabel={m.bartering_routes_clear_cancel()}
+				onConfirm={confirmReset}
+				onCancel={() => (resetOpen = false)}
+			/>
+		</div>
+	{/if}
+
+	<!-- Island search -->
+	<div class="search-row">
+		<input
+			bind:this={searchEl}
+			type="text"
+			class="search-input"
+			bind:value={searchText}
+			onfocus={() => {
+				clearTimeout(blurTimer);
+				listOpen = true;
+			}}
+			onclick={() => (listOpen = true)}
+			oninput={() => {
+				const s = goalListTyped();
+				listOpen = s.open;
+				listIndex = s.index;
+			}}
+			onblur={() => (blurTimer = setTimeout(() => (listOpen = false), 200))}
+			onkeydown={onSearchKeyDown}
+			data-app-search
+			autocomplete="off"
+			placeholder={m.bartering_search_placeholder()}
+			aria-label={m.bartering_search_label()}
+			role="combobox"
+			aria-expanded={listOpen && searchRows.length > 0}
+			aria-autocomplete="list"
+			aria-controls="island-search-listbox"
+			aria-activedescendant={listOpen && searchRows.length > 0 ? `island-row-${activeIdx}` : undefined}
+		/>
+		{#if listOpen}
+			<div bind:this={listEl} id="island-search-listbox" role="listbox" class="search-list paper-dropdown">
+				{#each searchRows as row, i (row.kind === "island" ? `i:${row.node.id}` : row.kind === "region" ? `r:${row.region}` : "all")}
+					<!-- mousedown + preventDefault: the search box keeps focus until the popover takes it. -->
+					<button
+						id="island-row-{i}"
+						type="button"
+						role="option"
+						tabindex="-1"
+						aria-selected={i === activeIdx}
+						data-idx={i}
+						class="search-opt"
+						class:active={i === activeIdx}
+						onmousedown={(e) => {
+							e.preventDefault();
+							pickRow(row);
+						}}
+						onmousemove={() => (listIndex = i)}
+					>
+						{#if row.kind === "island"}
+							<TierBadge tier={row.node.tier} size={16} />
+							<span class="opt-name">{row.node.name}</span>
+							<span class="opt-meta">{REGION_LABELS[row.node.region]}</span>
+						{:else if row.kind === "region"}
+							<span class="opt-name">{REGION_LABELS[row.region]}</span>
+							<span class="opt-meta">{islandsText(row.count)}</span>
+						{:else}
+							<span class="opt-name">{m.bartering_search_all()}</span>
+						{/if}
+					</button>
+				{/each}
+				{#if searchRows.length === 0}
+					<div class="search-none">{m.bartering_search_none()}</div>
+				{/if}
+			</div>
+		{/if}
+	</div>
+
 	<!-- Map -->
-	<div class="map-shell">
+	<div class="map-shell" bind:this={mapShell}>
+		<!-- Islands and lines are no Tab stops (there are 90): the search box above is the keyboard way in. -->
 		<SvelteFlowProvider>
 			<SvelteFlow
 				bind:nodes
 				bind:edges
 				{nodeTypes}
 				fitView
-				minZoom={0.2}
+				minZoom={0.12}
 				maxZoom={4}
 				panOnDrag
 				zoomOnScroll
 				nodesDraggable={false}
 				nodesConnectable={false}
+				nodesFocusable={false}
+				edgesFocusable={false}
 				selectionOnDrag={false}
 				proOptions={{ hideAttribution: true }}
 				onpaneclick={closePopover}
 			>
 				<Background gap={40} />
+				<RouteMapFitter target={mapShell} command={mapCommand} />
 				<!-- Source map underlay: 2560×2134 source image scaled by 0.52 to canvas units,
 				     translated so Iliya's source pixel (1486.63, 1283.40) lands at canvas (700, 525).
 				     Positioned via a wrapping div with transform: translate (xyflow-recommended pattern,
@@ -314,7 +502,10 @@
 
 		{#if openNode}
 			<div class="popover-anchor">
-				<RouteTradePopover node={openNode} onClose={closePopover} />
+				<!-- Keyed: jumping from the search to another island starts a fresh popover. -->
+				{#key openNode.id}
+					<RouteTradePopover node={openNode} onClose={closePopover} onAdded={onTradeAdded} focusSeq={popoverFocusSeq} />
+				{/key}
 			</div>
 		{/if}
 	</div>
@@ -324,7 +515,7 @@
 		<div class="parley-row">
 			<span class="parley-label">{m.bartering_routes_parley_label()}</span>
 			<span class="parley-amount font-mono" class:low={parleyPct < 25}>
-				{Math.round(parleyRem / 1000)}K <span class="opacity-60">/ 1.0M</span>
+				{formatNumber(parleyRem)} <span class="parley-max">/ {formatNumber(parleyMax)}</span>
 			</span>
 			{#if parleyRefilled > 0}
 				<span class="parley-refilled font-mono">{m.bartering_routes_refilled_suffix({ amount: Math.round(parleyRefilled / 1000) })}</span>
@@ -344,16 +535,15 @@
 			<div class="refill-pop paper-card">
 				<label class="refill-label">
 					{m.bartering_routes_refill_amount()}
-					<input
-						type="number"
-						min="1"
+					<QuantityInput
 						class="refill-input font-mono"
-						bind:value={refillAmount}
+						value={refillText}
+						oninput={(digits) => (refillText = digits)}
 					/>
 				</label>
 				<div class="refill-presets">
 					{#each [100000, 250000, 500000, 1000000] as amt (amt)}
-						<button type="button" class="refill-preset" onclick={() => (refillAmount = amt)}>
+						<button type="button" class="refill-preset" onclick={() => (refillText = String(amt))}>
 							{Math.round(amt / 1000)}K
 						</button>
 					{/each}
@@ -374,36 +564,58 @@
 		<div class="ledger-rows">
 			{#if trades.length === 0}
 				<div class="ledger-empty">{m.bartering_routes_ledger_empty()}</div>
-			{:else}
-				{#each reversedTrades as trade (trade.id)}
-					{@const node = nodeById.get(trade.nodeId)}
-					<div
-						class="ledger-row"
-						style:--row-color={node ? `var(--t${node.tier})` : "var(--outline-hud)"}
-					>
-						<span class="row-dot"></span>
-						<span class="row-node">{node ? node.name : trade.nodeId}</span>
-						<TierBadge tier={trade.receiveTier} sp={trade.receiveSp} size={16} />
-						<span class="row-name">{trade.receiveName}</span>
-						<span class="row-qty font-mono">×{trade.qty}</span>
+			{/if}
+			<!-- Outside the {#if}: only then does the first trade fade in like the others. -->
+			{#each reversedTrades as trade (trade.id)}
+				{@const node = nodeById.get(trade.nodeId)}
+				<div
+					class="ledger-row"
+					in:fade={{ duration: rowFadeMs }}
+					style:--row-color={node ? `var(--t${node.tier})` : "var(--outline-hud)"}
+				>
+					<span class="row-dot"></span>
+					<span class="row-node">{node ? node.name : trade.nodeId}</span>
+					<TierBadge tier={trade.receiveTier} sp={trade.receiveSp} size={16} />
+					<span class="row-name">{trade.receiveName}</span>
+					<span class="row-foot">
+						<span class="row-qty-ctl">
+							<button
+								type="button"
+								class="row-step"
+								onclick={() => setTradeQty(trade.id, trade.qty - 1)}
+								disabled={trade.qty <= 1}
+								aria-label={m.bartering_routes_qty_less()}
+							>−</button>
+							<span class="row-qty font-mono">×{formatNumber(trade.qty)}</span>
+							<button
+								type="button"
+								class="row-step"
+								onclick={() => setTradeQty(trade.id, trade.qty + 1)}
+								aria-label={m.bartering_routes_qty_more()}
+							>+</button>
+						</span>
 						<span class="row-silver font-mono">
 							{trade.silverPerUnit > 0 ? formatSilverShort(trade.silverPerUnit * trade.qty) : "—"}
 						</span>
-						<button
-							type="button"
-							class="row-remove"
-							onclick={() => removeTrade(trade.id)}
-							aria-label={m.bartering_routes_remove_trade()}
-						>×</button>
-					</div>
-				{/each}
-			{/if}
+					</span>
+					<button
+						type="button"
+						class="row-remove"
+						onclick={() => removeTrade(trade.id)}
+						aria-label={m.bartering_routes_remove_trade()}
+					>×</button>
+				</div>
+			{/each}
 		</div>
 	</div>
 </div>
 
 <style>
+	.reset-confirm {
+		flex: none;
+	}
 	.routes-view {
+		container-type: inline-size;
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
@@ -413,11 +625,16 @@
 
 	/* Timer strip */
 	.timer-strip {
-		display: grid;
-		grid-template-columns: auto 1fr auto auto;
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: 6px 8px;
 		padding: 6px 10px;
+	}
+	.timer-info {
+		flex: 1 1 auto;
+		min-width: 0;
+		flex-wrap: wrap;
 	}
 	.play-btn {
 		width: 28px;
@@ -425,10 +642,10 @@
 		border: 0;
 		border-radius: 50% !important;
 		background: var(--surface-high);
-		color: var(--secondary-container);
+		color: var(--teal);
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12.5px;
-		font-weight: 700;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+		font-weight: var(--fw-strong);
 		cursor: pointer;
 	}
 	.play-btn.running {
@@ -439,7 +656,10 @@
 		color: var(--teal);
 	}
 	.play-btn:disabled {
-		opacity: 0.3;
+		background: transparent;
+		border: 1px dashed var(--input-border);
+		color: var(--ink-faint);
+		opacity: 1;
 		cursor: not-allowed;
 	}
 	.timer-info {
@@ -449,18 +669,85 @@
 	}
 	.timer-label {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.2em;
-		color: var(--outline-hud);
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-muted);
 	}
 	.timer-clock {
-		font-size: 18px;
+		font-size: var(--fs-title); line-height: var(--lh-title);
 		color: var(--on-surface);
 	}
 	.timer-rate {
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 	}
+	/* Island search */
+	.search-row {
+		position: relative;
+		flex: none;
+		z-index: 30;
+	}
+	.search-input {
+		width: 100%;
+		padding: 4px 8px;
+		background: hsl(var(--input));
+		color: hsl(var(--foreground));
+		border: 1px solid var(--input-border);
+		border-radius: 4px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+	}
+	.search-input:focus-visible {
+		outline: 2px solid hsl(var(--primary));
+		outline-offset: 1px;
+	}
+	.search-list {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		right: 0;
+		margin-top: 2px;
+		max-height: 240px;
+		overflow-y: auto;
+	}
+	.search-opt {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		min-width: 0;
+		padding: 4px 8px;
+		background: none;
+		border: 0;
+		text-align: left;
+		color: var(--on-surface);
+		cursor: pointer;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+	}
+	.search-opt.active {
+		background: var(--surface-container);
+	}
+	.opt-name {
+		flex: 1 1 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.opt-meta {
+		flex: 0 1 40%;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-align: right;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-muted);
+	}
+	.search-none {
+		padding: 6px 8px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-faint);
+	}
+
 	/* Map */
 	.map-shell {
 		position: relative;
@@ -525,20 +812,19 @@
 	}
 	.parley-label {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.2em;
-		color: var(--outline-hud);
-		font-weight: 600;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-muted);
+		font-weight: var(--fw-title);
 	}
 	.parley-amount {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 	}
 	.parley-amount.low {
 		color: var(--destructive);
 	}
 	.parley-refilled {
-		font-size: 12px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--t2);
 	}
 	.refill-btn {
@@ -548,9 +834,8 @@
 		color: var(--outline-hud);
 		border: 0;
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.16em;
-		font-weight: 700;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		font-weight: var(--fw-strong);
 		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 35%, transparent);
 		cursor: pointer;
 	}
@@ -582,16 +867,15 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		font-size: 12px;
-		letter-spacing: 0.18em;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 	}
-	.refill-input {
+	.refill-label :global(.refill-input) {
 		padding: 5px 8px;
 		background: var(--surface-lowest);
 		color: var(--on-surface);
 		border: 0;
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 35%, transparent);
 	}
 	.refill-presets {
@@ -604,7 +888,7 @@
 		background: var(--surface-lowest);
 		color: var(--outline-hud);
 		border: 0;
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		font-family: 'IBM Plex Mono', ui-monospace, monospace;
 		cursor: pointer;
 		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 30%, transparent);
@@ -616,9 +900,8 @@
 		color: #ffffff;
 		border: 0;
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		font-weight: 700;
-		letter-spacing: 0.16em;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+		font-weight: var(--fw-strong);
 		cursor: pointer;
 	}
 
@@ -639,17 +922,18 @@
 	}
 	.ledger-title {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
-		letter-spacing: 0.18em;
-		color: var(--outline-hud);
-		font-weight: 600;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-muted);
+		font-weight: var(--fw-title);
 	}
 	.ledger-total {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 	}
 	.ledger-rows {
 		flex: 1;
+		min-width: 0;
+		overflow-x: hidden;
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
@@ -658,9 +942,8 @@
 	.ledger-empty {
 		text-align: center;
 		padding: 12px 0;
-		font-size: 12px;
-		color: var(--outline-hud);
-		opacity: 0.6;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
+		color: var(--ink-faint);
 	}
 	.ledger-row {
 		display: grid;
@@ -679,41 +962,151 @@
 	}
 	.row-node {
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
-		font-size: 12px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--row-color);
-		letter-spacing: 0.04em;
+		letter-spacing: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.row-name {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 	.row-qty {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--row-color);
-		min-width: 28px;
-		text-align: right;
+		min-width: 24px;
+		text-align: center;
 	}
 	.row-silver {
-		font-size: 12.5px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface);
 		min-width: 56px;
 		text-align: right;
 	}
+	/* Wide: transparent, so the amount controls and the silver are grid cells of the row. */
+	.row-foot {
+		display: contents;
+	}
+	.row-qty-ctl {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.row-step {
+		width: 20px;
+		height: 20px;
+		padding: 0;
+		background: var(--surface-container);
+		border: 0;
+		color: var(--row-color);
+		font-size: var(--fs-body); line-height: 1;
+		cursor: pointer;
+	}
+	.row-step:disabled {
+		color: var(--ink-faint);
+		cursor: not-allowed;
+	}
+	.row-step:focus-visible {
+		outline: 2px solid hsl(var(--primary));
+		outline-offset: 1px;
+	}
 	.row-remove {
 		background: none;
 		border: 0;
-		color: var(--outline-hud);
-		font-size: 12px;
-		opacity: 0.4;
+		color: var(--ink-faint);
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		cursor: pointer;
 	}
 	.row-remove:hover {
-		opacity: 0.9;
+		color: hsl(var(--destructive));
+	}
+	.row-remove:focus-visible,
+	.play-btn:focus-visible,
+	.refill-btn:focus-visible,
+	.refill-preset:focus-visible,
+	.refill-confirm:focus-visible {
+		outline: 2px solid hsl(var(--primary));
+		outline-offset: 1px;
+	}
+	.parley-max {
+		color: var(--ink-faint);
+	}
+	.parley-row {
+		flex-wrap: wrap;
+	}
+	.play-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+	}
+	@container (max-width: 460px) {
+		.timer-label {
+			display: none;
+		}
+		/* Two lines so the amount, its - and +, the silver and the remove button
+		   always fit: dot, place, badge, item name and remove; then the amount
+		   controls on the left and the silver on the right. */
+		.ledger-row {
+			grid-template-columns: auto minmax(48px, 0.4fr) auto minmax(48px, 1fr) auto;
+			grid-template-areas:
+				"dot node badge name rm"
+				"foot foot foot foot foot";
+			gap: 2px 6px;
+			padding: 4px 6px;
+		}
+		.ledger-row .row-dot {
+			grid-area: dot;
+		}
+		.ledger-row .row-node {
+			grid-area: node;
+			min-width: 0;
+		}
+		.ledger-row :global(.tier-badge) {
+			grid-area: badge;
+		}
+		.ledger-row .row-name {
+			grid-area: name;
+			min-width: 0;
+		}
+		/* Amount controls left, silver right; the silver wraps below the controls
+		   only when both do not fit on one line. */
+		.ledger-row .row-foot {
+			grid-area: foot;
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: space-between;
+			gap: 2px 6px;
+		}
+		.ledger-row .row-silver {
+			min-width: 0;
+			margin-left: auto;
+		}
+		.ledger-row .row-remove {
+			grid-area: rm;
+			padding: 0 2px;
+		}
+	}
+	@container (max-width: 330px) {
+		.ledger-row {
+			grid-template-columns: minmax(40px, 0.4fr) minmax(40px, 1fr) auto;
+			grid-template-areas:
+				"node name rm"
+				"foot foot foot";
+		}
+		.ledger-row .row-dot,
+		.ledger-row :global(.tier-badge) {
+			display: none;
+		}
+		.refill-pop {
+			right: 4px;
+			width: min(200px, calc(100% - 8px));
+		}
 	}
 </style>

@@ -3,6 +3,7 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
 
 // ============== Types ==============
 
@@ -77,27 +78,36 @@ export interface AppSettings {
 	show_used_in: boolean;
 	/** Webview zoom % for the full window; widgets stay 1:1 */
 	ui_scale: number;
+	/**
+	 * Last FULL-mode window size, physical px. `window_state` is rewritten with
+	 * the mini/medium widget size whenever a widget is showing, so the full
+	 * size needs its own record to survive a trip through the widgets.
+	 */
+	full_window_size: { width: number; height: number } | null;
+	/**
+	 * My workshops (Furniture W4): furniture.json workshop id -> the level set (1..maxLevel); absent = not
+	 * mine. W5 later keys a workshop type as "kind:<type>" in the same map. Saved whole through
+	 * `setMyWorkshopLevel` (settings.ts), never a bare store update.
+	 */
+	my_workshops: Record<string, number>;
 }
 
 // ============== Inventory ==============
 
 /**
- * Load inventory from disk
+ * Load inventory from disk. Throws when the file cannot be read, so the store
+ * can tell a failed load from an empty inventory and block saves (a missing
+ * file is an empty list, not an error).
  */
 export async function loadInventory(): Promise<Map<string, number>> {
-	try {
-		const items = await invoke<InventoryItem[]>("load_inventory");
-		const inventory = new Map<string, number>();
+	const items = await loadFile<InventoryItem[]>("inventory", "load_inventory");
+	const inventory = new Map<string, number>();
 
-		for (const item of items) {
-			inventory.set(item.item_id.toLowerCase(), item.quantity);
-		}
-
-		return inventory;
-	} catch (error) {
-		console.error("Failed to load inventory:", error);
-		return new Map();
+	for (const item of items) {
+		inventory.set(item.item_id.toLowerCase(), item.quantity);
 	}
+
+	return inventory;
 }
 
 /**
@@ -157,31 +167,34 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	show_last_kill: true,
 	show_used_in: true,
 	ui_scale: 100,
+	full_window_size: null,
+	my_workshops: {},
 };
 
 /**
- * Load settings from disk
+ * Load settings plus the revision of the file (see services/settings-sync.ts).
+ * On failure returns the defaults at revision -1. `onLate`: the file does not answer.
  */
-export async function loadSettings(): Promise<AppSettings> {
+export async function loadSettingsSynced(onLate?: () => void): Promise<{ settings: AppSettings; revision: number }> {
 	try {
-		const settings = await invoke<AppSettings>("load_settings");
-		return { ...DEFAULT_SETTINGS, ...settings };
+		const res = await loadFile<{ settings: AppSettings; revision: number }>("settings", "load_settings_synced", onLate);
+		return { settings: { ...DEFAULT_SETTINGS, ...res.settings }, revision: res.revision };
 	} catch (error) {
 		console.error("Failed to load settings:", error);
-		return DEFAULT_SETTINGS;
+		return { settings: { ...DEFAULT_SETTINGS }, revision: -1 };
 	}
 }
 
 /**
- * Save settings to disk
+ * Write only the given settings keys (Rust merges them into settings.json
+ * under a lock and tells every window). Returns the write's revision.
+ *
+ * There is deliberately no whole-snapshot save: with three webviews each
+ * holding a copy, a snapshot put back older values of keys another window
+ * had changed.
  */
-export async function saveSettings(settings: AppSettings): Promise<void> {
-	try {
-		await invoke("save_settings", { settings });
-	} catch (error) {
-		console.error("Failed to save settings:", error);
-		throw error;
-	}
+export async function updateSettings(patch: Partial<AppSettings>): Promise<number> {
+	return invoke<number>("update_settings", { patch });
 }
 
 /**

@@ -8,6 +8,7 @@
 	down + resolution stat block (we don't have spot metadata yet).
 -->
 <script lang="ts">
+	import ToggleSwitch from "../ui/ToggleSwitch.svelte";
 	import {
 		lootSettingsStore,
 		setLootFreqHz,
@@ -30,6 +31,7 @@
 	import { diagLog } from "$lib/services/loot-diagnostic";
 	import type { OcrEvent, Region } from "$lib/models/loot";
 	import { m } from "$lib/paraglide/messages";
+	import { lootPreviewLinesText } from "$lib/utils/count-labels";
 
 	// ============== Local UI state ==============
 	let pickerOpen = $state(false);
@@ -261,7 +263,7 @@
 					<span class="loot-preview-header-label">{m.loot_setup_preview_title()}</span>
 					{#if testRows !== null}
 						<span class="loot-preview-header-count">
-							{m.loot_setup_preview_lines({ count: testRows.length })}
+							{lootPreviewLinesText(testRows.length)}
 						</span>
 					{/if}
 				</div>
@@ -277,7 +279,7 @@
 					{:else if testRows.length === 0}
 						<div class="loot-preview-placeholder">{m.loot_preview_empty()}</div>
 					{:else}
-						{#each testRows.slice(0, 6) as ev (ev.ts + ev.rawName)}
+						{#each testRows.slice(0, 6) as ev, i (i)}
 							<div class="loot-preview-row">
 								<span class="truncate">{ev.rawName}</span>
 								<span class="loot-preview-row-qty">×{ev.qty}</span>
@@ -364,14 +366,9 @@
 				</div>
 			</div>
 
-			<!-- checkbox rows: two cells, top-aligned, checkbox first -->
+			<!-- switch rows: two cells, top-aligned, switch first -->
 			<label class="loot-control-row loot-control-row-check loot-control-row-alt">
-				<input
-					type="checkbox"
-					class="loot-check"
-					checked={settings.strictMode}
-					onchange={(e) => setLootStrictMode((e.currentTarget as HTMLInputElement).checked)}
-				/>
+				<ToggleSwitch checked={settings.strictMode} onchange={setLootStrictMode} />
 				<div>
 					<div class="loot-control-head">
 						<span class="loot-control-label">{m.loot_strict_title()}</span>
@@ -384,12 +381,7 @@
 			</label>
 
 			<label class="loot-control-row loot-control-row-check">
-				<input
-					type="checkbox"
-					class="loot-check"
-					checked={settings.colorMask}
-					onchange={(e) => setLootColorMask((e.currentTarget as HTMLInputElement).checked)}
-				/>
+				<ToggleSwitch checked={settings.colorMask} onchange={setLootColorMask} />
 				<div>
 					<div class="loot-control-head">
 						<span class="loot-control-label">{m.loot_mask_title()}</span>
@@ -463,12 +455,7 @@
 			</div>
 
 			<label class="loot-session-merge-row">
-				<input
-					type="checkbox"
-					class="loot-check"
-					checked={settings.inventoryMergeOnSave}
-					onchange={(e) => setLootInventoryMergeOnSave((e.currentTarget as HTMLInputElement).checked)}
-				/>
+				<ToggleSwitch checked={settings.inventoryMergeOnSave} onchange={setLootInventoryMergeOnSave} />
 				<div>
 					<div class="loot-control-label">{m.loot_setting_merge_on_save()}</div>
 					<div class="loot-control-sub">{m.loot_setting_merge_on_save_help()}</div>
@@ -519,12 +506,15 @@
 	.loot-setup {
 		gap: 14px;
 		padding: 12px;
-		overflow: auto;
+		/* One scroll container: the host (LootView) scrolls, this pane just grows
+		   to its content and never shrinks below it. */
+		overflow: visible;
+		flex: 1 0 auto;
 	}
 	.loot-setup-group-label {
 		margin-bottom: 8px;
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--outline-hud);
 	}
@@ -561,20 +551,20 @@
 		justify-content: center;
 		width: 26px;
 		height: 26px;
-		font-size: 15px;
+		font-size: var(--fs-title); line-height: var(--lh-title);
 		color: var(--on-surface-variant);
 		border: 1px solid var(--card-border);
 		border-radius: 5px;
 	}
 	.loot-step1-text { min-width: 0; }
 	.loot-step1-title {
-		font: 600 14px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		letter-spacing: 0;
 		text-transform: none;
 		color: var(--on-surface);
 	}
 	.loot-step1-sub {
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 	}
 	/* Was a purple 1px inset. Teal on tint, pill. */
@@ -583,7 +573,7 @@
 		align-items: center;
 		gap: 5px;
 		padding: 4px 9px;
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--teal);
 		background: var(--teal-tint);
 		border: none;
@@ -619,8 +609,8 @@
 		position: absolute;
 		top: 7px;
 		left: 9px;
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--outline-hud);
 	}
@@ -636,13 +626,13 @@
 	/* 12px → 12.5px / 500 ink. These are the numbers the card is for. */
 	.loot-region-coords {
 		position: relative;
-		font: 500 12.5px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: #3d3a34;
 		text-align: right;
 	}
 	.loot-region-empty-msg {
-		font: 400 12.5px/1.4 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/1.4 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		text-align: center;
 	}
@@ -671,13 +661,13 @@
 		border-bottom: 1px solid #e9e4da;
 	}
 	.loot-preview-header-label {
-		font: 700 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		color: var(--outline-hud);
 	}
 	.loot-preview-header-count {
-		font: 500 12px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface-variant);
 	}
@@ -688,7 +678,7 @@
 		gap: 2px;
 		padding: 5px 9px;
 		font-family: 'IBM Plex Mono', monospace;
-		font-size: 13px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		overflow: auto;
 	}
 	.loot-preview-row {
@@ -697,7 +687,7 @@
 		gap: 8px;
 		color: var(--on-surface);
 	}
-	.loot-preview-row-qty { font-weight: 600; }
+	.loot-preview-row-qty { font-weight: var(--fw-title); }
 	.loot-preview-row:first-child {
 		background: var(--teal-tint);
 		box-shadow: inset 2px 0 0 var(--teal);
@@ -706,13 +696,13 @@
 	}
 	.loot-preview-placeholder {
 		padding: 16px 8px;
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 		text-align: center;
 	}
 	.loot-preview-error {
 		padding: 6px 4px;
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--rust-deep);
 	}
 	.loot-preview-footer {
@@ -723,7 +713,7 @@
 	}
 	.loot-preview-test-btn {
 		padding: 5px 11px;
-		font: 600 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--teal);
 		background: transparent;
 		border: 1px solid var(--teal);
@@ -769,12 +759,13 @@
 		gap: 7px;
 	}
 	.loot-control-label {
-		font: 500 14px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 	}
 	.loot-control-sub {
-		font: 400 12.5px/1.4 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/1.4 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
+		max-inline-size: 68ch;
 	}
 	.loot-control-slider {
 		display: flex;
@@ -797,14 +788,14 @@
 	.loot-inert-badge {
 		flex: none;
 		padding: 1px 6px;
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: #8a5a10;
 		background: #f7edd9;
 		border-radius: 3px;
 	}
 	.loot-inert-text {
 		flex: 1;
-		font: 400 12.5px/1.45 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: #3d3a34;
 	}
 	.loot-inert-text-quiet { color: var(--on-surface-variant); }
@@ -821,12 +812,13 @@
 	}
 	.loot-session-head {
 		display: flex;
+		flex-wrap: wrap;
 		justify-content: space-between;
 		align-items: center;
 		gap: 8px;
 	}
 	.loot-session-action {
-		font: 600 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--teal);
 		background: transparent;
 		border: none;
@@ -844,7 +836,7 @@
 		flex-wrap: wrap;
 	}
 	.loot-saved-empty {
-		font: 400 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface-variant);
 	}
 	.loot-saved-chip {
@@ -866,14 +858,14 @@
 	}
 	.loot-saved-chip-body:hover { background: var(--teal-tint); }
 	.loot-saved-chip-name {
-		font: 500 13px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		letter-spacing: 0;
 		color: var(--on-surface);
 	}
 	/* 7.5px → 12px. These four numbers are the only way to tell two saved
 	   regions apart and were the smallest type in the app. */
 	.loot-saved-chip-bbox {
-		font: 400 12px 'IBM Plex Mono', monospace;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface-variant);
 	}
@@ -884,13 +876,13 @@
 		justify-content: center;
 		width: 24px;
 		align-self: stretch;
-		font-size: 14px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--on-surface-variant);
 		background: transparent;
 		border: none;
 		cursor: pointer;
 	}
-	.loot-saved-chip-del:hover { color: var(--rust); }
+	.loot-saved-chip-del:hover { color: var(--rust-ink); }
 	.loot-session-merge-row {
 		display: flex;
 		align-items: flex-start;
@@ -898,6 +890,15 @@
 		padding-top: 8px;
 		border-top: 1px solid #f1eee8;
 		cursor: pointer;
+	}
+
+	/* --- Narrow / tight (container = LootView host) ------------------------- */
+	@container (max-width: 460px) {
+		.loot-region-split { grid-template-columns: 1fr; }
+		.loot-control-row { grid-template-columns: 1fr; gap: 6px; }
+		.loot-control-row-check { grid-template-columns: auto 1fr; }
+		.loot-hotkey-hint { display: none; }
+		.loot-step2 { grid-template-columns: auto 1fr; }
 	}
 
 	/* --- The CTA ------------------------------------------------------------ */
@@ -919,22 +920,22 @@
 		cursor: pointer;
 	}
 	.loot-step2:hover:not(:disabled) { background: #135f5a; }
-	.loot-step2-glyph { font-size: 18px; line-height: 1; }
+	.loot-step2-glyph { font-size: var(--fs-title); line-height: 1; }
 	.loot-step2-text { min-width: 0; }
 	/* 700 15px, sentence case. The tracked .22em micro-cap is gone. */
 	.loot-step2-title {
-		font: 700 15px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.01em;
+		font: var(--fw-strong) var(--fs-title)/var(--lh-title) 'IBM Plex Sans', sans-serif;
+		letter-spacing: 0;
 		text-transform: none;
 	}
 	.loot-step2-sub {
-		font: 400 12.5px 'IBM Plex Mono', monospace;
-		color: #cfe3e0;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
+		color: #e6f2f0;
 	}
 	/* Was .7 opacity on top of near-black on teal. Now a real bordered key. */
 	.loot-hotkey-hint {
 		padding: 4px 8px;
-		font: 500 12.5px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		color: #fff;
 		border: 1px solid rgba(255, 255, 255, 0.45);
 		border-radius: 6px;

@@ -33,8 +33,8 @@
 		background: color-mix(in oklab, var(--tier-color) 18%, transparent);
 		border: 1px solid color-mix(in oklab, var(--tier-color) 55%, transparent);
 		color: var(--tier-color);
-		font-weight: 700;
-		letter-spacing: 0.02em;
+		font-weight: var(--fw-strong);
+		letter-spacing: 0;
 		line-height: 1;
 		border-radius: 3px;
 	}

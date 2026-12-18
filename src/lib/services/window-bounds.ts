@@ -20,7 +20,7 @@
  * matters, and a shared window factory would hide it.
  */
 
-import { availableMonitors } from "@tauri-apps/api/window";
+import { availableMonitors, type Monitor } from "@tauri-apps/api/window";
 
 /**
  * Slack around a monitor's edges, in physical px.
@@ -81,5 +81,61 @@ export async function positionIsOnScreen(
 		);
 	} catch {
 		return false;
+	}
+}
+
+/** A rectangle in physical px. */
+export interface Rect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+/**
+ * Move (and, if it is larger than the area, shrink) `r` so it lies entirely
+ * inside `area`. Pure; the work area excludes the taskbar, so a window clamped to
+ * it cannot hide behind the taskbar or hang off a screen edge.
+ */
+export function clampRectToArea(r: Rect, area: Rect): Rect {
+	const w = Math.min(r.w, area.w);
+	const h = Math.min(r.h, area.h);
+	const x = Math.min(Math.max(r.x, area.x), area.x + area.w - w);
+	const y = Math.min(Math.max(r.y, area.y), area.y + area.h - h);
+	return { x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) };
+}
+
+/** The monitor's usable area (taskbar excluded) as a Rect; full bounds if the OS gave none. */
+export function monitorWorkArea(m: Monitor): Rect {
+	const a = m.workArea ?? { position: m.position, size: m.size };
+	return { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height };
+}
+
+/** Pick the area that overlaps `r` most (ties and no overlap: the first). Pure. */
+export function pickWorkArea(r: Rect, areas: Rect[]): Rect | null {
+	let best: Rect | null = null;
+	let bestOverlap = -1;
+	for (const a of areas) {
+		const ow = Math.min(r.x + r.w, a.x + a.w) - Math.max(r.x, a.x);
+		const oh = Math.min(r.y + r.h, a.y + a.h) - Math.max(r.y, a.y);
+		const overlap = Math.max(0, ow) * Math.max(0, oh);
+		if (overlap > bestOverlap) {
+			best = a;
+			bestOverlap = overlap;
+		}
+	}
+	return best;
+}
+
+/**
+ * Clamp a window rect (PHYSICAL px) into the work area of the monitor it mostly
+ * sits on. Returns the rect unchanged when the monitor list cannot be read.
+ */
+export async function clampToWorkArea(r: Rect): Promise<Rect> {
+	try {
+		const area = pickWorkArea(r, (await availableMonitors()).map(monitorWorkArea));
+		return area ? clampRectToArea(r, area) : r;
+	} catch {
+		return r;
 	}
 }

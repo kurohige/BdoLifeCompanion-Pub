@@ -10,16 +10,20 @@
 	import {
 		shipSelectedVariantStore,
 		shipStageCollapsedStore,
+		shipStatsTierStore,
 	} from "$lib/stores/ui-state";
-	import type { CarrackVariant, ShipUpgradePathDef } from "$lib/models/bartering";
+	import type { CarrackVariant, ShipStatsTierKey, ShipUpgradePathDef } from "$lib/models/bartering";
 	import { sourceBadge } from "$lib/constants/ship-sources";
 	import { m } from "$lib/paraglide/messages";
 	import { formatNumber } from "$lib/utils/format";
+	import ChipGroup from "./ui/ChipGroup.svelte";
+	import QuantityInput from "./ui/QuantityInput.svelte";
 	import ShipMaterialTotals from "./ShipMaterialTotals.svelte";
 
 	// Selection and per-stage collapse live in ui-state so they survive tab switches.
 	let selectedVariant = $derived($shipSelectedVariantStore);
 	let collapsed = $derived($shipStageCollapsedStore);
+	let statsTier = $derived($shipStatsTierStore);
 
 	// Derived: current path definition
 	let currentPath = $derived<ShipUpgradePathDef | undefined>(
@@ -87,6 +91,15 @@
 		{ value: "panokseon", label: "Panokseon", ship: "Panokseon" },
 	];
 
+	// The upgrade data carries no prose: the description is looked up by path variant.
+	const PATH_DESCRIPTIONS: Record<CarrackVariant, () => string> = {
+		advance: () => m.bartering_ships_path_desc_advance(),
+		balance: () => m.bartering_ships_path_desc_balance(),
+		volante: () => m.bartering_ships_path_desc_volante(),
+		valor: () => m.bartering_ships_path_desc_valor(),
+		panokseon: () => m.bartering_ships_path_desc_panokseon(),
+	};
+
 	const BASE_SHIP_LABELS: Record<string, string> = {
 		caravel: "Caravel",
 		galleass: "Galleass",
@@ -106,19 +119,19 @@
 	];
 </script>
 
-<div class="space-y-3">
+<div class="space-y-3 ship-root">
 	<!-- Variant Selector -->
 	<div class="paper-card p-3">
-		<div class="flex items-center gap-3 mb-2">
-			<span class="text-[12px] text-muted-foreground">{m.bartering_ships_carrack_path()}</span>
-			<div class="flex gap-1 flex-1">
+		<div class="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
+			<span class="text-fs-meta text-muted-foreground">{m.bartering_ships_carrack_path()}</span>
+			<div class="flex flex-wrap gap-1 flex-1 min-w-[14rem]">
 				{#each VARIANT_OPTIONS as opt}
 					<button
 						onclick={() => shipSelectedVariantStore.set(opt.value)}
-						class="px-2 py-1 text-[12px] font-bold rounded transition-colors border
+						class="px-2 py-1 text-fs-body font-bold rounded transition-colors border
 							{selectedVariant === opt.value
 								? 'text-primary border-primary/40 bg-primary/10'
-								: 'text-muted-foreground border-outline-variant/20 hover:bg-white/[0.03]'}"
+								: 'text-muted-foreground hover:bg-white/[0.03]'}"
 					>
 						{opt.label}
 					</button>
@@ -127,16 +140,16 @@
 		</div>
 
 		{#if currentPath}
-			<div class="flex items-center justify-between text-[12px]">
+			<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-fs-body">
 				<span class="text-muted-foreground">
 					{BASE_SHIP_LABELS[currentPath.baseShip] ?? currentPath.baseShip} &rarr; {currentPath.label}
 				</span>
-				<span class="text-muted-foreground/60">{currentPath.description}</span>
+				<span class="text-[var(--ink-faint)]">{PATH_DESCRIPTIONS[currentPath.variant]()}</span>
 			</div>
 
 			<!-- Overall Progress Bar -->
 			<div class="mt-2">
-				<div class="flex items-center justify-between text-[12px] mb-1">
+				<div class="flex items-center justify-between text-fs-body mb-1">
 					<span class="text-muted-foreground">{m.bartering_ships_overall_progress()}</span>
 					<span class="font-mono font-bold text-foreground">{overallProgress}%</span>
 				</div>
@@ -146,7 +159,7 @@
 						style="width: {overallProgress}%"
 					></div>
 				</div>
-				<div class="flex justify-between text-[12px] text-muted-foreground/60 mt-1">
+				<div class="flex justify-between text-fs-meta text-[var(--ink-faint)] mt-1">
 					<span>{m.bartering_ships_crow_coins({ amount: formatNumber($barterInventoryStore.crowCoins) })}</span>
 				</div>
 			</div>
@@ -167,9 +180,9 @@
 				<!-- Stage Header -->
 				<button
 					onclick={() => toggleCollapse(stage.id, isCollapsed)}
-					class="w-full px-3 py-2 flex items-center gap-2 hover:bg-white/[0.02] transition-colors cursor-pointer"
+					class="ship-stage-head w-full px-3 py-2 flex items-center gap-2 hover:bg-white/[0.02] transition-colors cursor-pointer"
 				>
-					<span class="text-[12px] {isCollapsed ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
+					<span class="text-fs-body {isCollapsed ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
 
 					<!-- Completed checkbox -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -179,29 +192,29 @@
 						tabindex="0"
 						onclick={(e: MouseEvent) => { e.stopPropagation(); toggleShipStage(selectedVariant, stage.id); }}
 						onkeydown={(e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.stopPropagation(); toggleShipStage(selectedVariant, stage.id); } }}
-						class="w-4 h-4 rounded border flex items-center justify-center text-[12px] shrink-0 cursor-pointer
+						class="w-4 h-4 rounded border flex items-center justify-center text-fs-body shrink-0 cursor-pointer
 							{isCompleted
 								? 'bg-primary/20 border-primary/40 text-primary'
-								: 'border-outline-variant/30 hover:border-primary/40'}"
+								: 'hover:border-primary/40'}"
 						title={isCompleted ? m.bartering_ships_mark_incomplete() : m.bartering_ships_mark_complete()}
 					>
 						{#if isCompleted}&#10003;{/if}
 					</span>
 
 					{#if stage.image}
-						<img src={"/" + stage.image} alt="" class="w-10 h-10 rounded-lg object-contain flex-shrink-0 icon-frame" />
+						<img src={"/" + stage.image} alt="" class="w-10 h-10 rounded-lg object-contain shrink-0 icon-frame" />
 					{/if}
-					<span class="text-[12.5px] font-headline font-bold text-foreground flex-1 text-left">{stage.pieceName}</span>
+					<span class="text-fs-body font-headline font-bold text-foreground ship-stage-name flex-1 min-w-0 break-words text-left">{stage.pieceName}</span>
 
 					<!-- Progress -->
-					<div class="flex items-center gap-2">
-						<div class="w-16 h-1.5 bg-surface-lowest rounded-full overflow-hidden">
+					<div class="ship-stage-progress flex items-center gap-2 shrink-0">
+						<div class="ship-minibar w-10 h-1.5 bg-surface-lowest rounded-full overflow-hidden">
 							<div
 								class="h-full rounded-full bg-primary"
 								style="width: {isCompleted ? 100 : progress}%"
 							></div>
 						</div>
-						<span class="text-[12px] font-mono {isCompleted || progress >= 100 ? 'text-foreground' : 'text-muted-foreground'} w-8 text-right">
+						<span class="text-fs-meta font-mono {isCompleted || progress >= 100 ? 'text-foreground' : 'text-muted-foreground'} min-w-[4ch] shrink-0 text-right">
 							{isCompleted ? 100 : progress}%
 						</span>
 					</div>
@@ -209,7 +222,7 @@
 
 				<!-- Materials List -->
 				{#if !isCollapsed && !isCompleted}
-					<div class="border-t border-outline-variant/10 px-3 py-1">
+					<div class="border-t px-3 py-1">
 						{#each stage.materials as mat (mat.id)}
 							{@const have = currentProgress.materials[mat.id] ?? 0}
 							{@const pct = Math.min(100, Math.round((have / mat.needed) * 100))}
@@ -217,30 +230,28 @@
 							{@const badge = sourceBadge(mat.source)}
 							<div class="flex items-center gap-2 py-1">
 								<!-- Source badge -->
-								<span class="text-[10.5px] font-mono px-1 rounded {badge.chip}" title={badge.title()}>
+								<span class="text-fs-body font-mono px-1 rounded {badge.chip}" title={badge.title()}>
 									{badge.code}
 								</span>
 
 								{#if mat.image}
-									<img src={"/" + mat.image} alt="" class="w-9 h-9 rounded-md object-contain flex-shrink-0 icon-frame" />
+									<img src={"/" + mat.image} alt="" class="w-9 h-9 rounded-md object-contain shrink-0 icon-frame" />
 								{/if}
 
-								<span class="text-[12px] text-foreground flex-1 {done ? 'line-through opacity-50' : ''}">{mat.name}</span>
+								<span class="text-fs-body text-foreground flex-1 min-w-0 break-words {done ? 'line-through' : ''}">{mat.name}</span>
 
 								<!-- Quantity input -->
-								<input
-									type="number"
+								<QuantityInput
 									value={have}
-									onchange={(e) => handleMaterialChange(mat.id, (e.target as HTMLInputElement).value)}
-									min="0"
-									max={mat.needed}
-									class="paper-input text-[12px] font-mono px-1 py-0.5 w-12 text-center no-spinner"
+									oncommit={(digits) => handleMaterialChange(mat.id, digits)}
+									fit={[3, 14]}
+									class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center shrink-0"
 								/>
-								<span class="text-[12px] text-muted-foreground">/</span>
-								<span class="text-[12px] font-mono text-muted-foreground w-8">{mat.needed}</span>
+								<span class="text-fs-meta text-muted-foreground">/</span>
+								<span class="text-fs-meta font-mono text-muted-foreground w-8 shrink-0">{mat.needed}</span>
 
 								<!-- Mini progress -->
-								<div class="w-10 h-1 bg-surface-lowest rounded-full overflow-hidden">
+								<div class="ship-minibar w-10 h-1 shrink-0 bg-surface-lowest rounded-full overflow-hidden">
 									<div class="h-full rounded-full {done ? 'bg-primary' : 'bg-primary/60'}" style="width: {pct}%"></div>
 								</div>
 							</div>
@@ -254,11 +265,22 @@
 	<!-- Carrack Stats Comparison -->
 	{#if $shipStatsStore}
 		<div class="paper-card p-3">
-			<h3 class="text-[12px] font-headline font-bold text-muted-foreground uppercase tracking-wider mb-2">{m.bartering_ships_comparison_title()}</h3>
-			<div class="overflow-x-auto">
-				<table class="w-full text-[12px]">
+			<h3 class="text-fs-meta font-headline font-bold text-muted-foreground mb-2">{m.bartering_ships_comparison_title()}</h3>
+			<div class="mb-2">
+				<ChipGroup
+					label={m.bartering_ships_tier_aria()}
+					items={[
+						{ id: "blue+10", label: m.bartering_ships_tier_blue() },
+						{ id: "yellow+10", label: m.bartering_ships_tier_yellow() },
+					]}
+					value={statsTier}
+					onSelect={(id) => shipStatsTierStore.set(id as ShipStatsTierKey)}
+				/>
+			</div>
+			<div class="overflow-x-auto ship-stats-table">
+				<table class="w-full text-fs-body">
 					<thead>
-						<tr class="border-b border-outline-variant/10">
+						<tr class="border-b">
 							<th class="text-left text-muted-foreground py-1 pr-2">{m.bartering_ships_stat_col()}</th>
 							{#each $shipStatsStore.variants as v}
 								<th class="text-center py-1 px-1 {v.variant === selectedVariant ? 'text-primary font-bold' : 'text-muted-foreground'}">
@@ -269,9 +291,9 @@
 					</thead>
 					<tbody>
 						{#each STAT_LABELS as stat}
-							{@const values = $shipStatsStore.variants.map((v) => (v.tiers["blue+10"] as unknown as Record<string, number>)[stat.key])}
+							{@const values = $shipStatsStore.variants.map((v) => (v.tiers[statsTier] as unknown as Record<string, number>)[stat.key])}
 							{@const maxVal = Math.max(...values)}
-							<tr class="border-b border-outline-variant/5">
+							<tr class="border-b">
 								<td class="text-muted-foreground py-0.5 pr-2">{stat.label()}</td>
 								{#each $shipStatsStore.variants as v, i}
 									{@const val = values[i]}
@@ -286,7 +308,24 @@
 					</tbody>
 				</table>
 			</div>
-			<div class="flex gap-3 mt-2 text-[12px] text-muted-foreground/60">
+			<!-- Narrow: each stat is a block, its name as a title and one line per variant. -->
+			<div class="ship-stats-stack">
+				{#each STAT_LABELS as stat}
+					{@const values = $shipStatsStore.variants.map((v) => (v.tiers[statsTier] as unknown as Record<string, number>)[stat.key])}
+					{@const maxVal = Math.max(...values)}
+					<div class="ship-stat-block">
+						<div class="ship-stat-name">{stat.label()}</div>
+						{#each $shipStatsStore.variants as v, i}
+							{@const val = values[i]}
+							<div class="ship-stat-line {v.variant === selectedVariant ? 'ship-stat-selected' : ''}">
+								<span class="ship-stat-variant">{v.label.replace("Carrack ", "")}</span>
+								<span class="font-mono ship-stat-value {val === maxVal ? 'font-bold' : ''}">{stat.format ? stat.format(val) : val}</span>
+							</div>
+						{/each}
+					</div>
+				{/each}
+			</div>
+			<div class="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-fs-meta text-[var(--ink-faint)]">
 				{#each $shipStatsStore.variants as v}
 					<span class="{v.variant === selectedVariant ? 'text-primary' : ''}">{v.label.replace("Carrack ", "")}: {v.bestFor}</span>
 				{/each}
@@ -294,3 +333,50 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.ship-root { container: ship / inline-size; }
+	.ship-stats-stack { display: none; }
+	/* Narrow: the small bars go, the number beside each already says the same. */
+	@container ship (max-width: 460px) {
+		.ship-minibar { display: none; }
+	}
+	/* Smallest window: no room for a name beside the percentage, which takes a second line. */
+	@container ship (max-width: 220px) {
+		.ship-stage-head { flex-wrap: wrap; row-gap: 0.25rem; }
+		.ship-stage-progress { flex-basis: 100%; justify-content: flex-end; }
+	}
+	/* Below ~460 px the comparison table would squeeze its columns, so it becomes
+	   stacked blocks: the stat name, then one line per variant with its value. */
+	@container ship (max-width: 460px) {
+		.ship-stats-table { display: none; }
+		.ship-stats-stack {
+			display: flex;
+			flex-direction: column;
+			gap: 10px;
+		}
+		.ship-stat-block { display: flex; flex-direction: column; gap: 2px; }
+		.ship-stat-name {
+			font-size: var(--fs-body);
+			line-height: var(--lh-body);
+			font-weight: var(--fw-title);
+			color: var(--ink);
+			padding-bottom: 2px;
+			border-bottom: 1px solid var(--divider);
+		}
+		.ship-stat-line {
+			display: flex;
+			align-items: baseline;
+			justify-content: space-between;
+			gap: 12px;
+			padding: 1px 6px;
+			border-radius: 6px;
+			font-size: var(--fs-body);
+			line-height: var(--lh-body);
+		}
+		.ship-stat-variant { color: var(--ink-muted); font-weight: var(--fw-body); }
+		.ship-stat-value { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+		.ship-stat-selected { background: var(--teal-tint); }
+		.ship-stat-selected .ship-stat-variant { color: var(--teal); font-weight: var(--fw-title); }
+	}
+</style>

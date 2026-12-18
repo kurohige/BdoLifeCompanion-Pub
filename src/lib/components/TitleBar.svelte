@@ -4,9 +4,14 @@
 	import { notesStore } from "$lib/stores/notes";
 	import { settingsStore, setScratchpadOpen } from "$lib/stores/settings";
 	import { focusScratchpadWindow } from "$lib/services/scratchpad-window";
+	import { newNoteHotkeyStore } from "$lib/services/hotkey-status";
 	import { tickStore } from "$lib/stores/boss-timer";
+	import { isOverdue } from "$lib/utils/note-format";
 	import WindowControls from "./ui/WindowControls.svelte";
 	import { m } from "$lib/paraglide/messages";
+
+	/** The app still loads. No pad button then: it would change the pad's settings before they are read. */
+	let { starting = false }: { starting?: boolean } = $props();
 
 	const appWindow = getCurrentWindow();
 
@@ -16,10 +21,8 @@
 		}
 	}
 
-	// Orange dot only while a reminder is actually due (spec 5b).
-	const reminderDue = $derived(
-		$notesStore.some((n) => n.type === "reminder" && n.when != null && n.when <= $tickStore),
-	);
+	// Orange dot only while a reminder is actually due (spec 5b), on a note of any type.
+	const reminderDue = $derived($notesStore.some((n) => isOverdue(n, $tickStore)));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -30,35 +33,44 @@
 	class="titlebar"
 >
 	<!-- Logo + Title + Version -->
-	<div class="flex items-center gap-2.5">
-		<img src="/logo.png" alt="" class="w-[18px] h-[18px] object-contain pointer-events-none" />
+	<div class="flex items-center gap-2.5 min-w-0 overflow-hidden">
+		<img src="/logo.png" alt="" class="w-[18px] h-[18px] flex-none object-contain pointer-events-none" />
 		<span class="titlebar-name pointer-events-none">Life Companion</span>
 		<span class="titlebar-version pointer-events-none">{$appVersionStore}</span>
 	</div>
 
-	<div class="flex items-center gap-3 pointer-events-auto">
-		<button
-			type="button"
-			class="pad-pill {$settingsStore.scratchpad_detached ? 'pad-pill-detached' : ''}"
-			onclick={() => {
-				if ($settingsStore.scratchpad_detached) {
-					void focusScratchpadWindow();
-				} else {
-					setScratchpadOpen(!$settingsStore.scratchpad_open);
-				}
-			}}
-			title={m.scratchpad_pill_title()}
-			aria-pressed={$settingsStore.scratchpad_open}
-		>
-			<span class="pill-glyph" aria-hidden="true"><span class="glyph-line l1"></span><span class="glyph-line l2"></span></span>
-			{#if $settingsStore.scratchpad_detached}
-				<span class="pill-detach-glyph" aria-hidden="true">⧉</span>
-			{/if}
-			<span class="pill-count">{$notesStore.length}</span>
-			{#if reminderDue}
-				<span class="pill-dot" aria-hidden="true"></span>
-			{/if}
-		</button>
+	<!-- flex-none: in a narrow window the title is cut, never the ✕. -->
+	<div class="flex items-center gap-3 flex-none pointer-events-auto">
+		{#if !starting}
+			<button
+				type="button"
+				class="pad-pill {$settingsStore.scratchpad_detached ? 'pad-pill-detached' : ''}"
+				onclick={() => {
+					if ($settingsStore.scratchpad_detached) {
+						void focusScratchpadWindow();
+					} else {
+						setScratchpadOpen(!$settingsStore.scratchpad_open);
+					}
+				}}
+				title={$newNoteHotkeyStore ? m.scratchpad_pill_title_global() : m.scratchpad_pill_title()}
+				aria-pressed={$settingsStore.scratchpad_open}
+			>
+				<span class="pill-glyph" aria-hidden="true"><span class="glyph-line l1"></span><span class="glyph-line l2"></span></span>
+				{#if $settingsStore.scratchpad_detached}
+					<span class="pill-detach-glyph" aria-hidden="true"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="5.5" y="1.5" width="9" height="9" rx="1"/><path d="M3.5 5.5h-1v9h9v-1"/></svg></span>
+				{/if}
+				<span class="pill-count">{$notesStore.length}</span>
+				{#if reminderDue}
+					<span class="pill-dot" aria-hidden="true"></span>
+				{/if}
+				{#if $settingsStore.scratchpad_detached && $newNoteHotkeyStore}
+					<!-- B5: detached, the pill is the only trace of the pad in this
+					     window, so it names the key that reaches the pad from the
+					     game. Only while this session holds the key. -->
+					<span class="pill-kbd" aria-hidden="true">{m.scratchpad_hotkey_global()}</span>
+				{/if}
+			</button>
+		{/if}
 		<WindowControls variant="titlebar" />
 	</div>
 </header>
@@ -68,6 +80,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		gap: 8px;
 		width: 100%;
 		height: 40px;
 		flex: none;
@@ -78,19 +91,35 @@
 		cursor: move;
 		z-index: 50;
 	}
+	/* Short or narrow window: the chrome gives its space back (F64). The
+	   28 px window controls still fit. */
+	@media (max-height: 600px), (max-width: 520px) {
+		.titlebar {
+			height: 36px;
+			padding: 0 6px 0 12px;
+		}
+	}
 
 	.titlebar-name {
 		font-family: 'IBM Plex Sans', sans-serif;
-		font-size: 12px;
-		font-weight: 600;
-		letter-spacing: 0.04em;
+		font-size: var(--fs-body); line-height: var(--lh-body);
+		font-weight: var(--fw-title);
+		letter-spacing: 0;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		color: var(--ink);
 	}
 
 	.titlebar-version {
 		font-family: 'IBM Plex Mono', ui-monospace, monospace;
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--eyebrow-ink);
+	}
+
+	/* Both do not fit beside the buttons: the name stays longest. */
+	@media (max-width: 340px) {
+		.titlebar-version { display: none; }
 	}
 
 	/* ── Scratchpad pill ── */
@@ -116,9 +145,10 @@
 		padding: 2px 8px 2px 6px;
 	}
 	.pill-detach-glyph {
-		font-size: 11px;
+		font-size: var(--fs-meta);
 		line-height: 1;
 		color: var(--teal);
+		display: inline-flex;
 	}
 	.pill-glyph {
 		position: relative;
@@ -138,7 +168,7 @@
 	.l1 { top: 2px; }
 	.l2 { top: 5.5px; }
 	.pill-count {
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--teal);
 	}
 	.pill-dot {
@@ -146,5 +176,17 @@
 		height: 5px;
 		border-radius: 50%;
 		background: var(--orange);
+	}
+	.pill-kbd {
+		padding-left: 6px;
+		border-left: 1px solid #9cc4bf;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
+		color: var(--teal-tint-ink);
+		white-space: nowrap;
+	}
+	/* Narrow window: the hint gives its width back to the title (the tooltip
+	   still names the key). Same breakpoint as the titlebar's own. */
+	@media (max-width: 520px) {
+		.pill-kbd { display: none; }
 	}
 </style>

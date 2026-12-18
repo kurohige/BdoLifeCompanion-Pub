@@ -8,7 +8,7 @@
     "loot": [
       { "itemId": "blue_whale_molar", "itemName": "Blue Whale Molar", "count": 2, "value": 5200000 },
       { "itemId": "blue_whale_tendon", "itemName": "Blue Whale Tendon", "count": 18, "value": 890000 },
-      { "itemId": "blue_whale_oil", "itemName": "Blue Whale Oil", "count": 45, "value": 320000 },
+      { "itemId": "blue_whale_oil", "itemName": "Great Ocean Oil", "count": 45, "value": 320000 },
       { "itemId": "ocean_sapphire", "itemName": "Ocean Sapphire", "count": 1, "value": 28000000 }
     ],
     "mastery": 1250,
@@ -39,7 +39,7 @@
     "loot": [
       { "itemId": "blue_whale_molar", "itemName": "Blue Whale Molar", "count": 3, "value": 5200000 },
       { "itemId": "blue_whale_tendon", "itemName": "Blue Whale Tendon", "count": 22, "value": 890000 },
-      { "itemId": "blue_whale_oil", "itemName": "Blue Whale Oil", "count": 58, "value": 320000 }
+      { "itemId": "blue_whale_oil", "itemName": "Great Ocean Oil", "count": 58, "value": 320000 }
     ],
     "mastery": 1200,
     "matchlockTier": "tet",
@@ -69,7 +69,7 @@
     "loot": [
       { "itemId": "blue_whale_molar", "itemName": "Blue Whale Molar", "count": 1, "value": 5200000 },
       { "itemId": "blue_whale_tendon", "itemName": "Blue Whale Tendon", "count": 15, "value": 890000 },
-      { "itemId": "blue_whale_oil", "itemName": "Blue Whale Oil", "count": 38, "value": 320000 }
+      { "itemId": "blue_whale_oil", "itemName": "Great Ocean Oil", "count": 38, "value": 320000 }
     ],
     "mastery": 1200,
     "matchlockTier": "tri",
@@ -99,7 +99,7 @@
     "loot": [
       { "itemId": "blue_whale_molar", "itemName": "Blue Whale Molar", "count": 2, "value": 5200000 },
       { "itemId": "blue_whale_tendon", "itemName": "Blue Whale Tendon", "count": 20, "value": 890000 },
-      { "itemId": "blue_whale_oil", "itemName": "Blue Whale Oil", "count": 52, "value": 320000 },
+      { "itemId": "blue_whale_oil", "itemName": "Great Ocean Oil", "count": 52, "value": 320000 },
       { "itemId": "ocean_sapphire", "itemName": "Ocean Sapphire", "count": 1, "value": 28000000 }
     ],
     "mastery": 1180,

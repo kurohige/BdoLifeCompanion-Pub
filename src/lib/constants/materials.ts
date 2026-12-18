@@ -44,8 +44,7 @@ export const MATERIAL_EXPLANATIONS: Record<string, string> = {
 	sap: "Pine, Cedar, Fir, Elder Tree sap",
 
 	// Trace materials
-	"trace of nature": "Any trace from gathering",
-	"fruits of nature": "Any fruit from gathering",
+	"trace of nature": "Drops at many grinding spots; heating some weapons also gives it",
 
 	// Common reagents
 	"pure powder reagent": "Craft: Sugar x1 + Silver Azalea x1 + Purified Water x1 + Weeds x1",

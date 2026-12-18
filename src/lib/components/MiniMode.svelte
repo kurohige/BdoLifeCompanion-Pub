@@ -3,7 +3,8 @@
 	the object. Portrait → 20px countdown with boss names beneath → divider →
 	session → bare clocks → the three-button control set. Spawn hairline along
 	the bottom edge; under 5 minutes the window grows DOWNWARD by 26px to
-	400×82 for the escalation line and the clocks yield the room.
+	400×82 for the escalation line and the clocks yield the room. The same line
+	carries "a note is not saved, press close again to quit" (app-exit.ts).
 -->
 <script lang="ts">
 	import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -15,7 +16,11 @@
 	} from "$lib/stores";
 	import { formatCountdownClock, formatCountdownMinSec, tickStore } from "$lib/stores/boss-timer";
 	import { activeSessionStore } from "$lib/stores/active-session";
-	import { MINI_SIZE, MINI_ALERT_SIZE } from "$lib/services/window-mode";
+	import { get } from "svelte/store";
+	import { viewModeStore } from "$lib/stores/view-mode";
+	import { widgetWindowSize } from "$lib/services/window-mode";
+	import { quitWarningStore } from "$lib/services/save-failure";
+	import { toastStore } from "$lib/stores/toast";
 	import WindowControls from "./ui/WindowControls.svelte";
 	import { idleFade } from "$lib/utils/idle-fade";
 	import { BOSSES } from "$lib/constants/boss-data";
@@ -58,12 +63,23 @@
 		return Math.min(1, Math.max(0, ($tickStore - prev) / (next - prev)));
 	});
 
-	// Grow downward while the escalation line shows; shrink back after.
+	// Shown as long as its toast would be; the boss line waits for it.
+	const quitWarning = $derived($toastStore.some((t) => t.id === $quitWarningStore));
+	const hasLine = $derived(escalated || quitWarning);
+
+	// Grow downward while the line shows; shrink back after.
 	let appliedAlert = false;
 	$effect(() => {
-		if (escalated !== appliedAlert) {
-			appliedAlert = escalated;
-			appWindow.setSize(escalated ? MINI_ALERT_SIZE : MINI_SIZE).catch(() => {});
+		if (hasLine !== appliedAlert) {
+			appliedAlert = hasLine;
+			const requested = hasLine;
+			void widgetWindowSize(requested ? "mini-alert" : "mini")
+				.then((size) => {
+				// The user may have left mini mode, or the alert flipped again, during the await.
+				if (get(viewModeStore) !== "mini" || appliedAlert !== requested) return;
+				return appWindow.setSize(size);
+			})
+				.catch(() => {});
 		}
 	});
 
@@ -76,7 +92,9 @@
 	const showClocks = $derived(($settingsStore.mini_show_clocks ?? true) && !escalated);
 	const use24h = $derived($settingsStore.clock_format_24h ?? true);
 	const localTime = $derived(use24h ? fmt24(now) : fmt12(now));
-	const serverTime = $derived(use24h ? fmtServer(now) : fmtServer12(now));
+	// The server clock shows no seconds: with the widget text at 11 px the extra three
+	// characters cost the session cluster its room (the local clock keeps its seconds).
+	const serverTime = $derived(use24h ? fmtServer(now, false) : fmtServer12(now, false));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -94,12 +112,13 @@
 					<img
 						src={primaryBoss!.image}
 						alt={primaryBoss!.name}
-						class="w-full h-full object-cover {primaryBoss!.isRare ? 'opacity-50' : ''}"
+						class="w-full h-full object-cover"
 					/>
 				{:else}
 					<img src="/logo.png" alt="" class="w-full h-full object-contain p-1" />
 				{/if}
 			</div>
+			{#if primaryBoss?.isRare}<span class="rare-mark" style="bottom:auto;top:-5px">{m.boss_rare_mark()}</span>{/if}
 			{#if extraBossCount > 0}
 				<span class="boss-badge">+{extraBossCount}</span>
 			{/if}
@@ -135,7 +154,7 @@
 		{#if showClocks}
 			<div class="clock-stack" title={m.mini_clock_cluster_title()}>
 				<div class="clock-local">{localTime}</div>
-				<div class="clock-server">{serverTime}</div>
+				<div class="clock-server">{serverTime}<span class="clock-zone">{m.mini_clock_utc()}</span></div>
 			</div>
 		{/if}
 
@@ -144,7 +163,15 @@
 		</div>
 	</div>
 
-	{#if escalated}
+	{#if quitWarning}
+		<!-- Keyed: a second warning draws the line again, so it flashes again. -->
+		{#key $quitWarningStore}
+			<div class="alert-line quit-line" role="alert">
+				<span class="alert-dot"></span>
+				<span class="alert-text">{m.quit_note_unsaved_mini()}</span>
+			</div>
+		{/key}
+	{:else if escalated}
 		<div class="alert-line">
 			<span class="alert-dot"></span>
 			<span class="alert-text">{m.mini_spawn_soon({ names: bossNames })}</span>
@@ -158,6 +185,7 @@
 <style>
 	.mini-shell {
 		--spawn-color: var(--teal);
+		--spawn-ink: var(--teal);
 		box-sizing: border-box;
 		position: relative;
 		width: 100%;
@@ -169,17 +197,43 @@
 		box-shadow: var(--shadow-overlay);
 		color: var(--ink);
 		overflow: hidden;
+		container: mini / inline-size;
 		cursor: move;
 		user-select: none;
+		transition: background-color 0.4s, box-shadow 0.4s;
+	}
+
+
+	.state-amber { --spawn-color: var(--amber); --spawn-ink: var(--amber-ink); }
+	.state-rust { --spawn-color: var(--rust); --spawn-ink: var(--rust-ink); }
+
+	/* Idle rule (spec 8d): the widget fades and the controls hide — but the
+	   countdown, the one thing glanced at from the game, stays at 85 %. A
+	   parent's opacity caps its children, so the shell fades its ground and
+	   shadow, and each part fades on its own. */
+	.mini-row > *,
+	.alert-line,
+	.spawn-hairline {
 		transition: opacity 0.4s;
 	}
-	.state-amber { --spawn-color: var(--amber); }
-	.state-rust { --spawn-color: var(--rust); }
-
-	/* Idle rule: fade the widget, hide the controls (spec 8d) */
-	.mini-shell:global(.widget-idle) { opacity: 0.55; }
-	.mini-shell:global(.widget-idle) .wc-wrap { opacity: 0; pointer-events: none; }
+	.mini-shell:global(.widget-idle) {
+		background-color: rgb(239 236 229 / 0.55); /* --overlay-paper at 55 % */
+		box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
+	}
+	.mini-shell:global(.widget-idle) .mini-row > *,
+	.mini-shell:global(.widget-idle) .spawn-hairline { opacity: 0.55; }
+	.mini-shell:global(.widget-idle) .mini-row > .count-block,
+	.mini-shell:global(.widget-idle) .alert-line { opacity: 0.85; }
+	.mini-shell:global(.widget-idle) .mini-row > .wc-wrap { opacity: 0; pointer-events: none; }
 	.wc-wrap { transition: opacity 0.25s; flex: none; }
+	@media (prefers-reduced-motion: reduce) {
+		.mini-shell,
+		.mini-row > *,
+		.alert-line,
+		.spawn-hairline,
+		.wc-wrap { transition: none; }
+		.alert-line.quit-line { animation: none; }
+	}
 
 	.mini-row {
 		flex: 1;
@@ -210,12 +264,14 @@
 		position: absolute;
 		bottom: -3px;
 		right: -3px;
-		width: 14px;
-		height: 14px;
-		border-radius: 50%;
+		box-sizing: border-box;
+		min-width: 16px;
+		height: 16px;
+		padding: 0 3px;
+		border-radius: 8px;
 		background: var(--spawn-color);
 		color: #fff;
-		font: 700 8px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-strong) 11px 'IBM Plex Sans', sans-serif;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -229,9 +285,9 @@
 		line-height: 1.1;
 	}
 	.count-timer {
-		font: 600 20px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 20px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
-		color: var(--spawn-color);
+		color: var(--spawn-ink);
 	}
 	.state-rust .count-timer {
 		animation: pulse-once 0.6s ease;
@@ -243,7 +299,7 @@
 	}
 	.count-names {
 		/* Legibility pass: 9.5px was illegible under the 55% idle fade */
-		font: 500 11px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) 11px 'IBM Plex Sans', sans-serif;
 		color: var(--ink-muted);
 		white-space: nowrap;
 		overflow: hidden;
@@ -262,6 +318,7 @@
 	.session-cluster {
 		flex: 1;
 		min-width: 0;
+		overflow: hidden; /* it truncates; it never runs under the clocks */
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -273,14 +330,14 @@
 		object-fit: contain;
 	}
 	.session-place {
-		font: 500 9.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) 11px 'IBM Plex Sans', sans-serif;
 		color: var(--ink-muted);
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.session-timer {
-		font: 600 12.5px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 12.5px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--ink);
 	}
@@ -292,14 +349,20 @@
 		line-height: 1.2;
 	}
 	.clock-local {
-		font: 600 11px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 11px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--ink);
 	}
 	.clock-server {
-		font: 500 10px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) 11px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--ink-faint);
+	}
+	/* Names the second clock: the server clock is UTC (F50). */
+	.clock-zone {
+		margin-left: 3px;
+		font: var(--fw-title) 11px 'IBM Plex Sans', sans-serif;
+		letter-spacing: 0;
 	}
 
 	/* ── 5-minute escalation line ── */
@@ -312,6 +375,10 @@
 		padding: 0 10px;
 		background: #f7e7e0;
 	}
+	.quit-line { animation: quit-line-flash 1s ease-out; }
+	@keyframes quit-line-flash {
+		from { background: #e2a590; }
+	}
 	.alert-dot {
 		width: 7px;
 		height: 7px;
@@ -320,7 +387,7 @@
 		background: var(--rust);
 	}
 	.alert-text {
-		font: 600 11px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) 11px 'IBM Plex Sans', sans-serif;
 		color: var(--rust-deep);
 		flex: 1;
 		min-width: 0;
@@ -329,7 +396,7 @@
 		text-overflow: ellipsis;
 	}
 	.alert-count {
-		font: 600 11px 'IBM Plex Mono', monospace;
+		font: var(--fw-title) 11px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--rust-deep);
 	}
@@ -341,5 +408,19 @@
 		bottom: 0;
 		height: 2px;
 		background: var(--spawn-color);
+	}
+
+	/* The window is 400 logical px wide, but the layout gets fewer CSS px when
+	   Windows text scaling is on (316 at 127 %). Below the designed width the bar
+	   tightens its gaps and controls first, then lets the server clock go, so the
+	   Close button always stays inside the window. */
+	@container mini (max-width: 372px) {
+		.mini-row { gap: 4px; padding: 0 6px; }
+		.wc-wrap :global(.wc-btn) { width: 24px; height: 24px; }
+		.wc-wrap :global(.wc-close) { margin-left: 6px; }
+		.count-block { flex: 0 1 auto; overflow: hidden; }
+	}
+	@container mini (max-width: 300px) {
+		.clock-server { display: none; }
 	}
 </style>

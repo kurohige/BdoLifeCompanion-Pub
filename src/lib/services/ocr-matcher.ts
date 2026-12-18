@@ -7,7 +7,7 @@
  * the matcher works regardless of which feature areas the user has opened.
  */
 
-import { normalizeForMatch, type MatchSource } from "$lib/models/loot";
+import { itemSlug, normalizeForMatch, type MatchSource } from "$lib/models/loot";
 
 // ============== Types ==============
 
@@ -124,7 +124,7 @@ async function loadRecipeEntries(load: JsonLoader): Promise<CatalogEntry[]> {
 			// They aren't great catalog ids but they ARE useful match targets, so include them
 			// using the name itself as the id (lowercased+slugged in normalize).
 			for (const ing of r.ingredients ?? []) {
-				if (ing?.itemId) all.push(entry(slugId(ing.itemId), ing.itemId, "recipe"));
+				if (ing?.itemId) all.push(entry(itemSlug(ing.itemId), ing.itemId, "recipe"));
 			}
 		}
 	}
@@ -177,10 +177,6 @@ function entry(
 	const e: CatalogEntry = { id, name, source, normalized: normalizeForMatch(name) };
 	if (iconPath) e.iconPath = iconPath;
 	return e;
-}
-
-function slugId(s: string): string {
-	return normalizeForMatch(s).replace(/\s+/g, "_");
 }
 
 // ============== Build + dedupe ==============

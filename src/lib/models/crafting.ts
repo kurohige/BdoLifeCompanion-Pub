@@ -15,18 +15,6 @@ export interface CraftingSession {
 }
 
 /**
- * Mastery ranks for BDO life skills
- */
-export type MasteryRank =
-	| "Beginner"
-	| "Apprentice"
-	| "Skilled"
-	| "Professional"
-	| "Artisan"
-	| "Master"
-	| "Guru";
-
-/**
  * Helper to create a new crafting session
  */
 export function createCraftingSession(

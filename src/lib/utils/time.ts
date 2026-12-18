@@ -28,6 +28,11 @@ export function fmt12(d: Date, withSeconds = true): string {
 	return `${s}${tail} ${period}`;
 }
 
+/** Local clock time in the player's chosen format (Settings > clock), minutes only unless asked. */
+export function fmtClock(d: Date, use24h: boolean, withSeconds = false): string {
+	return use24h ? fmt24(d, withSeconds) : fmt12(d, withSeconds);
+}
+
 export function fmtServer12(d: Date, withSeconds = true): string {
 	const { hh, period } = to12h(d.getUTCHours());
 	const s = `${pad2(hh)}:${pad2(d.getUTCMinutes())}`;

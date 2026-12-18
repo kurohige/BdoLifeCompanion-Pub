@@ -1,6 +1,143 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Tailwind 4, set up here instead of in a tailwind.config.js (vite.config.js loads the plugin).
+   The utilities are NOT in a cascade layer, on purpose: unlayered CSS beats layered CSS
+   whatever its specificity, so with the stock `@import "tailwindcss"` every element rule in
+   this file and every scoped component rule would win over a utility class. Unlayered, the
+   order is the one this app was written against: preflight, utilities, then the rules below. */
+@layer theme, base;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" source(none);
+@source "./**/*.{html,js,svelte,ts}";
+
+/* Hover as a plain :hover (the stock variant is off when the main pointer cannot hover). */
+@custom-variant hover (&:hover);
+
+/* Tailwind theme. `inline` puts the var(--x) itself in each utility, so the values below
+   in :root stay the only place a colour or a text size is defined. */
+@theme inline {
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-primary-container: var(--primary-container);
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-secondary-container: var(--secondary-container);
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-cyan: hsl(var(--cyan));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+  --color-surface-lowest: var(--surface-lowest);
+  --color-surface-low: var(--surface-low);
+  --color-surface-container: var(--surface-container);
+  --color-surface-high: var(--surface-high);
+  --color-surface-highest: var(--surface-highest);
+  --color-outline-hud: var(--outline-hud);
+  --color-outline-variant: var(--outline-variant);
+  --color-on-surface: var(--on-surface);
+  --color-tertiary: var(--tertiary);
+
+  --font-headline: "IBM Plex Sans", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-label: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Type scale (readability round 2): six roles, each a size plus its line-height, both
+     read from the --fs-* / --lh-* tokens below. cn.ts registers the fs-* names with
+     tailwind-merge. The four older names stay as aliases. */
+  --text-fs-eyebrow: var(--fs-eyebrow);
+  --text-fs-eyebrow--line-height: var(--lh-eyebrow);
+  --text-fs-meta: var(--fs-meta);
+  --text-fs-meta--line-height: var(--lh-meta);
+  --text-fs-body: var(--fs-body);
+  --text-fs-body--line-height: var(--lh-body);
+  --text-fs-title: var(--fs-title);
+  --text-fs-title--line-height: var(--lh-title);
+  --text-fs-screen: var(--fs-screen);
+  --text-fs-screen--line-height: var(--lh-screen);
+  --text-fs-figure: var(--fs-figure);
+  --text-fs-figure--line-height: var(--lh-figure);
+  --text-label: var(--fs-meta);
+  --text-label--line-height: var(--lh-meta);
+  --text-data: var(--fs-body);
+  --text-data--line-height: var(--lh-body);
+  --text-value: var(--fs-body);
+  --text-value--line-height: var(--lh-body);
+  --text-head: var(--fs-title);
+  --text-head--line-height: var(--lh-title);
+
+  --tracking-eyebrow: var(--ls-eyebrow);
+  --tracking-screen: var(--ls-screen);
+
+  --radius-lg: var(--radius);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-sm: calc(var(--radius) - 4px);
+}
+
+/* What the Tailwind 4 reset changed for screens drawn on the Tailwind 3 one. `revert` gives
+   the browser's own value back, which is what Tailwind 3 left in place. */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: #e5e7eb; /* a border utility without a colour: currentColor in Tailwind 4 */
+    outline-color: var(--focus-ring); /* `transition` now animates it: no fade from ink */
+  }
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+  :disabled {
+    cursor: default;
+  }
+  button,
+  input,
+  select,
+  optgroup,
+  textarea {
+    font-style: normal;
+    font-variant: normal; /* else digits inherit body's tabular-nums */
+  }
+  button,
+  select {
+    text-transform: none;
+  }
+  input,
+  select,
+  textarea {
+    background-color: revert;
+  }
+  td,
+  th {
+    padding: 1px; /* a presentational hint, so `revert` would drop it too */
+  }
+  option {
+    padding: revert;
+  }
+  ::-webkit-datetime-edit,
+  ::-webkit-datetime-edit-fields-wrapper,
+  ::-webkit-datetime-edit-year-field,
+  ::-webkit-datetime-edit-month-field,
+  ::-webkit-datetime-edit-day-field,
+  ::-webkit-datetime-edit-hour-field,
+  ::-webkit-datetime-edit-minute-field,
+  ::-webkit-datetime-edit-meridiem-field,
+  ::-webkit-date-and-time-value {
+    display: revert;
+    min-height: revert;
+    padding: revert;
+  }
+}
 
 /* ============================================
    Theme: Parchment (single theme, light)
@@ -15,16 +152,16 @@
    ============================================ */
 :root {
   /* HSL triplets consumed as hsl(var(--x)) by Tailwind aliases */
-  --background: 40 27% 96%;        /* #f7f5f1 page ground */
+  --background: 40 29% 94%;        /* #f4f1eb page ground (readability 1: was #f7f5f1) */
   --foreground: 90 3% 13%;         /* #20211f ink */
   --card: 0 0% 100%;
   --card-foreground: 90 3% 13%;
   --primary: 176 67% 26%;          /* #16706a teal */
   --primary-foreground: 0 0% 100%;
-  --secondary: 43 24% 94%;         /* #f4f2ed chip / secondary button */
+  --secondary: 42 26% 93%;         /* #f1eee7 chip / secondary button */
   --secondary-foreground: 40 8% 22%; /* #3d3a34 — matches --ink-mid */
-  --muted: 42 24% 92%;             /* #efece5 segmented track */
-  --muted-foreground: 40 7% 35%;   /* #5f5b53 — matches --ink-muted */
+  --muted: 42 23% 89%;             /* #e9e5dc segmented track */
+  --muted-foreground: 40 7% 32%;   /* #57534b — matches --ink-muted */
   --accent: 176 67% 26%;           /* cyan collapsed into teal */
   --accent-foreground: 0 0% 100%;
   --destructive: 10 54% 45%;       /* #b04a35 rust */
@@ -37,37 +174,42 @@
   --app-opacity: 1;
 
   /* Parchment palette — exact spec hexes */
-  --paper: #f7f5f1;
+  --paper: #f4f1eb;
   --card-bg: #ffffff;
-  --card-border: #ddd7cb; /* crisper lining for panel/card separation (was #e9e4da) */
+  --card-border: #cdc5b6; /* readability 1: 1.43 -> 1.8:1 (was #ddd7cb) */
+  --input-border: #8c8579; /* text inputs / selects: 3.65:1 on white (was --border #e9e4da, 1.28) */
+  --switch-off: #9a9387; /* off toggle track: 3.04:1 (was #e4e0d6, 1.32) */
   --card-shadow: 0 1px 2px rgba(32, 33, 31, 0.05), 0 3px 10px rgba(32, 33, 31, 0.06);
   --thumb-border: rgba(32, 33, 31, 0.25); /* dark edge so item icons read against any ground */
   --row: #faf9f6;
-  --chip: #f4f2ed;
-  --track: #efece5;
-  --hairline: #f1eee8;
-  --divider: #eeeae2;
+  --chip: #f1eee7;
+  --track: #e9e5dc;
+  --hairline: #ebe7df;
+  --divider: #e6e1d6;
   --divider-strong: #ddd7cb;
   --ink: #20211f;
   /* Legibility pass 2026-08-30: compressed ink ramp — all ≥4.5:1 on white.
      mid 10.4:1 · muted 6.7:1 · faint 5.0:1 · eyebrow 5.7:1 */
   --ink-mid: #3d3a34;
-  --ink-muted: #5f5b53;
-  --ink-faint: #756f66;
-  --eyebrow-ink: #6b665d;
+  --ink-muted: #57534b;
+  --ink-faint: #67625a; /* readability 1: >= 4.5:1 on every surface incl. chip and track (was #756f66) */
+  --eyebrow-ink: var(--ink-faint);
   --teal: #16706a;
   --teal-rgb: 22 112 106;
   --teal-tint: #e7f0ee;
-  --teal-tint-ink: #5d7d78;
+  --teal-tint-ink: #4d6b66; /* 5.0:1 on --teal-tint, 5.8:1 on white (was #5d7d78, 3.9:1) */
   --orange: #ef8f4b;
-  --amber: #c07c2c;
+  --amber: #c07c2c; /* fills and borders only; text uses --amber-ink */
+  --amber-ink: #8b5a1a; /* amber AS TEXT: 5.9:1 on white, 4.7:1 on --track (was #94601c, 4.2 on track) */
   --rust: #b04a35;
   --rust-tint: #fdf5f2;
   --rust-tint-border: #f0d8cf;
   --rust-deep: #8f3a26;
+  --rust-ink: #a54531; /* rust AS TEXT: 5.6:1 on white, 4.8:1 on --track (--rust is 4.31 on track) */
   --live-dot: #3f8560;
-  --overlay-paper: #efece5;
-  --overlay-row: #f7f5f1;
+  --live-ink: #337150; /* success AS TEXT: 4.6:1 on --track (was #357552) */
+  --overlay-paper: #e9e5dc;
+  --overlay-row: #f4f1eb;
   --overlay-chip: #e4e0d6;
   /* Search-match highlight. Warm on purpose: it has to sit inside a teal due
      chip and a rust overdue row without reading as either of them. */
@@ -85,25 +227,43 @@
   --surface-low: #ffffff;      /* cards */
   --surface: #faf9f6;          /* section caps (scan-log header) */
   --surface-container: #faf9f6;/* rows, stat tiles */
-  --surface-high: #f4f2ed;     /* hover fills, chips */
-  --surface-highest: #efece5;  /* tracks, overlay paper */
+  --surface-high: #f1eee7;     /* hover fills, chips */
+  --surface-highest: #e9e5dc;  /* tracks, overlay paper */
   /* Alternating table rows ONLY. Deliberately not --surface-lowest: that one is
      the titlebar / footer / input ground app-wide, so tinting it to stripe a
      ledger would tint every input in the app. */
   --row-alt: #faf9f6;
-  --outline-hud: #6b665d; /* legibility pass: doubles as text in Logs/Routes/loot — keep on the ramp (was #8b867c, 3.6:1) */
+  --outline-hud: #67625a; /* legibility pass: doubles as text in Logs/Routes/loot — keep on the ramp, same as --ink-faint */
   --outline-variant: #e9e4da;
   --on-surface: #20211f;
-  --on-surface-variant: #5f5b53; /* 6.7:1 — the quiet step, matches --ink-muted */
+  --on-surface-variant: #57534b; /* the quiet step, matches --ink-muted */
   --secondary-container: var(--teal-tint);
   --primary-container: var(--teal);
-  --tertiary: #c07c2c;
+  --tertiary: #8b5a1a; /* used as text and a stripe: same as --amber-ink */
 
-  /* Type scale — four roles. Also exposed in Tailwind as text-label/data/value/head. */
-  --text-label: 12.5px;
-  --text-data: 14px;
-  --text-value: 14.5px;
-  --text-head: 17px;
+  /* Weight tokens. Bold shifts each one step up (body.app-bold below). */
+  --fw-meta: 400;   /* prose, help text */
+  --fw-body: 500;   /* data, labels */
+  --fw-title: 600;  /* titles, tabs */
+  --fw-strong: 700; /* primary buttons, figures */
+
+  /* Type scale (readability round 2, CSS px at Font size default). Six roles; every text
+     block takes a size AND its line-height from here. Minimum 11.5px in the main window.
+     Tailwind: text-fs-eyebrow | meta | body | title | screen | figure. */
+  --fs-eyebrow: 11.5px; --lh-eyebrow: 1.2;   /* uppercase section eyebrows only */
+  --fs-meta: 12.5px;    --lh-meta: 1.45;     /* help, timestamps, captions, sub-lines */
+  --fs-body: 14px;      --lh-body: 1.45;     /* everything else */
+  --fs-title: 15.5px;   --lh-title: 1.3;     /* card and panel titles */
+  --fs-screen: 20px;    --lh-screen: 1.2;    /* screen titles */
+  --fs-figure: 20px;    --lh-figure: 1.2;    /* big numbers (mono, tabular) */
+  /* Letter-spacing: three values only (body is 0). */
+  --ls-eyebrow: 0.06em;
+  --ls-screen: -0.01em;
+  /* Retired names, kept as aliases so nothing dangles. */
+  --text-label: var(--fs-meta);
+  --text-data: var(--fs-body);
+  --text-value: var(--fs-body);
+  --text-head: var(--fs-title);
 
   /* Barter tier colors (T1-T7 + Special) — DATA ONLY, muted, readable on white. */
   --t1: #8d8292;
@@ -114,6 +274,23 @@
   --t6: #b05a72;
   --t7: #c25a2b;
   --tsp: #a8842e;
+  /* The same tiers AS TEXT (>= 4.5:1 on white). The plain --tN stay for fills and stripes. */
+  --t1-ink: #6c6374; /* t1/t2/t5/tsp one step darker: >= 4.5:1 on --track too */
+  --t2-ink: #337150;
+  --t3-ink: #2a649b;
+  --t4-ink: #72529b;
+  --t5-ink: #7b6313;
+  --t6-ink: #9a4a62;
+  --t7-ink: #a84a1f;
+  --tsp-ink: #80621e;
+}
+
+/* Bold = one step heavier, not everything at 700 (400->500, 500->600, 600->700, 700 stays). */
+body.app-bold {
+  --fw-meta: 500;
+  --fw-body: 600;
+  --fw-title: 700;
+  --fw-strong: 700;
 }
 
 /* --- Parchment typography --- */
@@ -131,10 +308,10 @@ input[type="number"] {
 .eyebrow,
 .hud-eyebrow {
   text-transform: uppercase;
-  letter-spacing: 0.10em;
+  letter-spacing: var(--ls-eyebrow);
   font-family: 'IBM Plex Sans', system-ui, sans-serif;
-  font-weight: 700;
-  font-size: 10.5px;
+  font-weight: var(--fw-strong);
+  font-size: var(--fs-eyebrow); line-height: var(--lh-eyebrow);
   color: var(--eyebrow-ink);
 }
 
@@ -155,15 +332,74 @@ body {
   padding: 0;
   height: 100vh;
   overflow: hidden;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-weight: var(--fw-meta);
+  font-variant-numeric: tabular-nums;
 }
 
 /*
- * Global bold toggle — when body.app-bold is set, every text node gets forced
- * to bold regardless of Tailwind font-weight classes or inline overrides.
+ * Global Bold toggle: body.app-bold shifts the weight tokens (--fw-*) one step up,
+ * mono included. Components use the tokens; Tailwind's weight utilities are mapped
+ * onto them here, so one switch moves them all and hierarchy survives.
  */
-body.app-bold,
-body.app-bold *:not(code):not(pre):not(kbd):not(.font-mono) {
-  font-weight: 700 !important;
+.font-normal { font-weight: var(--fw-meta); }
+.font-medium { font-weight: var(--fw-body); }
+.font-semibold { font-weight: var(--fw-title); }
+.font-bold { font-weight: var(--fw-strong); }
+
+/* Screen title: one style for every screen head (Crafting, Inventory, Weekly, Dashboard,
+   Settings, About). Card and panel titles stay at --fs-title. */
+.screen-title {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-size: var(--fs-screen);
+  line-height: var(--lh-screen);
+  font-weight: var(--fw-title);
+  letter-spacing: var(--ls-screen);
+  color: var(--ink);
+}
+
+/* Help text under a setting or field: quieter than its label, and never wider than ~70
+   characters so a long sentence wraps instead of running the full card width. */
+.help-text {
+  display: block;
+  font-size: var(--fs-meta);
+  line-height: var(--lh-meta);
+  font-weight: var(--fw-meta);
+  color: var(--ink-muted);
+  max-inline-size: 68ch;
+}
+
+/* Placeholders: one rule. Faint ink, never bolded, never the browser grey. */
+::placeholder,
+input::placeholder,
+textarea::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
+  font-weight: 400;
+}
+
+/* Text fields get a boundary that reads (3:1). Focus keeps its own teal border. */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not(:focus):not(:disabled),
+select:not(:focus):not(:disabled),
+textarea:not(:focus):not(:disabled) {
+  border-color: var(--input-border);
+}
+
+/* Disabled: readable but plainly not clickable (owner 2026-12-13): no fill, a dashed
+   outline where the control has a border, faint ink, never an opacity fade (that is
+   1.9-2.7:1). A solid fill made disabled buttons look like live secondary buttons.
+   Checkboxes, radios and ranges keep their own disabled look. */
+button:disabled,
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):disabled,
+select:disabled,
+textarea:disabled {
+  opacity: 1 !important;
+  background-color: transparent !important;
+  color: var(--ink-faint) !important;
+  border-style: dashed !important;
+  border-color: var(--input-border) !important;
+  cursor: not-allowed;
 }
 
 /* Transparency-aware root background */
@@ -230,13 +466,39 @@ body.widget-mode {
   box-shadow: var(--card-shadow);
 }
 
+/* A screen's card is the scrolling frame: its border and ground stay put while a
+   long page moves inside it. The top padding becomes a sticky strip so content
+   never shows above a pinned header (pinned headers sit at top: 12px, under it). */
+.paper-card.card-frame {
+  overflow: auto;
+  padding-top: 0;
+}
+.paper-card.card-frame::before {
+  content: "";
+  position: sticky;
+  top: 0;
+  z-index: 11;
+  flex: none;
+  height: 12px;
+  margin: 0 -12px;
+  background: var(--card-bg);
+}
+/* On a short window a pinned sub-tab bar (two rows when it wraps) takes a third of
+   the page, so it scrolls away with the content instead. */
+@media (max-height: 480px) {
+  .subtab-bar {
+    position: static;
+  }
+}
+
 .paper-input {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 11px;
 }
 
-.paper-input:focus {
+/* :where keeps this below a field's own focus:ring-* utility. */
+:where(.paper-input):focus {
   border-color: var(--teal);
   box-shadow: 0 0 0 1px rgb(var(--teal-rgb) / 0.3);
 }
@@ -245,12 +507,6 @@ body.widget-mode {
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 12px;
-  box-shadow: var(--shadow-float);
-}
-
-.paper-toast {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
   box-shadow: var(--shadow-float);
 }
 
@@ -364,7 +620,7 @@ select:focus-visible,
 [data-state="active"][role="tab"] {
   background: var(--card-bg);
   color: var(--teal);
-  font-weight: 600;
+  font-weight: var(--fw-title);
   border-radius: 7px;
 }
 
@@ -373,7 +629,8 @@ select:focus-visible,
    ============================================ */
 
 /* Nav rail — a floating white card: 70 outer (56 track + 6 padding + 1
-   border), items 44 tall, radius 14. */
+   border), items 44 tall, radius 14. The items never shrink (their size is
+   locked): on a window too short for all eight the rail scrolls instead. */
 .nav-rail {
   width: 60px;
   flex: none;
@@ -381,19 +638,28 @@ select:focus-visible,
   flex-direction: column;
   gap: 4px;
   padding: 6px 6px;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--card-bg);
   border: 1px solid var(--card-border);
   border-radius: 12px;
   box-shadow: var(--card-shadow);
 }
+@media (max-height: 600px), (max-width: 520px) {
+  .nav-rail {
+    gap: 2px;
+    padding: 4px;
+  }
+}
 
 /* Nav rail items — 44px, radius 11 (icon pass, 2026-08-31). The art is
-   full-colour illustration whose hue is the identifier: rest keeps most of
-   the colour (0.78 / saturate .85), hover and active share the full look.
+   full-colour illustration whose hue is the identifier: full colour and full
+   opacity at rest too (readability 1, owner 2026-12-13).
    Height-based sizing lets the 8 landscape files fill the box instead of
    shrinking to fit their long edge. */
 .rail-btn {
   position: relative;
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -412,8 +678,8 @@ select:focus-visible,
   max-width: 30px;
   object-fit: contain;
   border-radius: 0 !important;
-  opacity: 0.78;
-  filter: saturate(0.85);
+  opacity: 1;
+  filter: none;
   transition: opacity 0.18s, filter 0.18s;
 }
 .rail-btn:hover {
@@ -434,13 +700,49 @@ select:focus-visible,
   filter: none;
 }
 
-/* Special nav item (e.g. About) attention pulse — subtle teal */
-.rail-pulse {
-  animation: rail-blink 2.4s ease-in-out infinite;
+/* Instant rail label: fixed, so the rail's scroll overflow cannot clip it.
+   Ink ground like the mockup; it sits above the rail (z 30) and the content. */
+.rail-tip {
+  position: fixed;
+  transform: translateY(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
 }
-@keyframes rail-blink {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(var(--teal-rgb) / 0); }
-  50% { box-shadow: 0 0 0 3px rgb(var(--teal-rgb) / 0.18); }
+.rail-tip-key {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* "Rare" mark on a rare boss portrait (replaces the 50 % dimming). The wrapper
+   is position: relative and unclipped; the portrait circle clips its image. */
+.rare-mark {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: var(--teal);
+  color: #fff;
+  font-size: var(--fs-eyebrow);
+  font-weight: 700;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* Item-icon frame — thin dark edge + the darker tile ground so item art
@@ -448,6 +750,20 @@ select:focus-visible,
 .icon-frame {
   border: 1px solid var(--thumb-border);
   background: var(--overlay-chip);
+}
+
+/* Item details trigger: an item's icon box as its own <button> (opens the item panel).
+   Same box as before; only the hover ground is new, and it stays while that item's
+   panel is open (.is-open). Doubled class so it outranks per-component ground rules
+   such as the short ingredient row's. */
+button.item-trigger {
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+button.item-trigger.item-trigger:hover,
+button.item-trigger.item-trigger.is-open {
+  background: #d8d3c6;
 }
 
 /* Crafting sub-tab icon buttons — flat chip hover, teal-tint active */
@@ -470,38 +786,10 @@ select:focus-visible,
   background: var(--teal-tint);
 }
 
-/* Sub-tab pills — teal, normal case */
-.tab-pill-active {
-  color: var(--teal);
-  border-bottom: 2px solid var(--teal);
-  font-family: 'IBM Plex Sans', sans-serif;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.tab-pill {
-  color: var(--ink-muted);
-  font-family: 'IBM Plex Sans', sans-serif;
-  letter-spacing: 0.02em;
-  transition: color 0.2s;
-}
-.tab-pill:hover {
-  color: var(--ink);
-}
-
 /* Timer — teal, because a live figure carries the accent */
 .timer-accent {
   font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-weight: 600;
+  font-weight: var(--fw-title);
   color: var(--teal);
   font-variant-numeric: tabular-nums;
-}
-
-.app-footer {
-  height: 24px;
-  background: var(--card-bg);
-  border-top: 1px solid var(--card-border);
-  font-family: 'IBM Plex Mono', ui-monospace, monospace;
-  font-size: 12px;
-  color: var(--eyebrow-ink);
 }

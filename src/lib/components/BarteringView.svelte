@@ -7,6 +7,7 @@
 	import SailorTracker from "./SailorTracker.svelte";
 	import { barterSubTabStore, type BarterSubTab } from "$lib/stores";
 	import { m } from "$lib/paraglide/messages";
+	import ErrorGuard from "./ErrorGuard.svelte";
 	import SubTabs from "$lib/components/ui/SubTabs.svelte";
 
 	// Migrate legacy "tracker" selection from older app versions to the new "routes" tab.
@@ -27,7 +28,7 @@
 
 <div class="flex flex-col flex-1 min-h-0">
 	<!-- Sub-tabs (unified, sticky) -->
-	<div class="sticky top-0 z-10 mb-2 -mx-2 px-2 border-b border-outline-variant flex-shrink-0" style="background: var(--surface-lowest);">
+	<div class="subtab-bar sticky top-3 z-10 mb-2 -mx-2 px-2 border-b border-outline-variant shrink-0" style="background: var(--surface-lowest);">
 		<SubTabs
 			tabs={subTabs}
 			active={$barterSubTabStore}
@@ -36,6 +37,7 @@
 	</div>
 
 	<div class="flex-1 min-h-0 flex flex-col">
+		<ErrorGuard resetKey={$barterSubTabStore}>
 		{#if $barterSubTabStore === "routes" || $barterSubTabStore === "tracker"}
 			<RoutesView />
 		{:else if $barterSubTabStore === "logs"}
@@ -49,5 +51,6 @@
 		{:else}
 			<SailorTracker />
 		{/if}
+		</ErrorGuard>
 	</div>
 </div>

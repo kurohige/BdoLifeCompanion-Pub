@@ -7,8 +7,6 @@ export { RecipeRepository, recipeRepository } from "./recipe-repository.js";
 export {
 	loadInventory,
 	saveInventory,
-	loadSettings,
-	saveSettings,
 	getDataPath,
 	type InventoryItem,
 	type AppSettings,

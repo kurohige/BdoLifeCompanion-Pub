@@ -1,0 +1,91 @@
+/**
+ * Planner goal search: pure ranking on top of the one shared rule (`searchMatch`).
+ *
+ * The dropdown is cut at `limit`, so the order decides what the user sees. Name matches come
+ * first (a name that starts with the query before one that only contains it), then tag or effect
+ * matches, then matches through an ingredient or an alternative. Inside a tier the incoming
+ * order is kept (the store sorts by name).
+ */
+import { searchMatch, type MatchSubject } from "./match-reason";
+
+/** The goal dropdown: whether it is open and which row Enter would pick. */
+export interface GoalListState {
+	open: boolean;
+	index: number;
+}
+
+/** Any change of the text: the rows are new ones, so the list opens on the first (best) row. */
+export function goalListTyped(): GoalListState {
+	return { open: true, index: 0 };
+}
+
+/**
+ * A key in the goal search box, `count` rows shown. Returns null for a key the list does not use
+ * (the box keeps it). `pick` is the row Enter chose.
+ */
+export function goalListKey(
+	state: GoalListState,
+	key: string,
+	count: number,
+): { state: GoalListState; pick?: number } | null {
+	if (count === 0) return null;
+	if (!state.open) return key === "ArrowDown" || key === "ArrowUp" ? { state: { ...state, open: true } } : null;
+	const at = (index: number) => ({ state: { open: true, index: Math.max(0, Math.min(index, count - 1)) } });
+	switch (key) {
+		case "ArrowDown":
+			return at(state.index + 1);
+		case "ArrowUp":
+			return at(state.index - 1);
+		case "Home":
+			return at(0);
+		case "End":
+			return at(count - 1);
+		case "Enter":
+			return { state, pick: state.index };
+		case "Escape":
+			return { state: { ...state, open: false } };
+		default:
+			return null;
+	}
+}
+
+export interface GoalEntry<R extends MatchSubject = MatchSubject, C extends string = string> {
+	recipe: R;
+	category: C;
+}
+
+export interface GoalHit<R extends MatchSubject = MatchSubject, C extends string = string> extends GoalEntry<R, C> {
+	/** Ingredient name when only an ingredient made the recipe match, else null. */
+	via: string | null;
+}
+
+export function rankGoalRecipes<R extends MatchSubject, C extends string>(
+	entries: readonly GoalEntry<R, C>[],
+	query: string,
+	nameOf: (category: C, itemId: string) => string,
+	limit = 15,
+): GoalHit<R, C>[] {
+	const q = query.trim().toLowerCase();
+	if (!q) return [];
+	// Buckets: 0 starts with, 1 name contains, 2 tag or effect, 3 ingredient or alternative.
+	const buckets: GoalHit<R, C>[][] = [[], [], [], []];
+	for (const entry of entries) {
+		const name = entry.recipe.name.toLowerCase();
+		if (name.startsWith(q)) {
+			buckets[0].push({ ...entry, via: null });
+			continue;
+		}
+		const hit = searchMatch(entry.recipe, q, (id) => nameOf(entry.category, id));
+		if (!hit) continue;
+		const tier = hit.via !== null ? 3 : name.includes(q) ? 1 : 2;
+		buckets[tier].push({ ...entry, via: hit.via });
+	}
+	const out: GoalHit<R, C>[] = [];
+	for (const b of buckets) {
+		for (const h of b) {
+			out.push(h);
+			if (out.length >= limit) return out;
+		}
+	}
+	return out;
+}

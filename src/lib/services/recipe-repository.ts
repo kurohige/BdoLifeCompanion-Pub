@@ -3,8 +3,11 @@
  * Ported from BdoLifeCompanion.Services.RecipeRepository
  */
 
-import type { RecipeFile, Recipe, Item, RecipeCategory } from "$lib/models/recipe.js";
+import type { RecipeFile, Recipe, Item, RecipeCategory, Workshop } from "$lib/models/recipe.js";
 import { RecipeCatalog } from "$lib/models/recipe-catalog.js";
+import { mergeDuplicateSlots } from "./recipe-ingredients";
+import { iconFileName } from "./furniture-icons";
+import { parseFurnitureKindsFile } from "./furniture-kinds";
 
 export class RecipeRepository {
 	/**
@@ -24,7 +27,22 @@ export class RecipeRepository {
 	 * Load recipe catalog from a specific category
 	 */
 	async loadCategory(category: RecipeCategory): Promise<RecipeCatalog> {
-		return this.loadFromUrl(`/data/recipes/${category}.json`);
+		const catalog = await this.loadFromUrl(`/data/recipes/${category}.json`);
+		if (category !== "furniture") return catalog;
+		const kinds = await this.loadFurnitureKinds();
+		if (!kinds) return catalog;
+		return new RecipeCatalog(catalog.category, catalog.recipes, catalog.itemsById, catalog.workshops, catalog.source, kinds);
+	}
+
+	/** The furniture kinds file: null when it is missing (public build) or broken. Never fails the catalog. */
+	private async loadFurnitureKinds() {
+		try {
+			const response = await fetch("/data/recipes/furniture-kinds.json");
+			if (!response.ok) return null;
+			return parseFurnitureKindsFile(await response.json());
+		} catch {
+			return null;
+		}
 	}
 
 	/**
@@ -41,13 +59,41 @@ export class RecipeRepository {
 			})
 		);
 
+		// Furniture is loaded on its own: the public build ships no game data, so a missing or
+		// empty file must never fail the three categories above. No recipes = no catalog entry,
+		// and the Furniture tab stays hidden.
+		const furniture = await this.loadOptionalCategory("furniture");
+		if (furniture) catalogs.set("furniture", furniture);
+
+		// Processing the same way: the public build ships no game data, and an absent file means
+		// no catalog (the Planner and the item panel simply see no processing recipes).
+		const processing = await this.loadOptionalCategory("processing");
+		if (processing) catalogs.set("processing", processing);
+
 		return catalogs;
+	}
+
+	/** A category that may be absent: null when the file is missing, unreadable or has no recipes. */
+	async loadOptionalCategory(category: RecipeCategory): Promise<RecipeCatalog | null> {
+		try {
+			const catalog = await this.loadCategory(category);
+			return catalog.recipes.length > 0 ? catalog : null;
+		} catch {
+			return null;
+		}
 	}
 
 	/**
 	 * Build catalog from recipe file data
 	 */
-	private buildCatalog(file: RecipeFile): RecipeCatalog {
+	private buildCatalog(rawFile: RecipeFile): RecipeCatalog {
+		// One slot per material: a recipe listing a material twice needs the sum.
+		const file: RecipeFile = { ...rawFile, recipes: mergeDuplicateSlots(rawFile.recipes) };
+		// Furniture and processing recipes carry no `image`: their icon is the output's file name by the
+		// shared rule (a missing file hides itself in the views and leaves the empty tile).
+		if (file.category === "furniture" || file.category === "processing") {
+			file.recipes = file.recipes.map((r) => (r.image ? r : { ...r, image: this.convertItemIdToImagePath(r.name) }));
+		}
 		const itemsById = new Map<string, Item>();
 
 		// Add explicit items from JSON (case-insensitive keys) if they exist
@@ -100,23 +146,18 @@ export class RecipeRepository {
 			});
 		}
 
-		return new RecipeCatalog(file.category, file.recipes, itemsById);
+		const workshops = new Map<string, Workshop>();
+		for (const w of file.workshops ?? []) workshops.set(w.id, w);
+
+		return new RecipeCatalog(file.category, file.recipes, itemsById, workshops, file.source);
 	}
 
 	/**
-	 * Convert item ID to image path
-	 * - Replace spaces with underscores
-	 * - Remove apostrophes
-	 * - Add .png extension
-	 * - Prefix with "items/"
+	 * Convert item ID to image path: "items/" + the shared file-name rule (spaces to underscores,
+	 * apostrophes and colons removed, ".png"). See iconFileName.
 	 */
-	private convertItemIdToImagePath(itemId: string): string {
-		const filename = itemId
-			.replace(/ /g, "_")
-			.replace(/'/g, "")
-			.replace(/'/g, ""); // Handle both straight and curly apostrophes
-
-		return `items/${filename}.png`;
+	convertItemIdToImagePath(itemId: string): string {
+		return `items/${iconFileName(itemId)}`;
 	}
 }
 

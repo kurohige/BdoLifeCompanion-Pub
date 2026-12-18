@@ -11,9 +11,8 @@ export interface WeeklyTaskStage {
 
 export interface WeeklyTaskDefinition {
 	id: string;
+	/** Game proper noun: stays English in every locale. The description is a message key by id. */
 	name: string;
-	description: string;
-	icon: string;
 	stages: WeeklyTaskStage[];
 }
 

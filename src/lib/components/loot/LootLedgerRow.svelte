@@ -4,7 +4,9 @@
 
 	Structure follows LOOT_OCR_MARKUP.md §1 exactly: five cells, always five,
 	because the grid contract in LootView's :global block assumes them. A row
-	with a missing cell silently shifts every column after it.
+	with a missing cell silently shifts every column after it. `.loot-row-foot`
+	is transparent (display: contents) there; in a narrow pane it is the line
+	under the name that holds the actions and the count.
 
 	The rail hue arrives as a `loot-rail-*` class setting `--rail`, which the
 	row rule reads — the palette lives only in CSS.
@@ -33,7 +35,7 @@
 	 * answer and must not be overwritten by the scanner's spelling.
 	 */
 	const showsRaw = $derived(!row.matchedItemId && !row.edited);
-	const showReadAs = $derived(!showsRaw && row.rawName !== row.displayName);
+	const showReadAs = $derived(!showsRaw && !!row.rawName && row.rawName !== row.displayName);
 
 	const indicator = $derived.by(() => {
 		if (row.edited) {
@@ -58,7 +60,7 @@
 		{/if}
 	</span>
 
-	<span class="loot-row-name" title={row.note ? row.note : row.edited ? row.rawName : row.displayName}>
+	<span class="loot-row-name" title={row.note ? row.note : (row.edited && row.rawName) || row.displayName}>
 		<span class="loot-row-name-line">
 			<span class="loot-row-name-primary" class:loot-row-name-primary-raw={showsRaw}>
 				{showsRaw ? row.rawName : row.displayName}
@@ -77,9 +79,11 @@
 		</span>
 	</span>
 
-	<span class="loot-row-count">{row.count}</span>
+	<span class="loot-row-foot">
+		<span class="loot-row-count">{row.count}</span>
 
-	{#if actions}
-		<span class="loot-row-actions">{@render actions(row)}</span>
-	{/if}
+		{#if actions}
+			<span class="loot-row-actions">{@render actions(row)}</span>
+		{/if}
+	</span>
 </div>

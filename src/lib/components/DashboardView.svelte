@@ -1,36 +1,50 @@
 <script lang="ts">
 	import DashboardPanel from "./DashboardPanel.svelte";
-	import type { DashboardTab, TimeRange } from "$lib/stores";
+	import {
+		dashboardTabStore,
+		dashboardTimeRangeStore,
+		type DashboardTab,
+		type TimeRange,
+	} from "$lib/stores";
 	import { showToast } from "$lib/stores/toast";
 	import { exportLog, type LogType, type ExportFormat } from "$lib/utils/export-logs";
 	import { Button } from "$lib/components/ui";
+	import ChipGroup from "$lib/components/ui/ChipGroup.svelte";
 	import { m } from "$lib/paraglide/messages";
+	import { exportedSessionsText } from "$lib/utils/count-labels";
 
-	let activeTab = $state<DashboardTab>("all");
-	let timeRange = $state<TimeRange>("all");
+	// Kept in stores so the tab and range survive leaving the Dashboard and coming back.
+	const activeTab = $derived($dashboardTabStore);
+	const timeRange = $derived($dashboardTimeRangeStore);
 	let showExportMenu = $state(false);
 
 	// Labels are thunks so they re-translate on locale change
-	const TIME_RANGES: { value: TimeRange; label: () => string }[] = [
+	// `long` is the dropdown's text, where the short one would not say what it is.
+	const TIME_RANGES: { value: TimeRange; label: () => string; long?: () => string }[] = [
 		{ value: "today", label: () => m.dashboard_range_today() },
-		{ value: "7d", label: () => m.dashboard_range_7d() },
-		{ value: "30d", label: () => m.dashboard_range_30d() },
+		{ value: "7d", label: () => m.dashboard_range_7d(), long: () => m.dashboard_range_7d_long() },
+		{ value: "30d", label: () => m.dashboard_range_30d(), long: () => m.dashboard_range_30d_long() },
 		{ value: "all", label: () => m.dashboard_range_all() },
 	];
 
-	const TABS: { value: DashboardTab; label: () => string }[] = [
-		{ value: "all", label: () => m.dashboard_tab_all() },
+	const TABS: { value: DashboardTab; label: () => string; long?: () => string }[] = [
+		{ value: "all", label: () => m.dashboard_tab_all(), long: () => m.dashboard_tab_all_long() },
 		{ value: "grinding", label: () => m.dashboard_tab_grinding() },
 		{ value: "hunting", label: () => m.dashboard_tab_hunting() },
+		{ value: "bartering", label: () => m.dashboard_tab_bartering() },
 		{ value: "crafting", label: () => m.dashboard_tab_crafting() },
 	];
+	const FILTERS = $derived([
+		{ label: m.dashboard_col_activity(), options: TABS, value: activeTab as string, set: (id: string) => dashboardTabStore.set(id as DashboardTab) },
+		{ label: m.dashboard_range_aria(), options: TIME_RANGES, value: timeRange as string, set: (id: string) => dashboardTimeRangeStore.set(id as TimeRange) },
+	]);
 
 	async function handleExport(logType: LogType, format: ExportFormat) {
 		showExportMenu = false;
 		try {
 			const result = await exportLog(logType, format);
 			if (result.success) {
-				showToast(m.dashboard_toast_exported({ count: result.count, type: logType, format: format.toUpperCase() }), "success");
+				showToast(exportedSessionsText(result.count, logType, format.toUpperCase()), "success");
 			} else if (result.count === 0) {
 				showToast(m.dashboard_toast_no_sessions({ type: logType }), "info");
 			}
@@ -40,84 +54,135 @@
 	}
 </script>
 
-<div class="space-y-2">
-	<!-- Sticky filter bar: tabs + time range + export -->
-	<div class="sticky top-0 z-10 bg-surface-lowest/95 backdrop-blur-sm -mx-2 px-2 py-1">
-		<!-- Activity Tabs -->
-		<div class="flex items-center gap-1 border-b border-outline-variant/10 mb-1">
-			{#each TABS as tab_item}
-				<button
-					onclick={() => activeTab = tab_item.value}
-					class="pb-2 px-2 text-[12.5px] font-headline font-medium transition-colors relative
-						{activeTab === tab_item.value
-							? 'tab-pill-active'
-							: 'tab-pill'}"
-				>
-					{tab_item.label()}
-				</button>
-			{/each}
+<div class="dash space-y-2">
+	<div class="flex items-center gap-2">
+		<h2 class="screen-title">{m.nav_dashboard()}</h2>
+		<!-- Export sits beside the title, not in the filter bar: at a narrow window the
+		     tab row wraps and left the button alone on its own line. -->
+		<div class="ml-auto relative">
+			<Button
+				variant="ghost"
+				size="sm"
+				class="-mr-3"
+				onclick={() => showExportMenu = !showExportMenu}
+				title={m.dashboard_export_btn_title()}
+			>
+				{m.dashboard_export_btn()}
+			</Button>
 
-			<!-- Export button (right-aligned) -->
-			<div class="ml-auto relative">
-				<Button
-					variant="ghost"
-					size="sm"
-					onclick={() => showExportMenu = !showExportMenu}
-					title={m.dashboard_export_btn_title()}
+			{#if showExportMenu}
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					class="absolute right-0 top-full mt-1 paper-dropdown p-2 rounded-sm z-20 min-w-[140px]"
+					onmouseleave={() => showExportMenu = false}
 				>
-					{m.dashboard_export_btn()}
-				</Button>
-
-				{#if showExportMenu}
-					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<div
-						class="absolute right-0 top-full mt-1 paper-dropdown p-2 rounded-sm z-20 min-w-[140px]"
-						onmouseleave={() => showExportMenu = false}
-					>
-						<p class="eyebrow mb-1">{m.dashboard_export_logs_header()}</p>
-						{#each [
-							{ type: "grinding" as LogType, label: () => m.dashboard_export_grinding() },
-							{ type: "crafting" as LogType, label: () => m.dashboard_export_crafting() },
-							{ type: "hunting" as LogType, label: () => m.dashboard_export_hunting() },
-						] as item}
-							<div class="flex items-center justify-between gap-2 py-1">
-								<span class="text-[12px] text-on-surface">{item.label()}</span>
-								<div class="flex gap-1">
-									<button
-										onclick={() => handleExport(item.type, "csv")}
-										class="px-1.5 py-0.5 text-[10.5px] font-bold text-secondary-container hover:bg-surface-high rounded-sm transition-colors"
-									>CSV</button>
-									<button
-										onclick={() => handleExport(item.type, "json")}
-										class="px-1.5 py-0.5 text-[10.5px] font-bold text-primary hover:bg-surface-high rounded-sm transition-colors"
-									>JSON</button>
-								</div>
+					<p class="eyebrow mb-1">{m.dashboard_export_logs_header()}</p>
+					{#each [
+						{ type: "grinding" as LogType, label: () => m.dashboard_export_grinding() },
+						{ type: "crafting" as LogType, label: () => m.dashboard_export_crafting() },
+						{ type: "hunting" as LogType, label: () => m.dashboard_export_hunting() },
+					] as item}
+						<div class="flex items-center justify-between gap-2 py-1">
+							<span class="text-fs-body text-on-surface">{item.label()}</span>
+							<div class="flex gap-1">
+								<button
+									onclick={() => handleExport(item.type, "csv")}
+									class="px-1.5 py-0.5 text-fs-body font-bold text-primary hover:bg-surface-high rounded-sm transition-colors"
+								>CSV</button>
+								<button
+									onclick={() => handleExport(item.type, "json")}
+									class="px-1.5 py-0.5 text-fs-body font-bold text-primary hover:bg-surface-high rounded-sm transition-colors"
+								>JSON</button>
 							</div>
-						{/each}
-					</div>
-				{/if}
-			</div>
+						</div>
+					{/each}
+				</div>
+			{/if}
 		</div>
-
-		<!-- Time Range Pills -->
-		<div class="flex items-center gap-1">
-			<span class="text-[12px] text-outline-hud uppercase tracking-wider mr-1 font-label">{m.dashboard_range_label()}</span>
-			{#each TIME_RANGES as range}
-				<button
-					onclick={() => timeRange = range.value}
-					class="px-3 py-0.5 text-[12px] font-headline transition-colors
-						{timeRange === range.value
-							? 'tab-pill-active text-[12px]'
-							: 'tab-pill text-[12px]'}"
-				>
-					{range.label()}
-				</button>
+	</div>
+	<!-- Sticky filter bar: activity and range. Both versions drive the same stores; the panel's width picks one. -->
+	<div class="dash-filter -mx-2 px-2 py-1" style="background: var(--card-bg)">
+		<div class="selects">
+			{#each FILTERS as filter (filter.label)}
+				<span class="select">
+					<select aria-label={filter.label} value={filter.value} onchange={(e) => filter.set(e.currentTarget.value)}>
+						{#each filter.options as option (option.value)}
+							<option value={option.value}>{(option.long ?? option.label)()}</option>
+						{/each}
+					</select>
+					<svg width="10" height="6" viewBox="0 0 10 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4 4-4" /></svg>
+				</span>
+			{/each}
+		</div>
+		<div class="segments">
+			{#each FILTERS as filter (filter.label)}
+				<ChipGroup
+					look="track"
+					label={filter.label}
+					items={filter.options.map((o) => ({ id: o.value, label: o.label(), title: (o.long ?? o.label)() }))}
+					value={filter.value}
+					onSelect={filter.set}
+				/>
 			{/each}
 		</div>
 	</div>
 
-	<!-- Dashboard Panel (renders all charts for the active tab) -->
-	{#key activeTab + timeRange}
-		<DashboardPanel tab={activeTab} {timeRange} />
-	{/key}
+	<DashboardPanel tab={activeTab} {timeRange} />
 </div>
+
+<style>
+	/* Every width rule of the screen (460 and 720 px) asks this container, not the window. */
+	.dash { container: dash / inline-size; }
+	/* The filter bar only stays pinned when the window is tall enough for that not to eat the page. */
+	.dash-filter { position: relative; z-index: 10; }
+	@media (min-height: 720px) {
+		.dash-filter { position: sticky; top: 12px; }
+	}
+	.selects {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 8px;
+	}
+	.segments { display: none; }
+	@container dash (min-width: 460px) {
+		.selects { display: none; }
+		.segments {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: space-between;
+			gap: 6px 8px;
+		}
+	}
+	.select { position: relative; min-width: 0; }
+	.select select {
+		width: 100%;
+		padding: 5px 22px 5px 8px;
+		appearance: none;
+		background: var(--card-bg);
+		border: 1px solid var(--input-border);
+		border-radius: 8px;
+		color: var(--ink);
+		font-size: var(--fs-body);
+		line-height: var(--lh-body);
+		font-weight: var(--fw-title);
+		text-overflow: ellipsis;
+		cursor: pointer;
+	}
+	.select svg {
+		position: absolute;
+		top: 50%;
+		right: 8px;
+		margin-top: -3px;
+		color: var(--ink-muted);
+		pointer-events: none;
+	}
+	/* "Show all" in the cards below. */
+	.dash :global(.dash-link) {
+		min-height: 24px;
+		color: var(--teal);
+		font-weight: var(--fw-title);
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.dash :global(.dash-link:hover) { text-decoration: underline; }
+</style>

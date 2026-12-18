@@ -27,6 +27,7 @@
 
 <button
 	type="button"
+	tabindex="-1"
 	class="island-node"
 	class:visited
 	class:open={data.isOpen}
@@ -36,7 +37,7 @@
 	onclick={data.onSelect}
 	aria-label="{data.name} (Tier {data.tier})"
 >
-	<span class="ring" class:pulse={data.isLast}></span>
+	<span class="visit-ring" class:pulse={data.isLast}></span>
 	<span class="dot">
 		{#if visited && data.count > 0}
 			<span class="count">{data.count}</span>
@@ -108,12 +109,11 @@
 	/* Ink on the dot's own gradient, which runs from a whitened tier colour to
 	   the tier colour itself. Was `var(--bg, #0a0a0a)` — `--bg` is defined
 	   nowhere in the app, so the declaration always resolved to its fallback
-	   and only looked theme-aware. The size stays at 7px on purpose: the dot is
-	   8–16px (it grows with the count), so larger digits would spill out of the
-	   marker, and the map canvas zooms. */
+	   and only looked theme-aware. 11px is the floor for any text: a visited dot is
+	   at least 17px wide, which holds one or two digits at that size. */
 	.count {
-		font-size: 7px;
-		font-weight: 700;
+		font-size: 11px;
+		font-weight: var(--fw-strong);
 		color: var(--ink);
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
@@ -128,10 +128,10 @@
 		margin-top: 3px;
 		font-size: 12px;
 		text-transform: uppercase;
-		letter-spacing: 0.05em;
+		letter-spacing: var(--ls-eyebrow);
 		color: var(--outline-hud);
 		white-space: nowrap;
-		font-weight: 700;
+		font-weight: var(--fw-strong);
 		pointer-events: none;
 		display: none;
 	}
@@ -147,7 +147,10 @@
 		padding: 1px 4px;
 		z-index: 30;
 	}
-	.ring {
+	/* Not named .ring: that is a Tailwind utility whose 3px blue shadow (rgb 59 130 246)
+	   was the halo around this pulse. box-shadow stays none so no utility can add one. */
+	.visit-ring {
+		box-shadow: none;
 		position: absolute;
 		top: 0;
 		left: 50%;
@@ -159,7 +162,7 @@
 		opacity: 0;
 		pointer-events: none;
 	}
-	.ring.pulse {
+	.visit-ring.pulse {
 		animation: pulse-ring 1.6s ease-out infinite;
 	}
 	@keyframes pulse-ring {

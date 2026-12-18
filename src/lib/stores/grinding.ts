@@ -3,11 +3,26 @@
  * Handles the full grinding workflow: spot search -> loot tracking -> timed session -> log entry.
  */
 
+import { clampSavedInt } from "$lib/utils/quantity";
 import { writable, derived, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { loadFile } from "$lib/services/disk-wait";
 import { playTimerAlert } from "$lib/utils/audio";
 import { generateId } from "$lib/utils/id";
 import { settingsStore } from "./settings";
+import { showToast } from "./toast";
+import { m } from "$lib/paraglide/messages";
+import { formatDuration, formatNumber } from "$lib/utils/format";
+import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
+import { createOwedWrite } from "$lib/services/owed-write";
+
+/** Toast text for a saved session: zone, duration and, when entered, total silver. */
+export function sessionLoggedMessage(zone: string, durationSeconds: number, silver: number): string {
+	const duration = formatDuration(durationSeconds);
+	return silver > 0
+		? m.toast_session_logged_silver({ zone, duration, silver: formatNumber(silver) })
+		: m.toast_session_logged({ zone, duration });
+}
 
 // ============== Types ==============
 
@@ -129,13 +144,14 @@ export const lootValuesStore = writable<Map<string, number>>(new Map());
 export function incrementLoot(itemId: string): void {
 	lootCountsStore.update((m) => {
 		const newMap = new Map(m);
-		newMap.set(itemId, (newMap.get(itemId) ?? 0) + 1);
+		newMap.set(itemId, clampSavedInt((newMap.get(itemId) ?? 0) + 1));
 		return newMap;
 	});
 }
 
 /** Set exact loot count for an item (removes entry if count <= 0) */
 export function setLootCount(itemId: string, count: number): void {
+	count = clampSavedInt(count);
 	lootCountsStore.update((m) => {
 		const newMap = new Map(m);
 		if (count <= 0) {
@@ -149,6 +165,7 @@ export function setLootCount(itemId: string, count: number): void {
 
 /** Set silver value per unit for an item */
 export function setLootValue(itemId: string, value: number): void {
+	value = clampSavedInt(value);
 	lootValuesStore.update((m) => {
 		const newMap = new Map(m);
 		if (value <= 0) {
@@ -255,7 +272,8 @@ export const grindingTimerStore = writable<GrindingTimerState>({
 	minutes: 5,
 	seconds: 0,
 	totalSeconds: 300,
-	remainingSeconds: 0,
+	// A fresh timer has nothing elapsed: remaining == total (elapsed = total - remaining).
+	remainingSeconds: 300,
 	isRunning: false,
 	isPaused: false,
 	isFinished: false,
@@ -280,6 +298,8 @@ export const grindingTimerDisplay = derived(grindingTimerStore, ($timer) => {
 /** Progress ratio 0-1 (1 = full, 0 = done) for the SVG ring */
 export const grindingTimerProgress = derived(grindingTimerStore, ($timer) => {
 	if ($timer.totalSeconds === 0) return 0;
+	// Stopped early (idle, not finished): show the ring full again
+	if (!$timer.isRunning && !$timer.isPaused && !$timer.isFinished) return 1;
 	return $timer.remainingSeconds / $timer.totalSeconds;
 });
 
@@ -327,7 +347,8 @@ export function startGrindingTimer(): void {
 	if (state.isRunning) return;
 
 	// If not resuming, initialize remaining from inputs
-	if (!state.isPaused && state.remainingSeconds === 0) {
+	// (remaining 0 = finished; remaining < total while idle = stopped early)
+	if (!state.isPaused && (state.remainingSeconds === 0 || state.remainingSeconds < state.totalSeconds)) {
 		const total = state.minutes * 60 + state.seconds;
 		if (total <= 0) return;
 		grindingTimerStore.update((s) => ({
@@ -384,12 +405,15 @@ function clearTimerInterval(): void {
 	}
 }
 
-/** Stop the grinding timer and reset remaining time */
+/**
+ * Stop the run: the timer halts and keeps the seconds that actually ran
+ * (elapsed = total - remaining), so Log Session records that time. Start after
+ * Stop begins a new run from full; resetGrindingTimer() clears it after a log.
+ */
 export function stopGrindingTimer(): void {
 	clearTimerInterval();
 	grindingTimerStore.update((s) => ({
 		...s,
-		remainingSeconds: 0,
 		isRunning: false,
 		isPaused: false,
 		isFinished: false,
@@ -431,24 +455,28 @@ export const grindingLogLoadingStore = writable<boolean>(true);
 export async function loadGrindingLog(): Promise<void> {
 	grindingLogLoadingStore.set(true);
 	try {
-		const sessions = await invoke<GrindingSession[]>("load_grinding_log");
+		const sessions = await loadFile<GrindingSession[]>("grinding-log", "load_grinding_log");
 		grindingLogStore.set(sessions);
+		allowSaves(GRINDING_LOG_GUARD);
 	} catch (error) {
 		console.error("Failed to load grinding log:", error);
 		grindingLogStore.set([]);
+		blockSaves(GRINDING_LOG_GUARD);
+		showToast(m.toast_load_failed_no_save({ label: m.recovered_label_grinding_log() }), "error", 10000);
 	} finally {
 		grindingLogLoadingStore.set(false);
 	}
 }
 
-async function saveGrindingLog(): Promise<void> {
-	try {
-		const sessions = get(grindingLogStore);
-		await invoke("save_grinding_log", { sessions });
-	} catch (error) {
-		console.error("Failed to save grinding log:", error);
-	}
-}
+const GRINDING_LOG_GUARD = "grinding-log";
+
+export const GRINDING_LOG_PENDING_KEY = "grinding-log";
+
+const saveGrindingLog = createOwedWrite(GRINDING_LOG_PENDING_KEY, async () => {
+	// The file could not be read this session: never overwrite it with the fallback.
+	if (savesBlocked(GRINDING_LOG_GUARD)) return;
+	await invoke("save_grinding_log", { sessions: get(grindingLogStore) });
+});
 
 /** End the current grinding session, save to log, and reset state */
 export function endGrindingSession(ap?: number, dp?: number): void {
@@ -483,27 +511,24 @@ export function endGrindingSession(ap?: number, dp?: number): void {
 		spotName: spot.name,
 		durationSeconds: elapsed > 0 ? elapsed : timer.isFinished ? timer.totalSeconds : 0,
 		loot,
-		...(ap != null ? { ap } : {}),
-		...(dp != null ? { dp } : {}),
+		...(ap != null ? { ap: clampSavedInt(ap) } : {}),
+		...(dp != null ? { dp: clampSavedInt(dp) } : {}),
 	};
 
 	grindingLogStore.update((log) => [session, ...log]);
 	saveGrindingLog();
 
-	// Reset state
-	stopGrindingTimer();
+	const silver = loot.reduce((sum, l) => sum + l.count * (l.value ?? 0), 0);
+	showToast(sessionLoggedMessage(spot.name, session.durationSeconds, silver), "success");
+
+	// Reset state (a fresh timer, so the next log does not count this run again)
+	resetGrindingTimer();
 	resetLootCounts();
 }
 
 /** Delete a grinding session by ID */
 export function deleteGrindingSession(id: string): void {
 	grindingLogStore.update((log) => log.filter((s) => s.id !== id));
-	saveGrindingLog();
-}
-
-/** Clear all grinding sessions */
-export function clearGrindingLog(): void {
-	grindingLogStore.set([]);
 	saveGrindingLog();
 }
 

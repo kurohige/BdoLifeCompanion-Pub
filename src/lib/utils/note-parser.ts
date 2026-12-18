@@ -3,7 +3,10 @@
  *
  * MVP grammar (slash prefix only):
  *   /todo <text>     -> TodoNote (one item)
- *   /remind <text>   -> ReminderNote with when=null (user picks time later)
+ *   /remind <text>   -> ReminderNote. A time phrase at the start or end of the
+ *                       text ("in 20m", "at 18:30", "tomorrow 9am"; see
+ *                       note-time.ts) sets `when` and is cut from the title;
+ *                       without one, when=null (user picks the time later)
  *   /note <text>     -> TextNote
  *   <text>           -> TextNote (default)
  *
@@ -16,6 +19,7 @@
 
 import type { Note, NoteCategoryKey, TodoNote, ReminderNote, TextNote } from "$lib/models/notes";
 import { MAX_TITLE_LEN, MAX_BODY_LEN } from "$lib/models/notes";
+import { parseWhen } from "./note-time";
 
 function newId(): string {
 	// Simple time-based id with random suffix. Not a true ULID but collision-resistant
@@ -56,15 +60,17 @@ function parsePrefix(input: string): ParsedInput {
 	return { body, tag, command: null };
 }
 
-export function parseCapture(input: string, categoryKey: NoteCategoryKey): Note | null {
+export function parseCapture(input: string, categoryKey: NoteCategoryKey, now: number = Date.now()): Note | null {
 	const trimmed = input.trim();
 	if (!trimmed) return null;
 
 	const { body, tag, command } = parsePrefix(trimmed);
 	if (!body) return null;
 
-	const now = Date.now();
-	const title = body.slice(0, MAX_TITLE_LEN);
+	// Only /remind reads a time: "guild war at 20:00" typed as a plain note
+	// must stay a plain note, not turn into a reminder that fires.
+	const timed = command === "remind" ? parseWhen(body, now) : null;
+	const title = (timed ? timed.rest || timed.phrase : body).slice(0, MAX_TITLE_LEN);
 
 	const base = {
 		id: newId(),
@@ -89,7 +95,7 @@ export function parseCapture(input: string, categoryKey: NoteCategoryKey): Note 
 		const reminder: ReminderNote = {
 			...base,
 			type: "reminder",
-			when: null,
+			when: timed ? timed.when : null,
 			body: "",
 			fired: false,
 		};

@@ -34,8 +34,8 @@
 		align-items: center;
 		gap: 4px;
 		font-family: "IBM Plex Sans", sans-serif;
-		font-size: 12px;
-		font-weight: 600;
+		font-size: var(--fs-body);
+		font-weight: var(--fw-title);
 		line-height: 1.4;
 		padding: 2px 8px;
 		border: 1px solid transparent;
@@ -55,15 +55,15 @@
 		background: color-mix(in srgb, #2f6fa8 12%, transparent);
 	}
 	.tone-success {
-		color: var(--live-dot);
+		color: var(--live-ink);
 		background: color-mix(in srgb, #3f8560 12%, transparent);
 	}
 	.tone-warning {
-		color: var(--amber);
-		background: color-mix(in srgb, #c07c2c 12%, transparent);
+		color: var(--amber-ink);
+		background: color-mix(in srgb, var(--amber) 12%, transparent);
 	}
 	.tone-danger {
-		color: var(--rust);
+		color: var(--rust-ink);
 		background: #f6ece7;
 		border-color: var(--rust-tint-border);
 	}

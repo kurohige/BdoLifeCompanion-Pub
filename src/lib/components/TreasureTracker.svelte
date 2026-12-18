@@ -9,6 +9,8 @@
 		type PieceProgress,
 	} from "$lib/stores";
 	import { m } from "$lib/paraglide/messages";
+	import { onDestroy } from "svelte";
+	import { createArmConfirm } from "$lib/utils/arm-confirm";
 
 	// Build a Map<pieceId, PieceProgress> for O(1) lookups
 	const progressMap = $derived(
@@ -80,13 +82,16 @@
 		}
 	}
 
+	let armedPieceId = $state<string | null>(null);
+	const arm = createArmConfirm((id) => (armedPieceId = id));
+	onDestroy(() => arm.disarm());
+
 	// Handle toggling obtained
 	function handleToggleObtained(pieceId: string, treasureId: string) {
 		const prog = getPieceProgress(pieceId);
 		if (prog.obtained) {
-			if (confirm(m.treasure_unmark_confirm())) {
-				unmarkPieceObtained(pieceId, treasureId);
-			}
+			// One piece: arm-to-confirm on the checkbox; blur or 3 s disarms and changes nothing.
+			if (arm.press(pieceId)) unmarkPieceObtained(pieceId, treasureId);
 		} else {
 			markPieceObtained(pieceId, treasureId);
 		}
@@ -108,44 +113,44 @@
 			case "grind":
 				return { label: () => m.treasure_type_grind(), classes: "bg-secondary text-muted-foreground" };
 			case "craft":
-				return { label: () => m.treasure_type_craft(), classes: "bg-primary/20 text-primary" };
+				return { label: () => m.treasure_type_craft(), classes: "bg-primary/10 text-primary" };
 			case "exchange":
 				return { label: () => m.treasure_type_exchange(), classes: "bg-secondary text-muted-foreground" };
 		}
 	}
 </script>
 
-<div class="flex flex-col h-full min-h-0 gap-3">
+<div class="treasure-root flex flex-col h-full min-h-0 gap-3">
 	{#if !$treasureDataStore}
-		<div class="text-center py-6 text-muted-foreground text-[12.5px]">
-			<p class="text-2xl mb-1">{m.treasure_loading()}</p>
+		<div class="text-center py-6 text-muted-foreground text-fs-meta">
+			<p class="text-fs-title mb-1">{m.treasure_loading()}</p>
 		</div>
 	{:else}
 		<!-- Overall Stats Bar -->
-		<div class="grid grid-cols-4 gap-2 flex-shrink-0">
+		<div class="treasure-stats grid grid-cols-4 gap-2 shrink-0">
 			<div class="paper-stats p-2 text-center">
-				<p class="text-lg font-bold font-mono text-foreground">
+				<p class="text-fs-figure font-bold font-mono text-foreground">
 					{overallStats().obtained}/{overallStats().total}
 				</p>
-				<p class="text-[12px] text-muted-foreground">{m.treasure_stat_pieces()}</p>
+				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_pieces()}</p>
 			</div>
 			<div class="paper-stats p-2 text-center">
-				<p class="text-lg font-bold font-mono text-foreground">
+				<p class="text-fs-figure font-bold font-mono text-foreground">
 					{overallStats().totalHours.toFixed(1)}h
 				</p>
-				<p class="text-[12px] text-muted-foreground">{m.treasure_stat_total_hours()}</p>
+				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_total_hours()}</p>
 			</div>
 			<div class="paper-stats p-2 text-center">
-				<p class="text-lg font-bold font-mono text-foreground">
+				<p class="text-fs-figure font-bold font-mono text-foreground">
 					{overallStats().avgHours.toFixed(1)}h
 				</p>
-				<p class="text-[12px] text-muted-foreground">{m.treasure_stat_avg_piece()}</p>
+				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_avg_piece()}</p>
 			</div>
 			<div class="paper-stats p-2 text-center">
-				<p class="text-lg font-bold font-mono text-foreground">
+				<p class="text-fs-figure font-bold font-mono text-foreground">
 					~{overallStats().remaining.toFixed(0)}h
 				</p>
-				<p class="text-[12px] text-muted-foreground">{m.treasure_stat_est_left()}</p>
+				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_est_left()}</p>
 			</div>
 		</div>
 
@@ -160,34 +165,34 @@
 					<!-- Card Header -->
 					<button
 						onclick={() => toggleExpand(treasure.id)}
-						class="w-full flex items-center gap-3 px-3 py-2 hover:bg-secondary/30 transition-colors text-left"
+						class="treasure-head w-full flex items-center gap-3 px-3 py-2 hover:bg-secondary/30 transition-colors text-left"
 					>
 						<!-- Expand/Collapse Icon -->
-						<span class="text-[12px] text-muted-foreground transition-transform {isExpanded ? 'rotate-90' : ''}">
+						<span class="text-fs-meta text-muted-foreground transition-transform {isExpanded ? 'rotate-90' : ''}">
 							▶
 						</span>
 
 						<!-- Treasure Name -->
-						<span class="text-xs font-bold flex-1 truncate text-foreground">
+						<span class="text-fs-body font-bold flex-1 truncate text-foreground" title={treasure.name}>
 							{treasure.name}
 						</span>
 
 						<!-- Complete Badge -->
 						{#if isComplete}
-							<span class="px-1.5 py-0.5 text-[12px] font-bold bg-primary/20 text-primary rounded">
+							<span class="px-1.5 py-0.5 text-fs-body font-bold bg-primary/20 text-primary rounded">
 								{m.treasure_complete_badge()}
 							</span>
 						{/if}
 
 						<!-- Progress Bar + Count -->
-						<div class="flex items-center gap-2 flex-shrink-0">
+						<div class="treasure-progress flex items-center gap-2 shrink-0">
 							<div class="w-20 h-1.5 bg-secondary rounded-full overflow-hidden">
 								<div
 									class="h-full rounded-full transition-all bg-primary"
 									style="width: {stats.pct}%"
 								></div>
 							</div>
-							<span class="text-[12px] text-muted-foreground w-14 text-right font-mono">
+							<span class="text-fs-meta text-muted-foreground min-w-14 whitespace-nowrap text-right font-mono">
 								{stats.obtained}/{stats.total} ({stats.pct}%)
 							</span>
 						</div>
@@ -200,14 +205,18 @@
 								{@const prog = getPieceProgress(piece.id)}
 								{@const badge = typeBadge(piece.type)}
 
-								<div class="flex items-center gap-2 px-3 py-1.5 border-b border-border/50 last:border-b-0 {prog.obtained ? 'opacity-60' : ''}">
+								<div class="treasure-row flex items-center gap-2 px-3 py-1.5 border-b border-border/50 last:border-b-0 {prog.obtained ? 'opacity-60' : ''}">
 									<!-- Checkbox -->
 									<button
 										onclick={() => handleToggleObtained(piece.id, treasure.id)}
-										class="w-4 h-4 flex items-center justify-center rounded border {prog.obtained ? 'bg-primary border-primary text-primary-foreground' : 'border-border hover:border-primary'} transition-colors flex-shrink-0"
+										onblur={() => arm.disarm()}
+										class="min-h-4 flex items-center justify-center rounded border {armedPieceId === piece.id ? 'px-1 whitespace-nowrap text-fs-meta font-bold border-destructive text-destructive' : prog.obtained ? 'w-4 h-4 bg-primary border-primary text-primary-foreground' : 'w-4 h-4 border-border hover:border-primary'} transition-colors shrink-0"
 										title={prog.obtained ? m.treasure_unmark_obtained() : m.treasure_mark_obtained()}
+										aria-label={armedPieceId === piece.id ? m.treasure_unmark_armed() : prog.obtained ? m.treasure_unmark_obtained() : m.treasure_mark_obtained()}
 									>
-										{#if prog.obtained}
+										{#if armedPieceId === piece.id}
+											{m.treasure_unmark_armed()}
+										{:else if prog.obtained}
 											<svg viewBox="0 0 24 24" class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
 												<polyline points="20 6 9 17 4 12"></polyline>
 											</svg>
@@ -216,16 +225,16 @@
 
 									<!-- Piece Icon -->
 									{#if piece.image}
-										<img src={"/" + piece.image} alt="" class="w-8 h-8 object-contain flex-shrink-0 icon-frame" />
+										<img src={"/" + piece.image} alt="" class="w-8 h-8 object-contain shrink-0 icon-frame" />
 									{/if}
 
 									<!-- Piece Name -->
-									<span class="text-[12.5px] flex-1 min-w-0 truncate {prog.obtained ? 'line-through text-muted-foreground' : 'text-foreground'}">
+									<span class="treasure-name text-fs-body flex-1 min-w-0 truncate {prog.obtained ? 'line-through text-muted-foreground' : 'text-foreground'}">
 										{piece.name}
 									</span>
 
 									<!-- Zone -->
-									<span class="text-[12px] text-muted-foreground flex-shrink-0 w-28 truncate text-right" title={piece.zone}>
+									<span class="treasure-zone text-fs-meta text-muted-foreground shrink-0 w-44 truncate text-right" title={piece.zone}>
 										{piece.zone}
 									</span>
 
@@ -238,37 +247,37 @@
 											value={prog.hoursSpent || ""}
 											placeholder="0"
 											oninput={(e) => handleHoursChange(piece.id, treasure.id, e.currentTarget.value)}
-											class="w-14 bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-[12px] font-mono text-center focus:outline-none focus:ring-1 focus:ring-primary no-spinner flex-shrink-0"
+											class="w-14 bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-fs-body font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner shrink-0"
 										/>
-										<span class="text-[12px] text-muted-foreground flex-shrink-0">{m.treasure_hours_suffix()}</span>
+										<span class="text-fs-meta text-muted-foreground shrink-0">{m.treasure_hours_suffix()}</span>
 									{:else}
-										<span class="w-14 flex-shrink-0"></span>
-										<span class="text-[12px] text-muted-foreground flex-shrink-0 w-1.5"></span>
+										<span class="treasure-spacer w-14 shrink-0"></span>
+										<span class="treasure-spacer text-fs-meta text-muted-foreground shrink-0 w-1.5"></span>
 									{/if}
 
 									<!-- Type Badge -->
-									<span class="px-1.5 py-0.5 text-[10.5px] font-bold rounded flex-shrink-0 {badge.classes}">
+									<span class="px-1.5 py-0.5 text-fs-body font-bold rounded shrink-0 {badge.classes}">
 										{badge.label()}
 									</span>
 
 									<!-- Obtained Date -->
 									{#if prog.obtained && prog.obtainedDate}
-										<span class="text-[10.5px] text-muted-foreground flex-shrink-0 w-16 text-right">
+										<span class="text-fs-meta text-muted-foreground shrink-0 w-16 text-right">
 											{prog.obtainedDate}
 										</span>
 									{:else}
-										<span class="w-16 flex-shrink-0"></span>
+										<span class="treasure-spacer w-16 shrink-0"></span>
 									{/if}
 								</div>
 							{/each}
 
 							<!-- Card Footer Stats -->
-							<div class="flex items-center justify-center gap-4 px-3 py-1.5 bg-secondary/30 text-[12px] text-muted-foreground">
+							<div class="flex items-center justify-center gap-4 px-3 py-1.5 bg-secondary/30 text-fs-meta text-muted-foreground">
 								<span>{m.treasure_footer_total({ hours: stats.totalHours.toFixed(1) })}</span>
-								<span class="text-border">|</span>
+								<span class="text-[color:var(--ink-faint)]">|</span>
 								<span>{m.treasure_footer_avg({ hours: stats.avgHours.toFixed(1) })}</span>
 								{#if stats.obtained < stats.total && stats.obtained > 0}
-									<span class="text-border">|</span>
+									<span class="text-[color:var(--ink-faint)]">|</span>
 									<span>{m.treasure_footer_remaining({ hours: stats.remaining.toFixed(0) })}</span>
 								{/if}
 							</div>
@@ -281,9 +290,24 @@
 
 	<!-- Empty State (when no treasures loaded but not loading) -->
 	{#if $treasureDataStore && $treasureDataStore.treasures.length === 0}
-		<div class="text-center py-8 text-muted-foreground text-[12.5px]">
-			<p class="text-2xl mb-1">💎</p>
+		<div class="text-center py-8 text-muted-foreground text-fs-meta">
 			<p>{m.treasure_no_data()}</p>
 		</div>
 	{/if}
 </div>
+
+<style>
+	/* Narrow pane (378 CSS px): stats 2x2, header's progress on its own line, piece rows
+	   wrap to two lines (name, then zone / hours / type / date). Shared breakpoint 460. */
+	.treasure-root { container-type: inline-size; }
+	@container (max-width: 460px) {
+		.treasure-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+		.treasure-head { flex-wrap: wrap; row-gap: 4px; }
+		.treasure-progress { flex: 1 1 100%; }
+		.treasure-progress > div:first-child { flex: 1 1 auto; width: auto; }
+		.treasure-row { flex-wrap: wrap; row-gap: 2px; }
+		.treasure-name { flex: 1 1 calc(100% - 4rem); }
+		.treasure-zone { flex: 1 1 4rem; width: auto; text-align: left; }
+		.treasure-spacer { display: none; }
+	}
+</style>

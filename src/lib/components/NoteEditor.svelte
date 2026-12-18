@@ -11,13 +11,19 @@
 	deliberately no Save button and no dirty state.
 -->
 <script lang="ts">
-	import { tick } from "svelte";
+	import { tick, untrack } from "svelte";
+	import { registerPendingSave, clearPendingSave, ORDER_DRAFTS } from "$lib/services/pending-saves";
 	import { getCurrentWindow } from "@tauri-apps/api/window";
+	import { closeBlockStore } from "$lib/services/window-close";
+	import NotesUnsavedBar from "./NotesUnsavedBar.svelte";
+	import { removeItemsText } from "./note-labels";
 	import {
 		notesStore,
 		noteCategoriesStore,
 		notesLastSavedStore,
 		updateNote,
+		countNoteEdit,
+		writeNoteDraft,
 		deleteNote,
 		togglePinNote,
 		toggleTodoItem,
@@ -32,12 +38,14 @@
 		setNoteWhen,
 		addCategory,
 	} from "$lib/stores/notes";
+	import { decideFollow, FOLLOW_WAIT_MS } from "$lib/services/note-editor-follow";
 	import { settingsStore } from "$lib/stores/settings";
 	import { tickStore } from "$lib/stores/boss-timer";
 	import { MAX_TITLE_LEN, MAX_BODY_LEN, MAX_TODO_ITEMS } from "$lib/models/notes";
 	import type { Note, StickyColor } from "$lib/models/notes";
 	import { STICKY_COLORS } from "$lib/utils/sticky-colors";
 	import { dueChip, ageOf } from "$lib/utils/note-format";
+	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { getNextDailyReset } from "$lib/utils/reset";
 	import { m } from "$lib/paraglide/messages";
 
@@ -45,16 +53,49 @@
 	    until settings load and `note_editing_id` takes over. */
 	let { fallbackId = null }: { fallbackId?: string | null } = $props();
 
-	const heldId = $derived($settingsStore.note_editing_id ?? fallbackId);
-	const note = $derived<Note | null>($notesStore.find((n) => n.id === heldId) ?? null);
+	// Id of the note the editor last adopted (null before the first one). Not
+	// the held id: the two differ while a swap waits for the notes reload.
+	let syncedId = $state<string | null>(null);
 
-	// ── 4.19 · the note vanished from under us ──
-	// Only once notes have actually loaded, or a cold start would close the
-	// window before the store is populated.
-	let sawNote = $state(false);
+	const heldId = $derived($settingsStore.note_editing_id ?? fallbackId);
+	const heldNote = $derived<Note | null>($notesStore.find((n) => n.id === heldId) ?? null);
+	// While the held id points at a note this window has not loaded yet, keep
+	// showing the note being left (decideFollow: "wait") rather than nothing.
+	const note = $derived<Note | null>(
+		heldNote ?? (syncedId ? ($notesStore.find((n) => n.id === syncedId) ?? null) : null),
+	);
+
+	// ── 4.19 · the note vanished from under us / the held id moved ──
+	// Close only when the note being shown is gone while it is still the held
+	// one. A held id that is not in the store YET (a note just created in the
+	// list; settings-changed outruns the notes reload) waits, bounded.
+	// While the window is held open (its last change is not saved) it does not
+	// ask to close again by itself; once that is over, this runs again.
+	const held = $derived($closeBlockStore !== null);
+	let waitTimer: ReturnType<typeof setTimeout> | null = null;
+	function stopWaiting() {
+		if (waitTimer) {
+			clearTimeout(waitTimer);
+			waitTimer = null;
+		}
+	}
 	$effect(() => {
-		if (note) sawNote = true;
-		else if (sawNote) void getCurrentWindow().close();
+		const action = decideFollow({ heldId, heldPresent: heldNote !== null, shownId: syncedId });
+		if (action === "close") {
+			stopWaiting();
+			if (!held) void getCurrentWindow().close();
+		} else if (action === "wait") {
+			// Drafts inside their 400ms window belong to the note being left.
+			untrack(flushDraftsIntoLeaving);
+			if (!waitTimer && !held) {
+				waitTimer = setTimeout(() => {
+					waitTimer = null;
+					void getCurrentWindow().close();
+				}, FOLLOW_WAIT_MS);
+			}
+		} else {
+			stopWaiting();
+		}
 	});
 
 	// ── Local field mirrors ──
@@ -64,15 +105,18 @@
 	let titleDraft = $state("");
 	let bodyDraft = $state("");
 	let tagDraft = $state("");
-	let syncedId = $state<string | null>(null);
-
 	let titleEl: HTMLInputElement | null = $state(null);
 	let bodyEl: HTMLTextAreaElement | null = $state(null);
 
 	$effect(() => {
-		const n = note;
+		const n = heldNote;
 		if (!n || n.id === syncedId) return;
-		// Swapped onto a different note — adopt its values wholesale.
+		// Swapped onto a different note (another window changed
+		// note_editing_id). Drafts still inside their 400ms debounce belong
+		// to the note being left: write them there before adopting the new one.
+		// untrack: this effect depends on the held note only, not on the drafts.
+		untrack(flushDraftsIntoLeaving);
+		// Adopt the new note's values wholesale.
 		syncedId = n.id;
 		titleDraft = n.title ?? "";
 		bodyDraft = n.body ?? "";
@@ -90,21 +134,55 @@
 	});
 
 	// ── Debounced write-back (4.15) ──
+	// While a flush waits, the exit path can run it early (pending-saves,
+	// drafts before the notes store write they feed).
+	const DRAFTS_KEY = "note-editor:drafts";
 	let flushTimer: ReturnType<typeof setTimeout> | null = null;
 	function scheduleFieldFlush() {
+		countNoteEdit();
 		if (flushTimer) clearTimeout(flushTimer);
 		flushTimer = setTimeout(() => {
 			flushTimer = null;
+			clearPendingSave(DRAFTS_KEY);
 			flushFields();
 		}, 400);
+		registerPendingSave(
+			DRAFTS_KEY,
+			() => {
+				if (flushTimer) {
+					clearTimeout(flushTimer);
+					flushTimer = null;
+				}
+				flushFields();
+			},
+			ORDER_DRAFTS,
+			// "Clear All Data" in the main window: drop the draft, do not write it.
+			() => {
+				if (flushTimer) {
+					clearTimeout(flushTimer);
+					flushTimer = null;
+				}
+			},
+		);
+	}
+	/** Write drafts still inside their debounce into the note being left. */
+	function flushDraftsIntoLeaving() {
+		if (!flushTimer || !syncedId) return;
+		const leaving = $notesStore.find((x) => x.id === syncedId);
+		clearTimeout(flushTimer);
+		flushTimer = null;
+		clearPendingSave(DRAFTS_KEY);
+		if (leaving) flushFieldsInto(leaving);
 	}
 	function flushFields() {
 		const n = note;
-		if (!n) return;
+		if (n) flushFieldsInto(n);
+	}
+	function flushFieldsInto(n: Note) {
 		const patch: Partial<Note> = {};
 		const title = titleDraft.slice(0, MAX_TITLE_LEN);
 		// 4.3 — the title may be emptied here, so this writes through
-		// updateNote rather than setNoteTitle (which refuses empty on purpose).
+		// writeNoteDraft rather than setNoteTitle (which refuses empty on purpose).
 		if (title !== n.title) patch.title = title;
 		const body = bodyDraft.slice(0, MAX_BODY_LEN);
 		if (n.body !== undefined || body) {
@@ -113,7 +191,7 @@
 		// 4.14 — one tag, and empty means null rather than "".
 		const tag = tagDraft.trim().replace(/^#+/, "") || null;
 		if (tag !== n.tag) patch.tag = tag;
-		if (Object.keys(patch).length > 0) updateNote(n.id, patch);
+		if (Object.keys(patch).length > 0) writeNoteDraft(n.id, patch);
 	}
 
 	function autogrow() {
@@ -268,7 +346,7 @@
 	const atItemCap = $derived(itemCount >= MAX_TODO_ITEMS);
 
 	// ── Reminder time (4.10 / 4.11) ──
-	const chip = $derived(note ? dueChip(note, $tickStore) : null);
+	const chip = $derived(note ? dueChip(note, $tickStore, getCurrentLocale()) : null);
 
 	/** `HH:MM` for the time field, empty when no time is set. */
 	const timeFieldValue = $derived.by(() => {
@@ -403,12 +481,14 @@
 	}
 
 	function handleClose() {
-		// flushNotes() runs in the route's close handler (4.16); flush the
-		// field drafts into the store first so it has something to write.
+		// The close request saves the notes (4.16, services/window-close.ts);
+		// flush the field drafts into the store first so it has something to
+		// write.
 		if (flushTimer) {
 			clearTimeout(flushTimer);
 			flushTimer = null;
 		}
+		clearPendingSave(DRAFTS_KEY);
 		flushFields();
 		void getCurrentWindow().close();
 	}
@@ -422,14 +502,15 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="editor" role="region" aria-label={m.note_editor_title()}>
-	{#if note}
-		<!-- Header -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div class="ed-head" onmousedown={startDrag}>
-			<span class="drag-dots" aria-hidden="true">
-				{#each Array(6) as _}<span class="dot"></span>{/each}
-			</span>
-			<span class="ed-title">{m.note_editor_title()}</span>
+	<!-- Header. There also without a note (deleted, but the window is held open
+	     because that is not saved), so the window always has its ✕. -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div class="ed-head" onmousedown={startDrag}>
+		<span class="drag-dots" aria-hidden="true">
+			{#each Array(6) as _}<span class="dot"></span>{/each}
+		</span>
+		<span class="ed-title">{m.note_editor_title()}</span>
+		{#if note}
 			<span class="ed-stamp">{m.note_edited_ago({ ago: ageOf(note.updated, $tickStore) })}</span>
 			<button
 				type="button"
@@ -438,15 +519,19 @@
 				title={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()}
 				aria-pressed={note.pinned}
 			>{note.pinned ? "✦" : "✧"}</button>
-			<button
-				type="button"
-				class="head-btn"
-				onclick={handleClose}
-				title={m.chrome_titlebar_close_title()}
-				aria-label={m.chrome_titlebar_close_title()}
-			>✕</button>
-		</div>
+		{/if}
+		<button
+			type="button"
+			class="head-btn"
+			onclick={handleClose}
+			title={m.chrome_titlebar_close_title()}
+			aria-label={m.chrome_titlebar_close_title()}
+		>✕</button>
+	</div>
 
+	<NotesUnsavedBar />
+
+	{#if note}
 		<!-- Title -->
 		<input
 			bind:this={titleEl}
@@ -533,7 +618,7 @@
 						<div class="sec-head">
 							<span class="sec-eyebrow">{m.note_section_checklist()}</span>
 							{#if confirmingRemoveSection === "checklist"}
-								<span class="confirm-text">{m.note_remove_section_confirm({ count: itemCount })}</span>
+								<span class="confirm-text">{removeItemsText(itemCount)}</span>
 								<button type="button" class="confirm-yes" onclick={() => removeSection("checklist")}>{m.note_remove_confirm_yes()}</button>
 								<button type="button" class="confirm-no" onclick={() => (confirmingRemoveSection = null)}>{m.note_remove_confirm_no()}</button>
 							{:else}
@@ -711,11 +796,11 @@
 		border-radius: 50%;
 	}
 	.ed-title {
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		flex: 1;
 	}
 	.ed-stamp {
-		font: 400 12px 'IBM Plex Mono', monospace;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
 		color: var(--ink-faint);
 	}
 	.head-btn {
@@ -728,7 +813,7 @@
 		border-radius: 6px;
 		background: transparent;
 		color: var(--eyebrow-ink);
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		cursor: pointer;
 	}
 	.head-btn-on { color: var(--teal); }
@@ -742,10 +827,10 @@
 		border: none;
 		outline: none;
 		background: transparent;
-		font: 600 16px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-title)/var(--lh-title) 'IBM Plex Sans', sans-serif;
 		color: var(--ink);
 	}
-	.ed-title-input::placeholder { color: #a39d92; font-weight: 500; }
+	.ed-title-input::placeholder { color: var(--ink-faint); font-weight: var(--fw-body); }
 
 	/* ── Meta row ── */
 	.ed-meta {
@@ -765,7 +850,7 @@
 		border: none;
 		border-radius: 999px;
 		background: var(--chip);
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-mid);
 		cursor: pointer;
 	}
@@ -799,7 +884,7 @@
 		border: none;
 		border-radius: 6px;
 		background: transparent;
-		font: 500 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink);
 		text-align: left;
 		cursor: pointer;
@@ -818,7 +903,7 @@
 		border: none;
 		outline: none;
 		background: transparent;
-		font: 500 12.5px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink);
 	}
 
@@ -829,7 +914,7 @@
 		padding: 3px 9px;
 		border-radius: 999px;
 		background: var(--chip);
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-mid);
 	}
 	.tag-hash { color: var(--ink-faint); }
@@ -837,13 +922,13 @@
 		border: none;
 		outline: none;
 		background: transparent;
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-mid);
 		min-width: 4ch;
 	}
 	.ed-saved {
 		margin-left: auto;
-		font: 400 12px 'IBM Plex Mono', monospace;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
 		color: var(--ink-faint);
 	}
 
@@ -863,12 +948,12 @@
 		border: none;
 		outline: none;
 		background: transparent;
-		font: 400 13px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		line-height: 1.5;
 		color: var(--ink);
 		overflow: hidden;
 	}
-	.ed-body-input::placeholder { color: #a39d92; }
+	.ed-body-input::placeholder { color: var(--ink-faint); }
 
 	.ed-section {
 		display: flex;
@@ -883,13 +968,13 @@
 		gap: 7px;
 	}
 	.sec-eyebrow {
-		font: 600 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-title) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		color: var(--eyebrow-ink);
 		flex: 1;
 	}
 	.sec-count {
-		font: 400 12px 'IBM Plex Mono', monospace;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
 		color: var(--ink-faint);
 	}
 	.sec-x,
@@ -903,7 +988,7 @@
 		border-radius: 50%;
 		background: transparent;
 		color: var(--ink-faint);
-		font-size: 12px;
+		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		cursor: pointer;
 		flex: none;
 	}
@@ -911,7 +996,7 @@
 	.item-x:hover { color: var(--ink); background: var(--chip); }
 
 	.confirm-text {
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--rust-deep);
 		flex: 1;
 	}
@@ -919,12 +1004,12 @@
 	.confirm-no {
 		border: none;
 		background: transparent;
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		cursor: pointer;
 		padding: 2px 6px;
 		border-radius: 6px;
 	}
-	.confirm-yes { color: var(--rust); }
+	.confirm-yes { color: var(--rust-ink); }
 	.confirm-yes:hover { background: var(--rust-tint); }
 	.confirm-no { color: var(--ink-muted); }
 	.confirm-no:hover { background: var(--chip); }
@@ -943,7 +1028,7 @@
 	.item-dragging { opacity: 0.45; }
 	.item-handle {
 		color: #c8c2b6;
-		font-size: 12px;
+		font-size: var(--fs-body);
 		cursor: grab;
 		flex: none;
 		line-height: 1;
@@ -961,7 +1046,7 @@
 		justify-content: center;
 		background: transparent;
 		color: #fff;
-		font-size: 12px;
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		cursor: pointer;
 	}
 	.box-done {
@@ -974,12 +1059,12 @@
 		border: none;
 		outline: none;
 		background: transparent;
-		font: 400 13px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--ink);
 	}
-	.item-input::placeholder { color: #a39d92; }
+	.item-input::placeholder { color: var(--ink-faint); }
 	.item-struck {
-		color: #a39d92;
+		color: var(--ink-faint);
 		text-decoration: line-through;
 	}
 	.item-x { opacity: 0; transition: opacity 0.15s; }
@@ -990,15 +1075,15 @@
 		border: none;
 		background: transparent;
 		padding: 2px 0;
-		font: 400 13px 'IBM Plex Sans', sans-serif;
-		color: #a39d92;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
+		color: var(--ink-faint);
 		cursor: pointer;
 	}
 	.item-add:hover { color: var(--teal); }
 	.items-max {
 		margin-left: 22px;
-		font: 400 12px 'IBM Plex Sans', sans-serif;
-		color: #a39d92;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
+		color: var(--ink-faint);
 	}
 
 	/* ── Reminder ── */
@@ -1012,12 +1097,12 @@
 		border: 1px solid var(--card-border);
 		border-radius: 7px;
 		background: var(--card-bg);
-		font: 500 13px 'IBM Plex Mono', monospace;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		color: var(--ink);
 	}
 	.time-input:focus { outline: none; border-color: var(--teal); }
 	.day-label {
-		font: 400 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-muted);
 	}
 	.preset-row {
@@ -1030,7 +1115,7 @@
 		border: none;
 		border-radius: 999px;
 		background: var(--chip);
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-mid);
 		cursor: pointer;
 	}
@@ -1040,13 +1125,13 @@
 	.pill {
 		padding: 2px 8px;
 		border-radius: 999px;
-		font: 600 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		white-space: nowrap;
 	}
 	.pill-due { background: var(--teal-tint); color: var(--teal); }
 	.pill-overdue {
 		background: var(--rust-tint);
-		color: var(--rust);
+		color: var(--rust-ink);
 		border: 1px solid var(--rust-tint-border);
 	}
 
@@ -1061,8 +1146,8 @@
 		background: var(--row);
 	}
 	.add-label {
-		font: 600 10.5px 'IBM Plex Sans', sans-serif;
-		letter-spacing: 0.10em;
+		font: var(--fw-title) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
+		letter-spacing: var(--ls-eyebrow);
 		color: var(--eyebrow-ink);
 	}
 	.add-chip {
@@ -1070,14 +1155,14 @@
 		border: 1px solid var(--card-border);
 		border-radius: 999px;
 		background: var(--card-bg);
-		font: 500 12px 'IBM Plex Sans', sans-serif;
+		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-mid);
 		cursor: pointer;
 	}
 	.add-chip:hover { border-color: var(--teal); color: var(--teal); }
 	.add-nothing {
-		font: 400 12px 'IBM Plex Sans', sans-serif;
-		color: #a39d92;
+		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
+		color: var(--ink-faint);
 	}
 	.del-confirm { flex: none; }
 	.del-btn {
@@ -1090,8 +1175,8 @@
 		border: none;
 		border-radius: 6px;
 		background: transparent;
-		color: var(--rust);
-		font-size: 12px;
+		color: var(--rust-ink);
+		font-size: var(--fs-body); line-height: var(--lh-body);
 		cursor: pointer;
 		flex: none;
 	}
