@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="36" viewBox="0 0 960 36" fill="none">
+  <defs>
+    <linearGradient id="brass">
+      <stop stop-color="#BD914D" stop-opacity="0"/>
+      <stop offset=".35" stop-color="#BD914D"/>
+      <stop offset=".65" stop-color="#BD914D"/>
+      <stop offset="1" stop-color="#BD914D" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path d="M0 18H445M515 18H960" stroke="url(#brass)" stroke-width="1.5"/>
+  <g stroke="#BC904A">
+    <circle cx="480" cy="18" r="11"/>
+    <path d="M480 1L484 14L497 18L484 22L480 35L476 22L463 18L476 14Z" fill="#204340"/>
+    <path d="M480 3V33M465 18H495"/>
+    <path d="M445 18L450 15L455 18L450 21Z M505 18L510 15L515 18L510 21Z" fill="#BD914D"/>
+  </g>
+</svg>

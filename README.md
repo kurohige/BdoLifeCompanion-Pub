@@ -1,61 +1,81 @@
-# BDO Life Companion
+<h1 align="center">BDO Life Companion</h1>
 
-Plan a barter run, find fishing spots, check recipes against your inventory and track your earnings in a desktop overlay for **Black Desert Online**.
+<p align="center">
+  <strong>Plan your next voyage, find a fishing spot and see what your workshops can make.</strong><br>
+  A portable desktop companion for Black Desert Online · Windows x64 · English &amp; Español
+</p>
 
-> **This is a companion tool, not a cheat.** You enter almost everything yourself. No automation, no memory reading, no injection, no input sent to the game. The one exception is an optional loot reader that reads a part of your screen you outline yourself (see [Is This Safe?](#is-this-safe)). Just a window sitting next to your game.
+<p align="center">
+  <a href="https://github.com/kurohige/BdoLifeCompanion-Pub/releases/latest"><strong>Download for Windows</strong></a> &nbsp; ◆ &nbsp;
+  <a href="USER-GUIDE.md">User guide</a> &nbsp; ◆ &nbsp;
+  <a href="CHANGELOG.md">Release notes</a> &nbsp; ◆ &nbsp;
+  <a href="https://github.com/kurohige/BdoLifeCompanion-Pub/issues">Report an issue</a>
+</p>
 
----
+![Expanded 3D world map showing four planned barter stops and island markers along the coast](Screenshots/v2.10.0/sailing.png)
 
-## Download
+<p align="center"><em>Routes in 3D · Select islands in sailing order and keep the map open on a second monitor.</em></p>
 
-- [GitHub Releases](https://github.com/kurohige/BdoLifeCompanion-Pub/releases) — Portable `.zip`, no installer needed
+## Get started
 
-Extract the whole ZIP and run the `.exe`. Keep the `map/` folder beside it for Routes and Fishing.
+1. Download the [portable ZIP](https://github.com/kurohige/BdoLifeCompanion-Pub/releases/latest) and extract the whole folder. Keep `map/` beside the executable.
+2. Run `lifeskill-companion-by-jhidal.exe`. The app is unsigned, so Windows may display a SmartScreen warning.
+3. In **Settings → Game**, choose **Server Region** for boss alerts and **Market Region** for prices. Both support NA, EU, SEA, SA and MENA. The MENA boss schedule currently assumes UTC+3.
 
-The Windows build is unsigned and may trigger a SmartScreen warning. Use the official release link above. The source repository excludes game assets and map data.
+**Upgrading?** Close the app and back up your old `data/` folder. Extract the new release separately, replace its sample `data/` with your backup and keep the new `map/`.
 
-For a walkthrough of first launch and features, check the [User Guide](USER-GUIDE.md).
+**You control the game.** The companion sends no inputs to BDO. You enter your own data or start the [optional loot reader](#is-this-safe) for a screen area you select.
 
----
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## What's new in v2.10.0
 
-- **Plan a sailing route.** Switch between 2D and 3D, select **Plan route** and click islands in sailing order. Expand the map or move it to a second monitor while you record trades.
-- **Find a fishing spot.** Search for a fish to highlight its zones, or pick a spot to compare rod and harpoon catches. Some sightings have no known rate, and most individual fish rates are player estimates.
-- **Use your regional marketplace.** SA and MENA join NA, EU and SEA for Central Market prices in Crafting, Grinding and Hunting. Choose your market separately from your boss schedule. MENA boss times currently assume UTC+3.
-- **Choose a theme.** Modern Gold brings a new look to the dashboard, inventory and widgets. Pick Parchment, Dark or Follow Windows in **Settings → General → Display**.
+Explore 2D and 3D maps, look up fish by zone and check SA and MENA market prices. Modern Gold brings light and dark themes to the main window, maps and widgets. [See the changes, known issues and upcoming work](CHANGELOG.md#v2100--2026-12-21).
 
-**Also new since v2.8** — [v2.9.0](CHANGELOG.md#v290--2026-12-18) added Furniture and Processing. Set your workshop levels to see what you can make, search recipes by substitute ingredients and expand a plan down to raw materials. In v2.10.0, Floor Carpet shows both possible results because the source doesn't identify which one you'll get.
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## Screenshots
 
-### Bartering Routes (v2.6.0)
+These v2.10.0 previews use sample data. Select any screenshot to view it at full size.
 
-A spatial map of all 90 official barter destinations rendered over the in-game sea map. Click any island to log a trade; the parley bar tracks spend; finishing a route auto-syncs the delivered tier counts into your inventory.
+### Fishing and sailing
 
-![Bartering Routes](Screenshots/Barteringroute.png)
+Search for a fish to highlight its waters, or select a zone to compare catches. Some sightings have no known rate, and most individual fish rates are player estimates. For your next ship upgrade, compare Carrack paths and check the materials you still need.
 
-### Crafting & Planner
+| Find Surfperch by zone | Plan a Carrack upgrade |
+|:---:|:---:|
+| ![Surfperch search with the selected zone and its catch breakdown](Screenshots/v2.10.0/surfperch.png) | ![Carrack Advance upgrade materials with owned and required quantities](Screenshots/v2.10.0/carrack.png) |
 
-| Recipe browser | Crafting planner |
-|---|---|
-| ![Recipe browser](Screenshots/recipe.png) | ![Crafting planner](Screenshots/CraftingPlanner.png) |
+### From recipe to workshop
 
-### Bartering Inventory & Grinding Tracker
+Search by ingredient, check substitutes and expand a plan down to raw materials. For furniture, set your workshop levels and filter recipes to the houses you own.
 
-| Barter inventory | Grinding tracker |
-|---|---|
-| ![Barter inventory](Screenshots/BarteringInventory.png) | ![Grinding tracker](Screenshots/tracker-grinding.png) |
+| Balenos Meal ingredients | Where to craft an Alchemist's Lamp |
+|:---:|:---:|
+| ![Balenos Meal recipe showing five ingredients and stock counts](Screenshots/v2.10.0/balenos-meal.png) | ![Alchemist's Lamp recipe with materials and eligible workshops](Screenshots/v2.10.0/furniture.png) |
 
-### Dashboard & Settings
+### Workshops and earnings
 
-| Profit dashboard | Settings |
-|---|---|
-| ![Profit dashboard](Screenshots/ProfitDashboard.png) | ![Settings](Screenshots/Settings.png) |
+Set each house's workshop level once. After a session, compare earnings from Bartering, Grinding, Hunting and Crafting over the same period.
 
----
+| My workshops | Earnings by activity |
+|:---:|:---:|
+| ![Workshop levels grouped by region and house](Screenshots/v2.10.0/workshops.png) | ![Dashboard with silver earned by activity and recent sessions](Screenshots/v2.10.0/earnings.png) |
 
-## What It Does
+### One layout, two themes
+
+Under **Settings → General → Display**, choose **Parchment**, **Dark** or **Follow Windows**. Detached maps and notes follow the same setting.
+
+| Parchment | Dark |
+|:---:|:---:|
+| ![Display controls in the light Parchment theme](Screenshots/v2.10.0/parchment.png) | ![The same display controls in the Dark theme](Screenshots/v2.10.0/dark.png) |
+
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
+
+## Feature reference
+
+<details>
+<summary><strong>Crafting, inventory and Central Market</strong></summary>
 
 ### Crafting
 
@@ -73,6 +93,11 @@ A spatial map of all 90 official barter destinations rendered over the in-game s
 ### Central Market
 
 Select **Settings → Game → Market Region**, then click **Refresh prices**. If your previous selection fell back to NA, choose your region again. Switching markets clears fetched prices in Grinding and Hunting while keeping manual prices, loot counts and elapsed time. Only priced items count toward totals. Saved sessions keep their original values.
+
+</details>
+
+<details>
+<summary><strong>Fishing, grinding, bartering and hunting</strong></summary>
 
 ### Fishing
 
@@ -97,6 +122,11 @@ Search by fish or select a zone on the map. A fish's share within a catch group 
 
 - **Hunting Tracker** — Session tracking with mastery, matchlock, and butchering knife fields, for 5 hunting spots.
 
+</details>
+
+<details>
+<summary><strong>Weekly tasks, dashboard, timers and notes</strong></summary>
+
 ### Weekly Tasks
 
 - **Altar of Blood** — Track your weekly progress across 24 stages with AP/DP requirements, boss stage highlighting, and first-clear reward tracking. Resets on Sunday 00:00 UTC.
@@ -113,6 +143,11 @@ Search by fish or select a zone on the map. A fish's share within a catch group 
 ### Scratchpad
 
 - **Notes, checklists and reminders** in their own always-on-top window. `Ctrl+N` opens it inside the app and `Ctrl+Alt+N` brings it forward from any program. Reminders understand a time, such as `/remind in 20m feed the horse`.
+
+</details>
+
+<details>
+<summary><strong>Saving, overlay modes, themes and languages</strong></summary>
 
 ### Safe Saving
 
@@ -142,11 +177,13 @@ The UI is available in **English** and **Spanish** (Settings → Display → "Id
 
 > Recipe names, item names, boss names, and grinding spot names remain in English (they're tied to the underlying game data). UI chrome — every label, button, tab, tooltip, toast, confirmation — is what gets translated.
 
----
+</details>
+
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## Is This Safe?
 
-**Yes.** This app:
+BDO Life Companion runs in its own window. It works within these limits.
 
 - Does **not** read the game's memory, attach to its process, or inspect its network traffic
 - Does **not** inject DLLs or modify game files
@@ -154,9 +191,7 @@ The UI is available in **English** and **Spanish** (Settings → Display → "Id
 - Does **not** connect to your game account
 - Does **not** collect any personal data
 
-It's a standalone window that sits next to your game. You type in your own numbers.
-
-**The one exception: the optional loot reader.** If you choose to use it, it reads a part of your screen, within these limits:
+**Optional loot reader** If you choose to use it, it reads a part of your screen, within these limits:
 
 - **You draw the area.** You outline your own loot log with a rectangle; the app never looks for game elements by itself.
 - **You start and stop it.** It reads only while you have it running, and `Ctrl+Shift+End` stops it at once from anywhere.
@@ -164,9 +199,12 @@ It's a standalone window that sits next to your game. You type in your own numbe
 - **It never touches the game's process.** To skip reading while another app is in front, it checks only the title of the window in front.
 - **It explains itself first.** A notice explains these limits the first time, and you must accept it before the reader can start.
 
-The source code is public so you can verify this yourself. The Rust backend handles file I/O for saving your data locally — nothing leaves your machine except optional market price lookups to the BDO Central Market API (the same public API the game's marketplace uses).
+Your logs, notes and settings are stored locally. **Refresh prices** requests item prices from the Central Market for your selected region.
 
 ---
+
+<details>
+<summary><strong>For developers · Tech stack and build instructions</strong></summary>
 
 ## Tech Stack
 
@@ -181,7 +219,7 @@ The source code is public so you can verify this yourself. The Rust backend hand
 
 The portable app runs locally. Routes and Fishing read the map files bundled in the ZIP.
 
----
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## Building from Source
 
@@ -203,7 +241,9 @@ npm run tauri build   # Production build
 
 > **Note**: The public repo contains source code only. Game data assets (recipe databases, item images, spot icons) are not included due to their origin from game resources. The portable release includes everything you need.
 
----
+</details>
+
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## Links
 
@@ -211,7 +251,7 @@ npm run tauri build   # Production build
 - [User Guide](USER-GUIDE.md) — Installation, first launch, and feature walkthrough
 - [GitHub Issues](https://github.com/kurohige/BdoLifeCompanion-Pub/issues) — Bug reports and feature requests
 
----
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## Credits and thanks
 
@@ -224,7 +264,7 @@ Special thanks to the people who collected, checked and shared the data behind t
 
 Black Desert Online and its game assets belong to Pearl Abyss. The public source tree excludes the game assets and map datasets.
 
----
+<p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
 ## License
 
