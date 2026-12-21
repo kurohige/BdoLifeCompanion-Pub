@@ -7,6 +7,7 @@
 import { writable } from "svelte/store";
 import type { CarrackVariant, RecipeCategory } from "$lib/models";
 import type { ShipStatsTierKey } from "$lib/models/bartering";
+import type { SavedView } from "$lib/models/world-map";
 import { DEFAULT_FURNITURE_FILTER, type FurnitureFilter } from "$lib/services/furniture-filter";
 import { DEFAULT_PROCESSING_FILTER, type ProcessingFilter } from "$lib/services/processing-browse";
 import type { ListPlace } from "$lib/services/list-place";
@@ -19,6 +20,26 @@ export const barterSubTabStore = writable<BarterSubTab>("routes");
 /** Time-window filter for the Bartering → Logs list: ALL / TODAY / WEEK / MONTH. */
 export type BarterLogsRange = "all" | "today" | "week" | "month";
 export const barterLogsRangeStore = writable<BarterLogsRange>("all");
+/** Routes map: the 2D map or the 3D view (shown only when the map folder has heights). Session only, 2D at launch. */
+export type BarterMapView = "2d" | "3d";
+export const barterMapViewStore = writable<BarterMapView>("2d");
+// The Routes map | ledger split is a persisted setting (`barter_ledger_px`): see services/barter-ledger-split.ts.
+
+// ── Fishing tab (all session only: nothing here is written to disk) ──
+/** The fish search box's text. */
+export const fishingSearchStore = writable("");
+/** The selected fish by game item id (an id the data no longer has is cleared on load). */
+export const fishingFishStore = writable<number | null>(null);
+/** The open zone by its colour key ("#rrggbb"), so a rebuild cannot point at the wrong zone. */
+export const fishingOpenZoneStore = writable<string | null>(null);
+/** The fish card's zone list: all rows (true) or the first eight. */
+export const fishingListExpandedStore = writable(false);
+/** The fish card folded to one line. `null` = the user has not chosen: folded only on a narrow window. */
+export const fishingCardFoldedStore = writable<boolean | null>(null);
+/** Fishing map: 2D or 3D (the switch shows only when the map folder has heights). Session only, 2D at launch, as Routes. */
+export const fishingMapViewStore = writable<BarterMapView>("2d");
+/** The camera per mode, saved when the view unmounts and given back as `startView`. */
+export const fishingViewStore = writable<{ "2d": SavedView | null; "3d": SavedView | null }>({ "2d": null, "3d": null });
 
 // ── Ship Progress pane (Bartering → Ships) ──
 /** Which Carrack/Panokseon path the user is looking at. */

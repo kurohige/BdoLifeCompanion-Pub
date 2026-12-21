@@ -40,7 +40,7 @@
 
 	.btn-primary {
 		background: var(--teal);
-		color: #ffffff;
+		color: hsl(var(--primary-foreground));
 		font-weight: var(--fw-strong);
 	}
 	.btn-primary:hover { filter: brightness(1.08); }
@@ -65,7 +65,7 @@
 	.btn-danger {
 		background: transparent;
 		color: var(--rust);
-		border-color: #eccfc8;
+		border-color: var(--danger-border, #eccfc8);
 	}
 	.btn-danger:hover { background: var(--rust-tint); }
 

@@ -79,8 +79,8 @@
 
 <div class="space-y-2">
 	<!-- Header: Crow Coins + Total Value -->
-	<div class="paper-card p-3 flex flex-wrap items-center justify-between gap-2">
-		<div class="flex items-center gap-3">
+	<div class="stock-summary paper-card p-3 flex flex-wrap items-center justify-between gap-2">
+		<div class="min-w-0">
 			<div>
 				<label for="crow-coins-input" class="text-fs-meta text-muted-foreground">{m.bartering_inv_crow_coins()}</label>
 				<QuantityInput
@@ -93,7 +93,7 @@
 				/>
 			</div>
 		</div>
-		<div class="text-right">
+		<div class="stock-value text-right ml-auto">
 			<p class="text-fs-meta text-muted-foreground">{m.bartering_inv_total_value()}</p>
 			<p class="text-fs-body font-mono font-bold text-foreground">{formatSilverShort(inventoryValue.total)}</p>
 		</div>
@@ -109,14 +109,15 @@
 				<!-- Tier Header (clickable to collapse) -->
 				<button
 					onclick={() => toggleTier(tier)}
-					class="w-full px-3 py-2 flex items-center justify-between hover:bg-white/[0.02] transition-colors cursor-pointer"
+					aria-expanded={!collapsed[tier]}
+					class="tier-head w-full px-3 py-2 flex flex-wrap gap-y-1 items-center justify-between hover:bg-white/[0.02] transition-colors cursor-pointer"
 				>
 					<div class="flex items-center gap-2">
 						<span class="text-fs-body {collapsed[tier] ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
 						<span class="text-fs-body font-headline font-bold {color}">{label()}</span>
 						<span class="text-fs-meta text-muted-foreground">{itemsText(tierCount)}</span>
 					</div>
-					<div class="flex gap-3 text-fs-body">
+					<div class="flex gap-3 ml-auto text-fs-body">
 						{#if tierValue > 0}
 							<span class="text-foreground font-mono">{formatSilverShort(tierValue)}</span>
 						{/if}
@@ -128,27 +129,30 @@
 					<div class="border-t">
 						{#each items as item (item.id)}
 							{@const qty = $barterInventoryStore.items[item.id] ?? 0}
-							<div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 border-l-2 {border} hover:bg-white/[0.02] transition-colors">
+							<div class="stock-row flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 border-l-2 {border} hover:bg-white/[0.02] transition-colors">
 								{#if item.image}
 									<img src="/{item.image}" alt={item.name} class="w-8 h-8 shrink-0 rounded icon-frame" />
 								{/if}
 								<span class="text-fs-body text-foreground flex-1 min-w-[9rem]">{item.name}</span>
-<div class="flex items-center gap-2 ml-auto">
-								<button
-									onclick={() => decrementItem(item.id)}
-									class="w-5 h-5 flex items-center justify-center text-fs-meta text-muted-foreground hover:text-foreground paper-input rounded"
-								>-</button>
-								<QuantityInput
-									value={qty}
-									oncommit={(digits) => handleQuantityChange(item.id, digits)}
-									fit={[4, 14]}
-									class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center min-w-0 shrink"
-								/>
-								<button
-									onclick={() => incrementItem(item.id)}
-									class="w-5 h-5 flex items-center justify-center text-fs-meta text-muted-foreground hover:text-foreground paper-input rounded"
-								>+</button>
-</div>
+								<div class="flex items-center gap-2 ml-auto max-w-full">
+									<button
+										aria-label={m.bartering_routes_qty_less() + " · " + item.name}
+										onclick={() => decrementItem(item.id)}
+										class="w-5 h-5 flex items-center justify-center text-fs-meta text-muted-foreground hover:text-foreground paper-input rounded"
+									>-</button>
+									<QuantityInput
+										aria-label={item.name}
+										value={qty}
+										oncommit={(digits) => handleQuantityChange(item.id, digits)}
+										fit={[4, 14]}
+										class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center min-w-0 shrink"
+									/>
+									<button
+										aria-label={m.bartering_routes_qty_more() + " · " + item.name}
+										onclick={() => incrementItem(item.id)}
+										class="w-5 h-5 flex items-center justify-center text-fs-meta text-muted-foreground hover:text-foreground paper-input rounded"
+									>+</button>
+								</div>
 							</div>
 						{/each}
 					</div>
@@ -161,3 +165,14 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.stock-summary { background: linear-gradient(110deg, var(--gold-wash), transparent), var(--card-bg); }
+	.stock-summary label { display: block; }
+	.stock-value p:last-child { color: var(--gold-ink); font-size: var(--fs-title); }
+	.tier-head[aria-expanded="true"] { background: var(--gold-wash); }
+	.tier-head:hover, .stock-row:is(:hover, :focus-within) { background: var(--gold-selected); }
+	.tier-head:focus-visible { outline-offset: -3px; }
+	.stock-row { overflow-wrap: anywhere; }
+	.stock-row + .stock-row { border-top: 1px solid var(--divider); }
+</style>

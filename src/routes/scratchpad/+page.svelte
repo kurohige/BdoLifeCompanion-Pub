@@ -15,6 +15,7 @@
 	import { loadNotesData, initNotesSync, flushNotes } from "$lib/stores/notes";
 	import { initSettings, settingsStore } from "$lib/stores/settings";
 	import { applyFontSettings } from "$lib/services/font-settings";
+	import { mountWindowTheme } from "$lib/services/theme";
 	import { tickStore } from "$lib/stores/boss-timer";
 	import { listenForDataClear } from "$lib/services/data-clear-sync";
 	import { listenForExitFlush } from "$lib/services/app-exit";
@@ -22,18 +23,23 @@
 	import { trackHotkeyStatus } from "$lib/services/hotkey-status";
 
 	let ready = $state(false);
-	let unfollowFont: (() => void) | null = null;
+	let unfollowAppearance: (() => void) | null = null;
+	let theme: ReturnType<typeof mountWindowTheme> | undefined;
 	let tickInterval: ReturnType<typeof setInterval> | null = null;
 
 	onMount(async () => {
+		theme = mountWindowTheme();
 		// Transparent window: only the pad's own rounded card paints.
 		document.body.classList.add("widget-mode");
 		document.documentElement.style.background = "transparent";
 
 		// Settings first (resolves + applies the locale), then notes.
 		await initSettings();
-		// Font family + Bold follow Settings live (main window owns the UI, this one only mirrors).
-		unfollowFont = settingsStore.subscribe((s) => applyFontSettings(s.font_family, s.font_bold));
+		if (!theme) return; // closed while settings were loading
+		unfollowAppearance = settingsStore.subscribe((s) => {
+			applyFontSettings(s.font_family, s.font_bold);
+			theme?.setPreference(s.theme);
+		});
 		// Subscribe first: events are not buffered, a save between the read and
 		// the subscription would be missed (see initNotesSync).
 		await initNotesSync();
@@ -62,7 +68,9 @@
 		// onDestroy also runs server-side during the prerender pass (ssr=true
 		// for this route) where no Tauri window exists — bail there.
 		if (typeof window === "undefined") return;
-		unfollowFont?.();
+		unfollowAppearance?.();
+		theme?.dispose();
+		theme = undefined;
 		if (tickInterval) clearInterval(tickInterval);
 		void flushNotes();
 	});

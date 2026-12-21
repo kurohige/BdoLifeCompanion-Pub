@@ -61,6 +61,7 @@
 		gap: 8px;
 		padding: 10px 13px;
 		background: var(--rust-tint);
+		box-shadow: inset 3px 0 var(--rust-ink);
 		border-bottom: 1px solid var(--rust-tint-border);
 	}
 	.unsaved-text {
@@ -71,12 +72,13 @@
 	}
 	.unsaved-actions {
 		display: grid;
-		grid-template-columns: 1fr 1fr;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 6px;
 	}
 	.unsaved-btn {
 		min-width: 0;
 		min-height: 30px;
+		overflow-wrap: anywhere;
 		padding: 4px 8px;
 		border: 1px solid transparent;
 		border-radius: 8px;
@@ -88,19 +90,21 @@
 		outline-offset: 1px;
 	}
 	.unsaved-save {
-		background: var(--teal);
-		color: #fff;
+		background: var(--gold-action);
+		border-color: var(--gold-trim);
+		color: var(--gold-action-ink);
 	}
-	.unsaved-save:disabled { cursor: default; }
+	.unsaved-save:hover:not(:disabled) { filter: brightness(1.08); }
+	.unsaved-save:disabled { cursor: wait; background: var(--row); color: var(--ink-muted); }
 	.unsaved-discard {
 		background: var(--card-bg);
 		border-color: var(--rust-tint-border);
 		color: var(--rust-ink);
 	}
 	.unsaved-armed {
-		background: var(--rust);
-		border-color: var(--rust);
-		color: #fff;
+		background: hsl(var(--destructive));
+		border-color: hsl(var(--destructive));
+		color: hsl(var(--destructive-foreground));
 	}
 
 	/* A pad shrunk to its smallest is about 190 px high: the buttons must stay
@@ -115,4 +119,6 @@
 			overflow: hidden;
 		}
 	}
+
+	.unsaved-discard:hover { border-color: var(--rust-ink); }
 </style>

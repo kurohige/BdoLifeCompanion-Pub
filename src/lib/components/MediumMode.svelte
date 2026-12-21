@@ -82,8 +82,9 @@
 	}
 
 	// ── Single soonest reset ──
-	type Region = "EU" | "NA" | "SEA" | "SA";
-	const NODE_WAR_HOUR: Record<Region, number> = { NA: 18, EU: 20, SEA: 21, SA: 21 };
+	type Region = "EU" | "NA" | "SEA" | "SA" | "MENA";
+	// MENA's node war hour is not known: no node war candidate there rather than a guessed hour.
+	const NODE_WAR_HOUR: Record<Region, number | null> = { NA: 18, EU: 20, SEA: 21, SA: 21, MENA: null };
 	function getNextDaily(now: Date): Date { const t = new Date(now); t.setUTCHours(0,0,0,0); t.setUTCDate(t.getUTCDate()+1); return t; }
 	function getNextWeekly(now: Date): Date { const t = new Date(now); t.setUTCHours(0,0,0,0); const d=(7-t.getUTCDay())%7||7; t.setUTCDate(t.getUTCDate()+d); return t; }
 	function getNextWar(region: Region, now: Date, lh: number, satOnly: boolean): Date {
@@ -93,10 +94,11 @@
 	const nextReset = $derived.by(() => {
 		const now = new Date($tickStore);
 		const r = ($settingsStore.server_region ?? "NA") as Region;
+		const warHour = NODE_WAR_HOUR[r] ?? null;
 		const candidates = [
 			{ label: m.medium_reset_daily(), at: getNextDaily(now) },
 			{ label: m.medium_reset_weekly(), at: getNextWeekly(now) },
-			{ label: m.medium_reset_node_war(), at: getNextWar(r, now, NODE_WAR_HOUR[r], false) },
+			...(warHour === null ? [] : [{ label: m.medium_reset_node_war(), at: getNextWar(r, now, warHour, false) }]),
 		];
 		candidates.sort((a, b) => a.at.getTime() - b.at.getTime());
 		const soonest = candidates[0];
@@ -108,13 +110,13 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div role="banner" onmousedown={startDrag} use:idleFade class="med-shell state-{spawnState}">
+<div role="banner" onmousedown={startDrag} use:idleFade class="med-shell modern-gold state-{spawnState}">
 
 	<!-- SESSION -->
 	<div class="med-card items-center">
 		<span class="med-eyebrow">{m.medium_card_session()}</span>
 		<!-- "session-ring", not "ring": that name is a Tailwind utility (a blue 3px box-shadow) -->
-		<div class="session-ring" style="background: conic-gradient(var(--teal) 0 {ringPct}%, var(--overlay-chip) {ringPct}% 100%)">
+		<div class="session-ring" style="background: conic-gradient(var(--gold-ink) 0 {ringPct}%, var(--overlay-chip) {ringPct}% 100%)">
 			<div class="ring-hole">
 				{$grindingTimerStore.isFinished ? m.medium_timer_done() : $grindingTimerDisplay}
 			</div>
@@ -195,12 +197,17 @@
 		overflow: hidden;
 		cursor: move;
 		user-select: none;
-		transition: opacity 0.4s;
+		transition: background-color 0.4s;
 	}
-	.med-shell:global(.widget-idle) { opacity: 0.55; }
-	.med-shell:global(.widget-idle) .wc-col { opacity: 0; pointer-events: none; }
+	/* Fade the frame instead of compositing text directly over the desktop. */
+	.med-shell:global(.widget-idle) {
+		background-color: color-mix(in srgb, var(--overlay-paper) 55%, transparent);
+	}
+	.med-shell:global(.widget-idle) .med-card { opacity: 0.95; }
+	.med-shell:global(.widget-idle) .wc-col:not(:focus-within) { opacity: 0; pointer-events: none; }
 
 	.med-card {
+		transition: opacity 0.4s;
 		flex: 1;
 		min-width: 0;
 		display: flex;
@@ -208,7 +215,8 @@
 		gap: 5px;
 		padding: 8px 6px;
 		background: var(--overlay-row);
-		border-left: 2px solid var(--teal);
+		border-left: 2px solid var(--gold-ink);
+		box-shadow: inset 0 0 0 1px var(--gold-line);
 		border-radius: 4px 10px 10px 4px;
 	}
 	/* Size container: when the card is too short for every line, the last kill
@@ -221,7 +229,7 @@
 		container: boss-card / size;
 	}
 	.med-card-boss.boss-soon {
-		background: #fbf1ec;
+		background: var(--widget-alert-bg, #fbf1ec);
 		border-left-color: var(--rust);
 	}
 
@@ -258,7 +266,7 @@
 		justify-content: center;
 		font: var(--fw-title) 11.5px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
-		color: var(--teal);
+		color: var(--gold-ink);
 	}
 	.place-row {
 		display: flex;
@@ -279,16 +287,16 @@
 		align-items: center;
 		gap: 4px;
 		padding: 3px 8px;
-		background: var(--overlay-chip);
+		background: var(--gold-action);
 		border: none;
 		border-radius: 6px;
-		color: var(--ink-mid);
+		color: var(--gold-action-ink);
 		font: var(--fw-strong) 11px 'IBM Plex Sans', sans-serif;
 		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
 		cursor: pointer;
 	}
-	.pause-chip:hover { filter: brightness(0.95); }
+	.pause-chip:hover { filter: brightness(1.09); }
 
 	/* ── Boss card ── */
 	.portrait-wrap {
@@ -305,7 +313,7 @@
 		border-radius: 50%;
 		overflow: hidden;
 		background: var(--overlay-chip);
-		border: 2px solid var(--teal);
+		border: 2px solid var(--gold-ink);
 	}
 	.state-amber .boss-portrait { border-color: var(--amber); }
 	.state-rust .boss-portrait { border-color: var(--rust); }
@@ -321,7 +329,7 @@
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
 		white-space: nowrap;
-		color: var(--teal);
+		color: var(--gold-ink);
 	}
 	.state-amber .boss-countdown { color: var(--amber-ink); }
 	.state-rust .boss-countdown { color: var(--rust-ink); }
@@ -366,7 +374,7 @@
 		font: var(--fw-title) 22px 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
-		color: var(--teal);
+		color: var(--gold-ink);
 	}
 	.reset-subline {
 		font: var(--fw-meta) 11px 'IBM Plex Sans', sans-serif;
@@ -384,4 +392,11 @@
 		justify-content: center;
 		transition: opacity 0.25s;
 	}
+
+	.med-shell { --focus-ring: var(--gold-ink); }
+	.wc-col { --teal: var(--gold-ink); }
+	.state-amber .med-card-boss { border-left-color: var(--amber-ink); }
+	.state-amber .boss-portrait { box-shadow: 0 0 0 1px var(--overlay-row), 0 0 0 3px var(--amber-ink); }
+	.med-card-boss.boss-soon { box-shadow: inset 0 0 0 1px var(--rust-tint-border); }
+	.med-shell:global(.widget-idle) .wc-col:focus-within { background: var(--overlay-paper); }
 </style>

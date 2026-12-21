@@ -27,15 +27,16 @@
 		type DashboardTab,
 		type TimeRange,
 	} from "$lib/services/dashboard-data";
-	import { ACTIVITY_LABELS_INLINE, formatSilverShort } from "$lib/constants/chart-theme";
+	import { type ChartPalette, ACTIVITY_LABELS_INLINE, formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatHoursMinutes } from "$lib/utils/format";
 	import { m } from "$lib/paraglide/messages";
 
 	interface Props {
+		palette: ChartPalette;
 		tab: DashboardTab;
 		timeRange: TimeRange;
 	}
-	let { tab, timeRange }: Props = $props();
+	let { palette, tab, timeRange }: Props = $props();
 
 	const allSessions = $derived(
 		collectSessions(
@@ -88,14 +89,14 @@
 </script>
 
 {#if sessions.length === 0}
-	<div class="text-center py-10 text-muted-foreground">
+	<div class="empty-state text-center py-10 text-muted-foreground">
 		<p class="text-fs-body font-medium">{m.dashboard_empty_title()}</p>
 		<p class="text-fs-body mt-1">{tab === "all" ? m.dashboard_empty_hint_all() : m.dashboard_empty_hint({ activity: ACTIVITY_LABELS_INLINE[tab] })}</p>
 	</div>
 {:else}
 	<div class="blocks" class:no-items={items.length === 0}>
 		{#if inRange.length === 0}
-			<div class="wide-row text-center py-6 text-muted-foreground">
+			<div class="empty-state wide-row text-center py-6 text-muted-foreground">
 				<p class="text-fs-body font-medium mb-2">{m.dashboard_empty_range()}</p>
 				<Button size="sm" onclick={() => dashboardTimeRangeStore.set("all")}>{m.dashboard_empty_range_all()}</Button>
 			</div>
@@ -113,7 +114,7 @@
 
 			<div class="wide-row">
 				{#key tab}
-					<EarningsTable {rows} {tab} hasUntiered={inRange.some((s) => s.tiers.length === 0)} onPick={pick} />
+					<EarningsTable {palette} {rows} {tab} hasUntiered={inRange.some((s) => s.tiers.length === 0)} onPick={pick} />
 				{/key}
 			</div>
 		{/if}
@@ -137,6 +138,7 @@
 						/>
 					{/snippet}
 					<SilverChart
+						{palette}
 						data={daily}
 						mode={$dashboardChartModeStore}
 						weekdays={timeRange === "7d"}
@@ -148,7 +150,7 @@
 		{/if}
 
 		{#if items.length > 0}
-			<div class="items"><TopItems {items} /></div>
+			<div class="items"><TopItems {palette} {items} /></div>
 		{/if}
 	</div>
 {/if}
@@ -159,21 +161,27 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
 	}
-	.totals {
-		padding: 9px 11px;
-		background: var(--row);
+	.totals, .empty-state {
+		background: linear-gradient(110deg, var(--gold-wash), transparent 85%);
+		border: 1px solid var(--gold-line);
 		border-radius: 10px;
+		overflow-wrap: anywhere;
+	}
+	.totals {
+		padding: 8px 11px;
+		font-variant-numeric: tabular-nums;
+		box-shadow: inset 3px 0 var(--gold-ink);
 	}
 	.figure {
 		font-family: "IBM Plex Mono", monospace;
 		font-size: var(--fs-figure);
 		line-height: var(--lh-figure);
 		font-weight: var(--fw-strong);
-		color: var(--teal);
+		color: var(--gold-ink);
 	}
 	.change {
 		font-weight: var(--fw-title);
-		color: var(--teal);
+		color: var(--live-ink);
 	}
 	.same {
 		color: var(--ink-muted);

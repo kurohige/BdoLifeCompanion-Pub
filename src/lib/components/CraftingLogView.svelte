@@ -88,8 +88,8 @@
 	}
 </script>
 
-<div class="space-y-3">
-	<div class="flex items-center justify-between gap-2">
+<div class="craft-history space-y-3">
+	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h3 class="text-fs-title font-bold text-foreground">{m.log_subtab_crafting()}</h3>
 		<Button variant="danger" size="sm" onclick={() => (clearOpen = true)} disabled={$craftingLogStore.length === 0}>
 			{m.log_clear_all_btn()}
@@ -106,7 +106,7 @@
 		/>
 	{/if}
 
-	<div class="grid grid-cols-2 min-[560px]:grid-cols-4 gap-2">
+	<div class="history-totals grid grid-cols-2 gap-2">
 		<div class="paper-stats p-2 text-center">
 			<p class="text-fs-figure font-bold font-mono text-foreground">{stats.totalSessions}</p>
 			<p class="text-fs-meta text-muted-foreground">{m.log_stat_sessions()}</p>
@@ -149,7 +149,7 @@
 		</select>
 	</div>
 
-	<div class="space-y-2 max-h-[420px] overflow-auto">
+	<div class="max-h-[420px] overflow-auto">
 		{#if filteredSessions.length === 0}
 			<div class="text-center py-6 text-muted-foreground text-fs-meta">
 				{#if $craftingLogStore.length === 0}
@@ -163,17 +163,17 @@
 		{:else}
 			{#each filteredSessions as session (session.id)}
 				{@const armed = armedId === session.id}
-				<div class="paper-card rounded-lg p-2 hover:border-primary transition-colors">
+				<div class="gold-row history-row transition-colors">
 					<div class="flex items-start justify-between gap-2">
 						<div class="flex-1 min-w-0">
-							<div class="flex items-center gap-2 mb-1 min-w-0">
+							<div class="log-recipe flex items-center gap-2 mb-1 min-w-0">
 								<span class="flex-none px-1.5 py-0.5 text-fs-meta font-bold rounded bg-secondary text-secondary-foreground">
 									{getCategoryLabel(session.category)}
 								</span>
 								<span class="min-w-0 flex flex-col">
-									<span class="font-medium text-fs-body truncate">{session.recipeName}</span>
+									<span class="font-semibold text-fs-body">{session.recipeName}</span>
 									{#if sameName.get(session.recipeId)}
-										<span class="text-fs-meta text-muted-foreground truncate">{m.crafting_match_uses({ name: sameName.get(session.recipeId) ?? "" })}</span>
+										<span class="text-fs-meta text-muted-foreground">{m.crafting_match_uses({ name: sameName.get(session.recipeId) ?? "" })}</span>
 									{/if}
 								</span>
 							</div>
@@ -215,3 +215,28 @@
 		{showingSessionsText(filteredSessions.length, $craftingLogStore.length)}
 	</div>
 </div>
+
+<style>
+	.craft-history {
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
+	}
+	.craft-history h3, .history-totals .font-mono { color: var(--gold-ink); }
+	.history-totals .paper-stats {
+		background: linear-gradient(120deg, var(--gold-wash), transparent), var(--card-bg);
+		border: 1px solid var(--gold-line);
+		border-radius: 8px;
+	}
+	.craft-history select { max-width: 100%; }
+	.history-row .log-recipe > span:first-child {
+		color: var(--gold-ink);
+		background: var(--gold-selected);
+	}
+	@container crafting (min-width: 560px) {
+		.history-totals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	}
+	@container crafting (max-width: 460px) {
+		.log-recipe { flex-wrap: wrap; gap: 4px; }
+		.log-recipe > span:last-child { flex-basis: 100%; }
+	}
+</style>

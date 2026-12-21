@@ -12,30 +12,26 @@
 	import RouteMapPreview from "./RouteMapPreview.svelte";
 	import TierBadge from "./ui/TierBadge.svelte";
 	import { Button } from "./ui";
-	import { onDestroy } from "svelte";
+	import { onDestroy, onMount } from "svelte";
 	import { createArmConfirm } from "$lib/utils/arm-confirm";
 	import StatTile from "./ui/StatTile.svelte";
 	import ChipGroup from "./ui/ChipGroup.svelte";
 	import type { RouteLog, IslandNode } from "$lib/models/bartering";
+	import { mapDataStore, loadMapData } from "$lib/stores/barter-map";
+	import { resolveIslandPositions } from "$lib/services/world-map";
 	import { m } from "$lib/paraglide/messages";
 	import { itemsText, stopsText } from "$lib/utils/count-labels";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 
 	// Kept in a store so the range survives leaving Bartering → Logs and coming back.
 	const filter = $derived($barterLogsRangeStore);
+	onMount(() => void loadMapData());
 	let openId = $state<string | null>(null);
 
 	let nodeById = $derived.by(() => {
 		const m = new Map<string, IslandNode>();
-		const data = $islandsDataStore;
-		const layout = $barterMapLayoutStore;
-		if (data) {
-			for (const n of data.nodes) {
-				const o = layout.positionOverrides[n.id];
-				m.set(n.id, o ? { ...n, x: o.x, y: o.y } : n);
-			}
-		}
-		for (const c of layout.customNodes) m.set(c.id, c);
+		const r = resolveIslandPositions($islandsDataStore, $barterMapLayoutStore, $mapDataStore);
+		for (const n of [...r.nodes, ...r.unplaced]) m.set(n.id, n);
 		return m;
 	});
 
@@ -131,7 +127,7 @@
 		{/if}
 
 		<div class="stat-ribbon">
-			<StatTile label={m.bartering_logs_stat_earned()} value={formatSilverShort(openLog.totalSilver)} />
+			<StatTile tone="primary" label={m.bartering_logs_stat_earned()} value={formatSilverShort(openLog.totalSilver)} />
 			<StatTile label={m.bartering_logs_stat_duration()} value={openLog.legacy ? "—" : formatDuration(openLog.durationSeconds)} />
 			<StatTile label={m.bartering_logs_stat_silver_hr()} value={formatSilverShort(silverPerHour(openLog))} />
 			<StatTile label={m.bartering_logs_stat_parley()} value={`${Math.round(openLog.parleySpent / 1000)}K`} />
@@ -148,7 +144,7 @@
 						{@const node = nodeById.get(trade.nodeId)}
 						<div
 							class="ledger-row"
-							style:--row-color={node ? `var(--t${node.tier})` : "var(--outline-hud)"}
+							style:--row-color={node ? `var(--t${node.tier}-ink)` : "var(--outline-hud)"}
 						>
 							<span class="row-dot"></span>
 							<span class="row-node">{node ? node.name : trade.nodeId}</span>
@@ -169,7 +165,7 @@
 	<div class="logs-view">
 		<div class="stat-ribbon">
 			<StatTile label={m.bartering_logs_stat_logs()} value={String(stats.count)} />
-			<StatTile label={m.bartering_logs_stat_total()} value={formatSilverShort(stats.totalSilver)} />
+			<StatTile tone="primary" label={m.bartering_logs_stat_total()} value={formatSilverShort(stats.totalSilver)} />
 			<StatTile label={m.bartering_logs_stat_on_water()} value={formatDuration(stats.totalDuration)} />
 		</div>
 
@@ -273,11 +269,13 @@
 		background: var(--surface-lowest);
 		border: 0;
 		text-align: left;
-		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 18%, transparent);
+		border-radius: 8px;
+		box-shadow: inset 0 0 0 1px var(--gold-line);
 		cursor: pointer;
 	}
-	.log-row:hover {
-		background: var(--surface-low);
+	.log-row:is(:hover, :focus-visible) {
+		background: var(--gold-selected);
+		outline-offset: -2px;
 	}
 	.log-map {
 		width: 88px;
@@ -383,7 +381,7 @@
 	}
 	.delete-btn:hover,
 	.delete-btn.armed {
-		color: var(--destructive);
+		color: hsl(var(--destructive));
 	}
 	.delete-btn.armed {
 		font-weight: var(--fw-title);
@@ -437,6 +435,7 @@
 		color: var(--outline-hud);
 	}
 	.ledger-rows {
+		container-type: inline-size;
 		flex: 1;
 		overflow-y: auto;
 		display: flex;
@@ -500,5 +499,20 @@
 			white-space: normal;
 			overflow-wrap: anywhere;
 		}
+	}
+
+	.detail-head { flex-wrap: wrap; row-gap: 4px; }
+	.detail-title { overflow-wrap: anywhere; }
+	.log-silver, .log-arrow, .detail-title, .stat-ribbon :global(.tone-primary .stat-value) { color: var(--gold-ink); }
+	.log-silver { font-weight: var(--fw-strong); }
+	.stat-ribbon :global(.stat) { min-width: 0; overflow-wrap: anywhere; box-shadow: inset 0 0 0 1px var(--gold-line); }
+	@container (max-width: 460px) {
+		.ledger-row {
+			grid-template-columns: auto minmax(0, 1fr) auto;
+			gap: 2px 6px;
+		}
+		.row-name { grid-column: 1 / -1; }
+		.row-qty { grid-column: 1 / 3; text-align: left; }
+		.row-silver { min-width: max-content; }
 	}
 </style>

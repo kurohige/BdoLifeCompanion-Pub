@@ -1,0 +1,149 @@
+/*
+ * The Leaflet 1.9.4 rules RealMapView needs, scoped under .bdo-map. Copied from
+ * leaflet/dist/leaflet.css; left out on purpose:
+ *  - `.leaflet-container { background:#ddd; font-family; a colour }` (Parchment owns these)
+ *  - `img.leaflet-tile { mix-blend-mode: plus-lighter }` (brightens stacked tiles)
+ *  - controls, zoom bar, attribution, popup, tooltip, marker-icon images (none are used)
+ *  - fade/zoom-animation rules for popups, VML, Safari and IE hacks
+ */
+.bdo-map .leaflet-pane,
+.bdo-map .leaflet-tile,
+.bdo-map .leaflet-marker-icon,
+.bdo-map .leaflet-tile-container,
+.bdo-map .leaflet-pane > svg,
+.bdo-map .leaflet-pane > canvas,
+.bdo-map .leaflet-layer {
+	position: absolute;
+	left: 0;
+	top: 0;
+}
+.bdo-map.leaflet-container {
+	overflow: hidden;
+	-webkit-tap-highlight-color: transparent;
+}
+.bdo-map .leaflet-tile,
+.bdo-map .leaflet-marker-icon {
+	user-select: none;
+	-webkit-user-drag: none;
+}
+.bdo-map .leaflet-marker-icon {
+	display: block;
+}
+.bdo-map .leaflet-overlay-pane svg {
+	max-width: none !important;
+	max-height: none !important;
+}
+.bdo-map .leaflet-tile-pane img,
+.bdo-map .leaflet-tile {
+	max-width: none !important;
+	max-height: none !important;
+	width: auto;
+	padding: 0;
+}
+/* Tile overlap against the hairline seam (see setOverlap in real-map-engine.svelte.ts). */
+.bdo-map .bdo-tile-layer .leaflet-tile {
+	width: calc(var(--bdo-tile) + var(--bdo-tile-overlap, 0px)) !important;
+	height: calc(var(--bdo-tile) + var(--bdo-tile-overlap, 0px)) !important;
+}
+.bdo-map.leaflet-touch-zoom.leaflet-touch-drag {
+	touch-action: none;
+}
+.bdo-map .leaflet-tile {
+	visibility: hidden;
+}
+.bdo-map .leaflet-tile-loaded {
+	visibility: inherit;
+}
+.bdo-map .leaflet-pane { z-index: 400; }
+.bdo-map .leaflet-tile-pane { z-index: 200; }
+.bdo-map .leaflet-overlay-pane { z-index: 400; }
+.bdo-map .leaflet-marker-pane { z-index: 600; }
+.bdo-map .leaflet-map-pane svg { z-index: 200; }
+.bdo-map .leaflet-zoom-animated {
+	transform-origin: 0 0;
+}
+/* Promote each level to its own layer. Without it WebView2 rasterised only part of a level's
+   (zero-sized, widely overflowing) container at the world view and the tiles stopped at a
+   straight vertical edge: the east column vanished while the markers stayed (2026-12-18). */
+.bdo-map .bdo-tile-layer .leaflet-tile-container {
+	will-change: transform;
+}
+.bdo-map svg.leaflet-zoom-animated {
+	will-change: transform;
+}
+.bdo-map.leaflet-zoom-anim .leaflet-zoom-animated {
+	transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
+}
+.bdo-map.leaflet-zoom-anim .leaflet-tile,
+.bdo-map.leaflet-pan-anim .leaflet-tile {
+	transition: none;
+}
+.bdo-map.leaflet-zoom-anim .leaflet-zoom-hide {
+	visibility: hidden;
+}
+.bdo-map .leaflet-interactive {
+	cursor: pointer;
+}
+.bdo-map .leaflet-grab {
+	cursor: grab;
+}
+.bdo-map.leaflet-dragging .leaflet-grab,
+.bdo-map.leaflet-dragging .leaflet-grab .leaflet-interactive {
+	cursor: grabbing;
+}
+.bdo-map .leaflet-marker-icon,
+.bdo-map .leaflet-pane > svg path,
+.bdo-map .leaflet-tile-container {
+	pointer-events: none;
+}
+.bdo-map .leaflet-marker-icon.leaflet-interactive {
+	pointer-events: auto;
+}
+/* Marker host: the dot's centre sits on the point; the box has no size of its own. */
+.bdo-map .bdo-marker {
+	background: none;
+	border: none;
+	width: 0;
+	height: 0;
+}
+.bdo-map .bdo-marker-holder {
+	position: absolute;
+	left: 0;
+	top: 0;
+	transform: translate(-50%, -50%);
+}
+/*
+ * Route line: a solid light casing under a dark dashed stroke, so it reads on the dark sea
+ * tiles and on the pale desert alike. Both are Parchment tokens (--secondary-container was
+ * almost white on the tiles in the spike).
+ */
+.bdo-map svg path.bdo-route-casing {
+	stroke: var(--surface-lowest);
+	stroke-width: 4.5;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	fill: none;
+}
+.bdo-map svg path.bdo-route-line {
+	stroke: var(--tertiary);
+	stroke-width: 2;
+	stroke-dasharray: 5 4;
+	fill: none;
+}
+
+.bdo-plan-casing,
+.bdo-plan-line {
+	fill: none;
+	stroke-linejoin: round;
+	stroke-linecap: round;
+	pointer-events: none;
+}
+.bdo-plan-casing {
+	stroke: #102c37;
+	stroke-width: 5px;
+}
+.bdo-plan-line {
+	stroke: #79e4f3;
+	stroke-width: 2.5px;
+	stroke-dasharray: 9 4 2 4;
+}

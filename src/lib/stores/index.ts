@@ -53,6 +53,7 @@ export {
 	setBossAlertMinutes,
 	setBossSoundCustomName,
 	setFontBold,
+	setThemePreference,
 	setFontSize,
 	setBarterLevel,
 	setValuePack,
@@ -63,6 +64,7 @@ export {
 	setLocale,
 	toggleBossHidden,
 	setHiddenBosses,
+	setBarterLedgerPx,
 } from "./settings.js";
 
 export { appVersionStore, initAppVersion } from "./app-version.js";
@@ -448,3 +450,9 @@ export {
 	type AddTradePayload,
 	type TradeDefaults,
 } from "./bartering-routes.js";
+
+export {
+	mapDataStore,
+	mapDataLoadingStore,
+	loadMapData,
+} from "./barter-map.js";

@@ -119,12 +119,12 @@
 		color: var(--ink);
 	}
 	.toast { position: relative; }
-	.tone-success { border-color: #9cc4bf; }
-	.tone-error { border-color: #e2b4a8; }
+	.tone-success { border-color: var(--live-dot); }
+	.tone-error { border-color: var(--rust-tint-border); }
 
 	/* It may take the place of the same text: the flash says it is a new warning. */
 	.quit-warning { animation: quit-flash 1s ease-out; }
-	@keyframes quit-flash { from { background: #e2a590; } }
+	@keyframes quit-flash { from { background: var(--widget-alert-flash, #e2a590); } }
 	@media (prefers-reduced-motion: reduce) { .quit-warning { animation: none; } }
 
 	.toast-icon {

@@ -38,22 +38,13 @@
 	import { formatNumber } from "$lib/utils/format";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { Button } from "$lib/components/ui";
+	import TrackerMarketPriceControls from "./TrackerMarketPriceControls.svelte";
+	import { huntingMarketFeedbackStore } from "$lib/stores/hunting";
 
 	let showDropdown = $state(false);
 	let mastery = $state("");
 	let matchlockTier = $state("");
 	let butcheringKnife = $state("");
-	let fetchPriceError = $state("");
-
-	async function handleFetchPrices() {
-		fetchPriceError = "";
-		try {
-			await fetchHuntingMarketPrices();
-		} catch {
-			fetchPriceError = m.grinding_fetch_prices_error();
-			setTimeout(() => { fetchPriceError = ""; }, 3000);
-		}
-	}
 
 	// SVG ring constants
 	const RING_RADIUS = 42;
@@ -158,9 +149,9 @@
 
 <div class="tracker-root flex flex-col gap-3 h-full">
 	<!-- Top: Title (left) + Zone Search (right) -->
-	<div class="tracker-top flex items-start gap-4">
+	<div class="tracker-top gold-header flex items-start gap-4">
 		<div class="shrink-0">
-			<h2 class="text-fs-title font-bold text-foreground">{m.hunting_tracker_title()}</h2>
+			<h2 class="screen-title">{m.hunting_tracker_title()}</h2>
 		</div>
 
 		<div class="flex-1 min-w-0 space-y-1">
@@ -169,6 +160,7 @@
 					type="text"
 					bind:value={$huntingSearchStore}
 					data-app-search
+					aria-label={m.hunting_zone_search_placeholder()}
 					placeholder={m.hunting_zone_search_placeholder()}
 					onfocus={handleSearchFocus}
 					onblur={handleSearchBlur}
@@ -215,7 +207,7 @@
 					<circle
 						cx="55" cy="50" r={RING_RADIUS}
 						fill="none"
-						stroke={$grindingTimerStore.isRunning ? "var(--teal)" : "var(--teal)"}
+						stroke={$grindingTimerStore.isRunning ? "var(--live-ink)" : "var(--gold-ink)"}
 						stroke-width="8"
 						stroke-linecap="round"
 						stroke-dasharray={RING_CIRCUMFERENCE}
@@ -227,15 +219,22 @@
 				<div class="absolute inset-0 flex items-center justify-center">
 					<button
 						onclick={handleTimerToggle}
-						class="font-mono {timerFontClass} font-bold {$grindingTimerStore.isRunning ? 'text-accent' : $grindingTimerStore.isPaused ? 'text-primary' : $grindingTimerStore.isFinished ? 'text-accent' : 'text-muted-foreground'} hover:opacity-80 transition-opacity"
-						title={$grindingTimerStore.isRunning ? m.grinding_timer_pause() : m.grinding_timer_start()}
+						class="countdown font-mono {timerFontClass} font-bold {$grindingTimerStore.isRunning ? 'text-accent' : $grindingTimerStore.isPaused ? 'text-primary' : $grindingTimerStore.isFinished ? 'text-accent' : 'text-muted-foreground'} hover:opacity-80 transition-opacity"
+						title={$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_timer_start()}
 					>
 						{$grindingTimerDisplay}
 					</button>
 				</div>
 			</div>
 
-			<p class="text-fs-eyebrow text-muted-foreground uppercase tracking-eyebrow font-bold">{m.grinding_timer_session()}</p>
+			<p class="session-label text-fs-meta">
+				{#if timerActive || $grindingTimerStore.isFinished}
+					{m.loot_hero_elapsed()}
+					<strong class="font-mono">{Math.floor(elapsedSeconds / 60)}:{String(elapsedSeconds % 60).padStart(2, "0")}</strong>
+				{:else}
+					{m.grinding_timer_session()}
+				{/if}
+			</p>
 
 			<div class="flex gap-3">
 				<div class="flex flex-col items-center">
@@ -276,7 +275,7 @@
 				{/each}
 			</div>
 
-			<div class="flex gap-2 items-center justify-center mt-1">
+			<div class="timer-actions">
 				<Button
 					variant="primary"
 					onclick={handleTimerToggle}
@@ -285,49 +284,42 @@
 				>
 					{$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_start_session()}
 				</Button>
-				<Button variant="secondary" size="sm"
+				<Button variant="danger" size="sm" class="timer-stop"
 					onclick={handleStopTimer}
 					disabled={!timerActive && !$grindingTimerStore.isFinished}
 					aria-label={m.grinding_timer_stop()}
 					title={m.grinding_timer_stop()}
 				>
 					<svg viewBox="0 0 24 24" class="w-4 h-4" fill="currentColor"><rect x="5" y="5" width="14" height="14"/></svg>
+					<span>{m.grinding_timer_stop()}</span>
 				</Button>
-				<Button variant="secondary" size="sm"
+				<Button variant="secondary" size="sm" class="timer-reset"
 					onclick={() => resetGrindingTimer()}
 					disabled={$grindingTimerStore.isRunning}
 					aria-label={m.grinding_timer_reset()}
 					title={m.grinding_timer_reset()}
 				>
 					<svg viewBox="0 0 24 24" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+					<span>{m.grinding_timer_reset()}</span>
 				</Button>
 			</div>
 		</div>
 
 		<!-- RIGHT: Loot List -->
-		<div class="flex-1 min-w-0 flex flex-col">
+		<div class="tracker-items flex-1 min-w-0 flex flex-col">
 			{#if $huntingSelectedSpotStore}
 				<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 mb-1">
-					<div class="flex items-center gap-2">
+					<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
 						<p class="text-fs-eyebrow text-muted-foreground uppercase tracking-eyebrow font-bold">
 							{m.grinding_items_header({ count: $huntingSelectedSpotStore.loot.length })} <span class="text-foreground font-mono">{$huntingTotalLootCount}</span>
 						</p>
-						<Button
-							variant="secondary"
-							size="sm"
-							onclick={handleFetchPrices}
-							disabled={$huntingMarketPricesLoadingStore}
-							title={m.grinding_fetch_prices_title()}
-						>
-							{#if $huntingMarketPricesLoadingStore}
-								<span class="inline-block animate-spin">⟳</span>
-							{:else}
-								{m.grinding_prices_btn()}
-							{/if}
-						</Button>
-						{#if fetchPriceError}
-							<span class="text-fs-body text-destructive">{fetchPriceError}</span>
-						{/if}
+						<TrackerMarketPriceControls
+							loading={$huntingMarketPricesLoadingStore}
+							feedback={$huntingMarketFeedbackStore}
+							hasPrices={$huntingSelectedSpotItems.some((item) => ($huntingLootValuesStore.get(item.id) ?? 0) > 0)}
+							missingValues={$huntingSelectedSpotItems.some((item) => ($huntingLootCountsStore.get(item.id) ?? 0) > 0 && !($huntingLootValuesStore.get(item.id) ?? 0))}
+							refresh={fetchHuntingMarketPrices}
+						/>
 					</div>
 					<!-- Same widths, gap and right inset as the inputs of a row, so each header sits over its input, wrapped or not. -->
 					<div class="flex gap-1.5 ml-auto pr-[7px] text-fs-eyebrow text-muted-foreground uppercase tracking-eyebrow">
@@ -339,10 +331,10 @@
 					{#each $huntingSelectedSpotItems as item (item.id)}
 						{@const count = $huntingLootCountsStore.get(item.id) ?? 0}
 						{@const value = $huntingLootValuesStore.get(item.id) ?? 0}
-						<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border border-border {gradeColor(item.grade ?? "")} border-l-2 rounded px-1.5 py-0.5">
+						<div class="loot-item flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border border-border {gradeColor(item.grade ?? "")} border-l-2 rounded px-1.5 py-0.5">
 							<button
 								type="button"
-								class="item-trigger icon-frame w-9 h-9 shrink-0 {$itemPanelStore?.originKey === inventoryKey(item.name) ? 'is-open' : ''}"
+								class="item-trigger icon-frame gold-frame w-9 h-9 shrink-0 {$itemPanelStore?.originKey === inventoryKey(item.name) ? 'is-open' : ''}"
 								onclick={(e) => openItemPanel(item.name, e.currentTarget)}
 								aria-label={m.item_panel_open({ name: item.name })}
 								aria-expanded={$itemPanelStore?.originKey === inventoryKey(item.name) ? "true" : undefined}
@@ -351,6 +343,7 @@
 							<span class="flex items-center gap-1.5 ml-auto">
 							<input
 								type="text" inputmode="numeric" pattern="[0-9]*"
+								aria-label={`${m.grinding_col_qty()} · ${item.name}`}
 								value={count || ""}
 								placeholder="0"
 								oninput={(e) => handleLootChange(item.id, e.currentTarget.value)}
@@ -358,6 +351,7 @@
 							/>
 							<input
 								type="text" inputmode="numeric"
+								aria-label={`${m.grinding_col_value()} · ${item.name}`}
 								value={value ? formatNumber(value) : ""}
 								placeholder={m.grinding_silver_placeholder()}
 								oninput={(e) => handleLootValueChange(item.id, e.currentTarget.value)}
@@ -380,7 +374,7 @@
 
 	<!-- Bottom Bar: Mastery + Equipment + Total Silver + Log Session -->
 	{#if $huntingSelectedSpotStore}
-		<div class="flex items-end gap-2 paper-card rounded p-2">
+		<div class="earnings flex flex-wrap items-end gap-x-3 gap-y-2 paper-card rounded p-2">
 			<div class="flex gap-2 flex-wrap">
 				<div>
 					<label for="hunt-mastery" class="text-fs-meta text-muted-foreground">{m.hunting_mastery_label()}</label>
@@ -421,12 +415,12 @@
 				{#if $huntingTotalLootValue > 0}
 					<div>
 						<span class="text-fs-meta text-muted-foreground">{m.grinding_total_silver()}</span>
-						<p class="text-fs-body font-bold font-mono text-foreground">{formatSilver($huntingTotalLootValue)}</p>
+						<p class="earning-value text-fs-title font-bold font-mono">{formatSilver($huntingTotalLootValue)}</p>
 					</div>
 					{#if silverPerHour > 0}
 						<div>
 							<span class="text-fs-meta text-muted-foreground">{m.grinding_silver_per_hour()}</span>
-							<p class="text-fs-body font-bold font-mono text-foreground">{formatSilverShort(silverPerHour)}</p>
+							<p class="earning-value text-fs-title font-bold font-mono">{formatSilverShort(silverPerHour)}</p>
 						</div>
 					{/if}
 				{/if}
@@ -453,9 +447,62 @@
 <style>
 	/* Narrow pane (378 CSS px window, Bold): title over search, timer over loot list,
 	   so no column drops to one word per line. Shared breakpoint 460. */
-	.tracker-root { container-type: inline-size; }
+	.tracker-root { container-type: inline-size; font-variant-numeric: tabular-nums; }
+	.tracker-root .tracker-top {
+		padding: 8px 10px;
+		align-items: center;
+		gap: 8px;
+	}
+	.tracker-top .screen-title { font-size: var(--fs-title); }
+	.tracker-top .icon-frame { border-color: var(--gold-trim); }
+	/* In two columns the timer sets the minimum height. The item list scrolls within it. */
+	.tracker-cols { min-height: auto; }
+	@container (width > 460px) {
+		.tracker-items { contain: size; }
+	}
+	.tracker-left {
+		align-self: flex-start;
+		background: linear-gradient(155deg, var(--gold-wash), transparent 80%), var(--card-bg);
+		border-radius: 10px;
+		box-shadow: inset 0 0 0 1px var(--gold-line);
+		padding: 8px;
+		gap: 6px;
+	}
+	.tracker-left .countdown, .session-label strong { color: var(--gold-ink); }
+	.tracker-left:has(.timer-ring-running) .countdown { color: var(--live-ink); }
+	.session-label { color: var(--ink-muted); text-align: center; }
+	.timer-actions {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 6px;
+		width: 100%;
+		max-width: 19rem;
+	}
+	.timer-actions :global(.btn-primary) { grid-column: 1 / -1; }
+	.timer-actions :global(.size-sm) {
+		padding: 5px 3px;
+		gap: 4px;
+		white-space: normal;
+		line-height: 1.2;
+		overflow-wrap: anywhere;
+	}
+	.timer-actions svg { flex: none; }
+	.timer-actions :global(.timer-stop:not(:disabled)) {
+		color: var(--rust-ink);
+		border-color: var(--rust-ink);
+		background: var(--rust-tint);
+	}
+	.loot-item:is(:focus-within, :hover) { background: var(--gold-wash); }
+	.loot-item input:focus { border-color: var(--gold-ink); }
+	.earnings {
+		background: linear-gradient(115deg, var(--gold-wash), transparent), var(--card-bg);
+		border-color: var(--gold-line);
+		box-shadow: none;
+		overflow-wrap: anywhere;
+	}
+	.earning-value { color: var(--gold-ink); }
 	@container (max-width: 460px) {
-		.tracker-top { flex-direction: column; gap: 6px; align-items: stretch; }
+		.tracker-root .tracker-top { flex-direction: column; gap: 5px; align-items: stretch; padding: 6px 8px; }
 		.tracker-cols { flex-direction: column; flex: 0 0 auto; }
 		.tracker-left { width: 100%; }
 	}

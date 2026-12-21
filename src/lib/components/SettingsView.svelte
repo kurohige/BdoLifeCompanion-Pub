@@ -11,6 +11,7 @@
 		setTimerSoundEnabled,
 		setBossAlertMinutes,
 		setFontBold,
+		setThemePreference,
 		setFontSize,
 		setBarterLevel,
 		setValuePack,
@@ -26,7 +27,7 @@
 		setUiScale,
 	} from "$lib/stores/settings";
 	import { m } from "$lib/paraglide/messages";
-	import { UI_SCALE_STEPS } from "$lib/services/persistence";
+	import { UI_SCALE_STEPS, MARKET_REGIONS, isMarketRegion } from "$lib/services/persistence";
 	import type { Locale, StripSlot, CraftingLead, CraftingDensity } from "$lib/services/persistence";
 	import { BARTER_LEVELS } from "$lib/models/bartering";
 	import { SAVE_WAIT_MS, flushPendingSaves } from "$lib/services/pending-saves";
@@ -57,6 +58,23 @@
 	import SubTabs from "./ui/SubTabs.svelte";
 	import { Button } from "$lib/components/ui";
 	import type { FontSize } from "$lib/services/persistence";
+	import type { ResolvedTheme } from "$lib/services/theme";
+
+	let { resolvedTheme }: { resolvedTheme: ResolvedTheme } = $props();
+	const validMarket = $derived(isMarketRegion($settingsStore.market_region));
+	const marketLabels = {
+		NA: m.settings_game_region_na,
+		EU: m.settings_game_region_eu,
+		SEA: m.settings_game_region_sea,
+		SA: m.settings_game_region_sa,
+		MENA: m.settings_game_region_mena,
+	};
+	const themes = ["parchment", "dark", "system"] as const;
+	const themeLabels = $derived({
+		parchment: m.settings_theme_parchment(),
+		dark: m.settings_theme_dark(),
+		system: m.settings_theme_system(),
+	});
 
 	const appWindow = getCurrentWindow();
 
@@ -266,10 +284,10 @@
 
 <!-- While a toast shows, the end of the page keeps its height free, so the last button can always be scrolled clear of it. -->
 <div
-	class="space-y-1.5 max-h-[calc(100vh-150px)] overflow-auto pr-1"
+	class="settings-view space-y-1.5 max-h-[calc(100vh-150px)] overflow-auto pr-1"
 	style:padding-bottom={$toastStackHeightStore > 0 ? `${$toastStackHeightStore + 16}px` : undefined}
 >
-	<h2 class="screen-title">{m.settings_title()}</h2>
+	<div class="gold-header"><h2 class="screen-title">{m.settings_title()}</h2></div>
 
 	<!-- Top tabs: General / Bosses -->
 	<div>
@@ -290,6 +308,7 @@
 	<!-- ===== DISPLAY SECTION ===== -->
 	<div class="paper-card rounded overflow-hidden">
 		<button
+			aria-expanded={openSections.display}
 			onclick={() => toggleSection('display')}
 			class="w-full flex items-center justify-between px-2 py-1.5 hover:bg-secondary/50 transition-colors"
 		>
@@ -312,6 +331,7 @@
 					</div>
 					<input
 						type="range"
+						aria-label={m.settings_display_opacity()}
 						min="20"
 						max="100"
 						step="5"
@@ -323,6 +343,23 @@
 				</div>
 
 
+				<fieldset class="theme-picker">
+					<legend class="text-fs-body font-medium">{m.settings_theme()}</legend>
+					<div class="theme-options">
+						{#each themes as choice (choice)}
+							<label>
+								<input type="radio" name="theme" value={choice}
+									checked={$settingsStore.theme === choice}
+									onchange={() => setThemePreference(choice)} />
+								<span>{themeLabels[choice]}</span>
+							</label>
+						{/each}
+					</div>
+					{#if $settingsStore.theme === "system"}
+						<p role="status" class="help-text mt-1">{m.settings_theme_current({ theme: themeLabels[resolvedTheme] })}</p>
+					{/if}
+				</fieldset>
+
 				<!-- Font Size -->
 				<div class="space-y-1.5">
 					<span class="block text-fs-body font-medium text-foreground">{m.settings_display_font_size()}</span>
@@ -331,7 +368,8 @@
 							{@const isActive = ($settingsStore.font_size ?? 'default') === size.id}
 							<button
 								onclick={() => setFontSize(size.id)}
-								class="px-0.5 py-1.5 rounded border-2 text-fs-meta font-bold transition-all
+								aria-pressed={isActive}
+								class="setting-choice px-0.5 py-1.5 rounded border-2 text-fs-meta font-bold transition-all
 									{isActive
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'text-muted-foreground hover:text-foreground'}"
@@ -387,7 +425,8 @@
 								{@const isActive = ($settingsStore.clock_format_24h ?? true) === opt.id}
 								<button
 									onclick={() => setClockFormat24h(opt.id)}
-									class="px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all flex items-center justify-center gap-2
+									aria-pressed={isActive}
+									class="setting-choice px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all flex items-center justify-center gap-2
 										{isActive
 											? 'border-primary bg-primary text-primary-foreground'
 											: 'text-muted-foreground hover:text-foreground'}"
@@ -411,7 +450,8 @@
 							{@const isActive = ($settingsStore.locale ?? "en") === opt.id}
 							<button
 								onclick={() => setLocale(opt.id)}
-								class="px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
+								aria-pressed={isActive}
+								class="setting-choice px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
 									{isActive
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'text-muted-foreground hover:text-foreground'}"
@@ -428,6 +468,7 @@
 	<!-- ===== LAYOUT SECTION (Parchment 7.3 — handoff "Configurable layout") ===== -->
 	<div class="paper-card rounded overflow-hidden">
 		<button
+			aria-expanded={openSections.layout}
 			onclick={() => toggleSection('layout')}
 			class="w-full flex items-center justify-between px-2 py-1.5 hover:bg-secondary/50 transition-colors"
 		>
@@ -454,7 +495,8 @@
 							{@const isActive = $settingsStore.strip_slot === opt.id}
 							<button
 								onclick={() => setStripSlot(opt.id)}
-								class="px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
+								aria-pressed={isActive}
+								class="setting-choice px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
 									{isActive
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'text-muted-foreground hover:text-foreground'}"
@@ -476,7 +518,8 @@
 							{@const isActive = $settingsStore.crafting_lead === opt.id}
 							<button
 								onclick={() => setCraftingLead(opt.id)}
-								class="px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
+								aria-pressed={isActive}
+								class="setting-choice px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
 									{isActive
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'text-muted-foreground hover:text-foreground'}"
@@ -498,7 +541,8 @@
 							{@const isActive = $settingsStore.crafting_density === opt.id}
 							<button
 								onclick={() => setCraftingDensity(opt.id)}
-								class="px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
+								aria-pressed={isActive}
+								class="setting-choice px-2 py-1.5 rounded border-2 text-fs-body font-bold transition-all
 									{isActive
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'text-muted-foreground hover:text-foreground'}"
@@ -546,7 +590,8 @@
 							{@const isActive = $settingsStore.ui_scale === step}
 							<button
 								onclick={() => setUiScale(step)}
-								class="px-1.5 py-1.5 rounded border-2 text-fs-body font-bold font-mono transition-all
+								aria-pressed={isActive}
+								class="setting-choice px-1.5 py-1.5 rounded border-2 text-fs-body font-bold font-mono transition-all
 									{isActive
 										? 'border-primary bg-primary text-primary-foreground'
 										: 'text-muted-foreground hover:text-foreground'}"
@@ -564,6 +609,7 @@
 	<!-- ===== NOTIFICATIONS SECTION ===== -->
 	<div class="paper-card rounded overflow-hidden">
 		<button
+			aria-expanded={openSections.notifications}
 			onclick={() => toggleSection('notifications')}
 			class="w-full flex items-center justify-between px-2 py-1.5 hover:bg-secondary/50 transition-colors"
 		>
@@ -595,6 +641,7 @@
 								type="text"
 								inputmode="numeric"
 								pattern="[0-9]*"
+								aria-label={m.settings_notifications_alert()}
 								value={$settingsStore.boss_alert_minutes}
 								oninput={(e) => {
 									const val = parseInt(e.currentTarget.value, 10);
@@ -623,6 +670,7 @@
 	<!-- ===== GAME SECTION ===== -->
 	<div class="paper-card rounded overflow-hidden">
 		<button
+			aria-expanded={openSections.game}
 			onclick={() => toggleSection('game')}
 			class="w-full flex items-center justify-between px-2 py-1.5 hover:bg-secondary/50 transition-colors"
 		>
@@ -641,6 +689,7 @@
 				<div class="space-y-0.5">
 					<span class="block text-fs-body font-medium text-foreground">{m.settings_game_server_region()}</span>
 					<select
+						aria-label={m.settings_game_server_region()}
 						value={$settingsStore.server_region}
 						onchange={(e) => setServerRegion((e.target as HTMLSelectElement).value)}
 						class="w-full bg-input text-foreground border border-border rounded px-1 py-0.5 text-fs-body focus:outline-hidden focus:ring-1 focus:ring-primary"
@@ -649,23 +698,28 @@
 						<option value="EU">{m.settings_game_region_eu()}</option>
 						<option value="SEA">{m.settings_game_region_sea()}</option>
 						<option value="SA">{m.settings_game_region_sa()}</option>
+						<option value="MENA">{m.settings_game_region_mena()}</option>
 					</select>
 					<span class="help-text">{m.settings_game_server_region_subtitle()}</span>
 				</div>
 
 				<!-- Market Region -->
 				<div class="space-y-0.5">
-					<span class="block text-fs-body font-medium text-foreground">{m.settings_game_market_region()}</span>
+					<label for="market-region" class="block text-fs-body font-medium text-foreground">{m.settings_game_market_region()}</label>
 					<select
-						value={$settingsStore.market_region}
+						id="market-region"
+						value={validMarket ? $settingsStore.market_region : ""}
+						aria-invalid={!validMarket}
+						aria-describedby="market-region-help"
 						onchange={(e) => setMarketRegion((e.target as HTMLSelectElement).value)}
 						class="w-full bg-input text-foreground border border-border rounded px-1 py-0.5 text-fs-body focus:outline-hidden focus:ring-1 focus:ring-primary"
 					>
-						<option value="NA">{m.settings_game_region_na()}</option>
-						<option value="EU">{m.settings_game_region_eu()}</option>
-						<option value="SEA">{m.settings_game_region_sea()}</option>
+						{#if !validMarket}<option value="" disabled>{m.market_prices_choose()}</option>{/if}
+						{#each MARKET_REGIONS as code (code)}
+							<option value={code}>{marketLabels[code]()}</option>
+						{/each}
 					</select>
-					<span class="help-text">{m.settings_game_market_region_subtitle()}</span>
+					<span id="market-region-help" class="help-text">{validMarket ? m.settings_game_market_region_subtitle() : m.market_prices_choose()}</span>
 				</div>
 
 				<!-- Life Skill Ranks -->
@@ -747,6 +801,7 @@
 	     switch category while typing. -->
 	<div class="paper-card rounded overflow-hidden">
 		<button
+			aria-expanded={openSections.notes}
 			onclick={() => toggleSection('notes')}
 			class="w-full flex items-center justify-between px-2 py-1.5 hover:bg-secondary/50 transition-colors"
 		>
@@ -769,7 +824,7 @@
 				<div class="space-y-1">
 					{#each $noteCategoriesStore as cat (cat.key)}
 						{@const count = noteCountFor(cat.key)}
-						<div class="flex items-center gap-1.5">
+						<div class="category-row flex flex-wrap items-center gap-1.5">
 							<!-- Colour: cycles the six sticky tones -->
 							<button
 								onclick={() => cycleColor(cat.key, cat.color)}
@@ -780,6 +835,7 @@
 							></button>
 							<input
 								type="text"
+								aria-label={cat.name}
 								value={cat.name}
 								maxlength={MAX_CATEGORY_NAME_LEN}
 								onblur={(e) => commitRename(cat.key, cat.name, (e.target as HTMLInputElement))}
@@ -827,6 +883,7 @@
 	<!-- ===== DATA SECTION ===== -->
 	<div class="paper-card rounded overflow-hidden">
 		<button
+			aria-expanded={openSections.data}
 			onclick={() => toggleSection('data')}
 			class="w-full flex items-center justify-between px-2 py-1.5 hover:bg-secondary/50 transition-colors"
 		>
@@ -846,6 +903,7 @@
 					<span class="block text-fs-body font-medium text-foreground">{m.settings_data_storage_location()}</span>
 					<input
 						type="text"
+						aria-label={m.settings_data_storage_location()}
 						value={dataPath}
 						readonly
 						title={m.settings_data_storage_location_title()}
@@ -854,7 +912,7 @@
 				</div>
 
 				<!-- Statistics -->
-				<div class="grid grid-cols-2 gap-1.5">
+				<div class="data-stats grid grid-cols-2 gap-1.5">
 					<div class="bg-secondary rounded p-1 text-center">
 						<p class="text-fs-body font-bold text-primary">{$settingsStore.favorites.length}</p>
 						<p class="text-fs-meta text-muted-foreground">{m.settings_data_favorites()}</p>
@@ -912,3 +970,94 @@
 	{/if}
 	</ErrorGuard>
 	</div>
+
+<style>
+	.theme-picker {
+		container-type: inline-size;
+		min-width: 0;
+	}
+	.theme-options {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 4px;
+		padding: 4px;
+		margin-top: 6px;
+		background: var(--track);
+		border-radius: 10px;
+	}
+	.theme-options label {
+		position: relative;
+		cursor: pointer;
+	}
+	.theme-options input {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		opacity: 0;
+		cursor: pointer;
+	}
+	.theme-options span {
+		display: block;
+		padding: 7px 4px;
+		text-align: center;
+		border-radius: 7px;
+		font-size: var(--fs-meta);
+		font-weight: var(--fw-title);
+		overflow-wrap: anywhere;
+	}
+	.theme-options label:hover span { background: var(--chip); }
+	.theme-options input:checked + span {
+		color: var(--gold-action-ink);
+		background: var(--gold-action);
+	}
+	.theme-options input:checked + span::before { content: "✓ "; }
+	.theme-options input:focus-visible + span {
+		outline: 2px solid var(--focus-ring);
+		outline-offset: 2px;
+	}
+	@container (width < 400px) {
+		.theme-options { grid-template-columns: 1fr; }
+	}
+
+	.settings-view { container: settings / inline-size; }
+	.settings-slider { --teal: var(--gold-ink); --slider-hover: var(--ink-mid); }
+	.settings-view .paper-card:not([role="alertdialog"]) { border-color: var(--gold-line); }
+	button[aria-expanded] { text-align: left; gap: 6px; }
+	button[aria-expanded] svg { flex: none; }
+	button[aria-expanded="true"] { background: var(--gold-wash); box-shadow: inset 3px 0 var(--gold-ink); }
+	button[aria-expanded="true"] :is(h3, svg), .data-stats .text-primary { color: var(--gold-ink); }
+	button[aria-expanded]:hover, .setting-choice:hover { background: var(--gold-selected); }
+	button[aria-expanded]:focus-visible { outline-offset: -3px; }
+	.setting-choice { min-width: 0; overflow-wrap: anywhere; flex-wrap: wrap; }
+	.setting-choice[aria-pressed="true"] {
+		background: var(--gold-selected);
+		border-color: var(--gold-ink);
+		color: var(--gold-ink);
+	}
+	.settings-view :is(select, input[type="text"]) { border-color: var(--gold-line); font-variant-numeric: tabular-nums; }
+	.settings-view :is(select, input[type="text"]):focus-visible {
+		outline: 2px solid var(--gold-ink);
+		outline-offset: 1px;
+	}
+	.settings-view select[aria-invalid="true"] { border-color: var(--rust-ink); }
+	.settings-view input[type="checkbox"] { accent-color: var(--gold-ink); }
+	.settings-view .category-row input { min-width: 7ch; }
+	.data-stats > div { background: var(--gold-wash); font-variant-numeric: tabular-nums; }
+	.settings-view :global(.btn) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+	.settings-view [role="alertdialog"] { background: var(--rust-tint); }
+	.settings-view [role="alertdialog"] :global(.btn-danger:not(:disabled)) {
+		color: var(--rust-ink);
+		border-color: var(--rust-ink);
+		background: var(--card-bg);
+	}
+	.settings-view [role="alertdialog"] :global(.btn-danger:hover:not(:disabled)) {
+		color: hsl(var(--destructive-foreground));
+		background: hsl(var(--destructive));
+	}
+	@container settings (max-width: 365px) {
+		.grid-cols-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+		.grid-cols-3, .grid-cols-2.gap-2 { grid-template-columns: 1fr; }
+		.grid-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	}
+</style>

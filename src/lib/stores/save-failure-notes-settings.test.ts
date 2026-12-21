@@ -20,7 +20,8 @@ const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
 import { notesStore, loadNotesData, addNote } from "./notes";
-import { settingsStore, initSettings, updateSetting } from "./settings";
+import { settingsStore, initSettings, setThemePreference, updateSetting, flushSettings } from "./settings";
+import { createThemeListener } from "$lib/services/theme";
 import { DEFAULT_SETTINGS } from "$lib/services/persistence";
 import { discardPendingSaves, flushPendingSaves, pendingSaveKeys, SAVE_WAIT_MS } from "$lib/services/pending-saves";
 import { holdSaveFailures, releaseSaveFailures } from "$lib/services/save-failure";
@@ -116,6 +117,54 @@ describe("a failed notes save", () => {
 		await vi.advanceTimersByTimeAsync(400);
 		releaseSaveFailures(() => false, []);
 		expect(messages()).toHaveLength(1);
+	});
+});
+
+describe("theme preference persistence", () => {
+	it("loads old and malformed settings as Parchment without writing back on a dark OS", async () => {
+		vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
+		try {
+			for (const fields of [{}, { theme: "unknown" }, { theme: null }, { theme: 42 }]) {
+				invoke.mockImplementation(async (cmd: string) => {
+					if (cmd === "load_settings_synced") return {
+						settings: { ...fields, locale: "en", scratchpad_default_migrated: true, font_bold: true },
+						revision: 0,
+					};
+				});
+				await initSettings();
+				expect(get(settingsStore)).toMatchObject({ theme: "parchment", font_bold: true });
+				await flushSettings();
+			}
+			expect(invoke.mock.calls.filter(([cmd]) => cmd === "update_settings")).toEqual([]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it("retries a failed System selection, ignores OS changes for saving and resets to Parchment", async () => {
+		setThemePreference("system");
+		await flushSettings();
+		expect(messages()[0]).toContain("Could not save Settings.");
+		expect(pendingSaveKeys()).toContain("settings");
+		expect(get(settingsStore).theme).toBe("system");
+		diskWorks = true;
+		await flushSettings();
+		expect(saved).toEqual([{ patch: { theme: "system" } }]);
+		const apply = vi.fn();
+		const events = new EventTarget();
+		const query = Object.assign(events, { matches: false });
+		const listener = createThemeListener(apply, () => query);
+		listener.setPreference(get(settingsStore).theme);
+		query.matches = true;
+		query.dispatchEvent(new Event("change"));
+		listener.dispose();
+		expect(apply).toHaveBeenLastCalledWith("dark");
+		await flushSettings();
+		expect(saved).toHaveLength(1);
+		expect(get(settingsStore).theme).toBe("system");
+		setThemePreference(DEFAULT_SETTINGS.theme);
+		await flushSettings();
+		expect(saved.at(-1)).toEqual({ patch: { theme: "parchment" } });
 	});
 });
 

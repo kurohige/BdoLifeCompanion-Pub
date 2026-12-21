@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { clampRectToArea, pickWorkArea } from "./window-bounds";
+import { describe, expect, it, vi } from "vitest";
+import { PhysicalPosition, PhysicalSize } from "@tauri-apps/api/dpi";
+import { availableMonitors, type Monitor } from "@tauri-apps/api/window";
+import { clampRectToArea, clampToWorkArea, pickWorkArea, positionIsOnScreen } from "./window-bounds";
 
 // Work area of a 1920x1080 monitor with a 48px taskbar at the bottom.
 const area = { x: 0, y: 0, w: 1920, h: 1032 };
@@ -46,5 +48,42 @@ describe("pickWorkArea", () => {
 	it("returns null for no areas and the first area when nothing overlaps", () => {
 		expect(pickWorkArea({ x: 0, y: 0, w: 10, h: 10 }, [])).toBeNull();
 		expect(pickWorkArea({ x: 9000, y: 9000, w: 10, h: 10 }, [area, second])).toBe(area);
+	});
+});
+
+vi.mock("@tauri-apps/api/window", () => ({ availableMonitors: vi.fn() }));
+
+describe("physical monitor layout", () => {
+	const primary: Monitor = {
+		name: null, scaleFactor: 1, position: new PhysicalPosition(0, 0), size: new PhysicalSize(1920, 1080),
+		workArea: { position: new PhysicalPosition(0, 0), size: new PhysicalSize(1920, 1032) },
+	};
+
+	it("finds a reachable slice on a portrait display left of the primary", async () => {
+		const left: Monitor = {
+			name: null, scaleFactor: 1.5, position: new PhysicalPosition(-1080, -200), size: new PhysicalSize(1080, 1920),
+			workArea: { position: new PhysicalPosition(-1032, -200), size: new PhysicalSize(1032, 1920) },
+		};
+		vi.mocked(availableMonitors).mockResolvedValue([primary, left]);
+		const bounds = { x: -1120, y: 250, w: 940, h: 720 };
+		expect(await positionIsOnScreen(bounds.x, bounds.y, bounds.w, bounds.h)).toBe(true);
+		expect(await clampToWorkArea(bounds)).toEqual({ x: -1032, y: 250, w: 940, h: 720 });
+	});
+
+	it("fits a window above the primary while preserving its negative y position", async () => {
+		const upper: Monitor = {
+			name: null, scaleFactor: 1.25, position: new PhysicalPosition(200, -1440), size: new PhysicalSize(2560, 1440),
+			workArea: { position: new PhysicalPosition(200, -1440), size: new PhysicalSize(2560, 1392) },
+		};
+		vi.mocked(availableMonitors).mockResolvedValue([primary, upper]);
+		const bounds = { x: 550, y: -550, w: 1000, h: 800 };
+		expect(await positionIsOnScreen(bounds.x, bounds.y, bounds.w, bounds.h)).toBe(true);
+		expect(await clampToWorkArea(bounds)).toEqual({ x: 550, y: -848, w: 1000, h: 800 });
+	});
+
+	it("rejects a saved rect after its monitor disconnects and the minimized sentinel", async () => {
+		vi.mocked(availableMonitors).mockResolvedValue([primary]);
+		expect(await positionIsOnScreen(-1000, 270, 900, 740)).toBe(false);
+		expect(await positionIsOnScreen(-32000, -32000, 900, 740)).toBe(false);
 	});
 });

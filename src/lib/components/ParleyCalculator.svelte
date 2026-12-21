@@ -129,7 +129,7 @@
 <div class="parley-root space-y-3">
 	<!-- Settings -->
 	<div class="paper-card p-3 space-y-2">
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap gap-2 items-center justify-between">
 			<h3 class="text-fs-title font-headline font-bold text-foreground">{m.bartering_parley_calc_title()}</h3>
 			<label class="flex items-center gap-1.5 text-fs-meta text-muted-foreground cursor-pointer" title={m.bartering_parley_value_pack_title()}>
 				<ToggleSwitch checked={hasValuePack} onchange={(v) => (hasValuePack = v)} />
@@ -139,7 +139,7 @@
 
 		<div class="flex gap-2 items-center">
 			<span class="text-fs-meta text-muted-foreground min-w-14 shrink-0">{m.bartering_parley_level()}</span>
-			<select bind:value={barterLevel} class="paper-input text-fs-body px-2 py-1 flex-1">
+			<select aria-label={m.bartering_parley_level()} bind:value={barterLevel} class="paper-input text-fs-body px-2 py-1 flex-1">
 				{#each BARTER_LEVELS as level}
 					<option value={level}>{level}</option>
 				{/each}
@@ -149,6 +149,7 @@
 		<div class="flex gap-2 items-center">
 			<span class="text-fs-meta text-muted-foreground min-w-14 shrink-0">{m.bartering_parley_budget()}</span>
 			<QuantityInput
+				aria-label={m.bartering_parley_budget()}
 				value={parleyBudgetText}
 				oninput={(digits) => (parleyBudgetText = digits)}
 				class="paper-input text-fs-body font-mono px-2 py-1 flex-1 min-w-0"
@@ -285,9 +286,19 @@
 	.parley-root {
 		container-type: inline-size;
 	}
-	@container (max-width: 330px) {
+	@container (max-width: 420px) {
 		.parley-root :global(.route-grid) {
 			grid-template-columns: 1fr;
 		}
 	}
+
+	.parley-root h3 { color: var(--gold-ink); }
+	.parley-root select { min-width: 0; }
+	.parley-root > .paper-card:first-child { background: linear-gradient(110deg, var(--gold-wash), transparent), var(--card-bg); }
+	.route-grid > div { column-gap: 6px; border-bottom: 1px solid var(--divider); }
+	.route-grid label:is(:hover, :focus-within) { background: var(--gold-wash); }
+	.route-grid label:has(:checked) { background: var(--gold-selected); box-shadow: inset 2px 0 var(--gold-ink); }
+	.route-grid input { flex-shrink: 0; accent-color: var(--gold-ink); }
+	.route-grid .font-mono { color: var(--ink-mid); }
+	.route-grid span:not(.font-mono) { overflow-wrap: anywhere; }
 </style>

@@ -5,8 +5,15 @@
  * boss tables: `time` is "HH:MM" and `day` (0=Mon .. 6=Sun) is the LOCAL weekday, so a late
  * evening Pacific boss is the next UTC day and the timer works that out itself. The zones
  * are in REGION_ZONES: NA = America/Los_Angeles (PT), EU = Europe/Berlin (CET/CEST),
- * SEA = Asia/Singapore (GMT+8), SA = America/Sao_Paulo (UTC-3). SEA and SA have no clock
- * change; NA and EU follow it, so their UTC instants move by one hour in winter.
+ * SEA = Asia/Singapore (GMT+8), SA = America/Sao_Paulo (UTC-3), MENA = Asia/Riyadh (UTC+3).
+ * SEA, SA and MENA have no clock change; NA and EU follow it, so their UTC instants move by one
+ * hour in winter.
+ *
+ * MENA SOURCE. The official Turkey/MENA "World Boss Raids" wiki page,
+ * https://blackdesert.pearlabyss.com/tr/en-US/Game/Wiki?_masterWikiNo=66 (table image uploaded
+ * 2026-10-30, page edited 2026-12-08). The page does NOT print its time zone: UTC+3 (IANA
+ * Asia/Riyadh, no DST) is an ASSUMPTION, not confirmed. If MENA players report every boss one
+ * or more hours off, the zone in REGION_ZONES is the thing to change, not the rows.
  *
  * Do NOT edit NA/EU rows when the clocks change: the zone rule moves them. The one exception
  * is the game's own switch date (below).
@@ -41,7 +48,7 @@ export type BossId =
 	| "rawrrawr"
 	| "vell";
 
-export type Region = "EU" | "NA" | "SEA" | "SA";
+export type Region = "EU" | "NA" | "SEA" | "SA" | "MENA";
 
 /** IANA zone whose wall clock each region's schedule rows are written in. */
 export const REGION_ZONES: Record<Region, string> = {
@@ -49,6 +56,8 @@ export const REGION_ZONES: Record<Region, string> = {
 	EU: "Europe/Berlin",
 	SEA: "Asia/Singapore",
 	SA: "America/Sao_Paulo",
+	// Assumed, not printed on the source page (see header).
+	MENA: "Asia/Riyadh",
 };
 
 /** A window in which the game uses a fixed UTC offset instead of the zone's own rule. */
@@ -115,8 +124,7 @@ export const BOSSES: Record<BossId, BossInfo> = {
 // EU rows are CET/CEST wall clock (converted mechanically from the old summer-time UTC table: +2 h),
 // NA rows are Pacific wall clock (-7 h), SEA rows GMT+8 (+8 h), SA rows UTC-3 (-3 h).
 // Rawr-Rawr (permanent daily world boss since 2026-10-29): NA 16:00 PT, EU 18:00 CET, SEA 17:00.
-// SA has no confirmed Rawr-Rawr time: it uses the same UTC instant as SEA (09:00 UTC = 06:00 in
-// UTC-3). THAT IS A GUESS: check it against SA's next official boss table.
+// Pearl Abyss SA's 2026-10-29 Laurau notice lists a daily spawn at 19:30 São Paulo time.
 
 export const EU_SCHEDULE: BossSpawn[] = [
 	// 00:15
@@ -368,15 +376,6 @@ export const SA_SCHEDULE: BossSpawn[] = [
 	{ time: "02:00", day: 5, bosses: ["kutum", "bulgasal"] }, // Sat
 	{ time: "02:00", day: 6, bosses: ["nouver", "sangoon"] }, // Sun
 
-	// 06:00
-	{ time: "06:00", day: 0, bosses: ["rawrrawr"] }, // Mon
-	{ time: "06:00", day: 1, bosses: ["rawrrawr"] }, // Tue
-	{ time: "06:00", day: 2, bosses: ["rawrrawr"] }, // Wed
-	{ time: "06:00", day: 3, bosses: ["rawrrawr"] }, // Thu
-	{ time: "06:00", day: 4, bosses: ["rawrrawr"] }, // Fri
-	{ time: "06:00", day: 5, bosses: ["rawrrawr"] }, // Sat
-	{ time: "06:00", day: 6, bosses: ["rawrrawr"] }, // Sun
-
 	// 11:00
 	{ time: "11:00", day: 0, bosses: ["nouver", "sangoon"] }, // Mon
 	{ time: "11:00", day: 1, bosses: ["kutum", "pigking"] }, // Tue
@@ -415,6 +414,15 @@ export const SA_SCHEDULE: BossSpawn[] = [
 	{ time: "19:00", day: 4, bosses: ["vell"] }, // Fri
 	{ time: "19:00", day: 5, bosses: ["quint", "muraka"] }, // Sat
 
+	// 19:30
+	{ time: "19:30", day: 0, bosses: ["rawrrawr"] }, // Mon
+	{ time: "19:30", day: 1, bosses: ["rawrrawr"] }, // Tue
+	{ time: "19:30", day: 2, bosses: ["rawrrawr"] }, // Wed
+	{ time: "19:30", day: 3, bosses: ["rawrrawr"] }, // Thu
+	{ time: "19:30", day: 4, bosses: ["rawrrawr"] }, // Fri
+	{ time: "19:30", day: 5, bosses: ["rawrrawr"] }, // Sat
+	{ time: "19:30", day: 6, bosses: ["rawrrawr"] }, // Sun
+
 	// 20:00
 	{ time: "20:00", day: 0, bosses: ["karanda", "uturi"] }, // Mon
 	{ time: "20:00", day: 1, bosses: ["kzarka", "bulgasal"] }, // Tue
@@ -440,8 +448,95 @@ export const SA_SCHEDULE: BossSpawn[] = [
 	{ time: "23:30", day: 6, bosses: ["nouver", "pigking"] }, // Sun
 ];
 
+// MENA rows are UTC+3 wall clock (assumed zone, see header), copied from the official table.
+// Rawr-Rawr is 17:00 Mon-Sat and 15:00 on Sunday, where Vell takes 17:00. No 20:00 row on
+// Saturday or Sunday (Sunday has 20:15), no 01:00 row on Monday, and no 23:15 / 23:30 on Saturday.
+export const MENA_SCHEDULE: BossSpawn[] = [
+	// 00:15
+	{ time: "00:15", day: 3, bosses: ["vell"] }, // Thu
+	{ time: "00:15", day: 6, bosses: ["garmoth"] }, // Sun
+
+	// 01:00
+	{ time: "01:00", day: 1, bosses: ["kutum", "sangoon"] }, // Tue
+	{ time: "01:00", day: 2, bosses: ["offin", "pigking"] }, // Wed
+	{ time: "01:00", day: 3, bosses: ["kzarka", "uturi"] }, // Thu
+	{ time: "01:00", day: 4, bosses: ["nouver", "sangoon"] }, // Fri
+	{ time: "01:00", day: 5, bosses: ["karanda", "bulgasal"] }, // Sat
+	{ time: "01:00", day: 6, bosses: ["nouver", "uturi"] }, // Sun
+
+	// 11:00
+	{ time: "11:00", day: 0, bosses: ["nouver", "uturi"] }, // Mon
+	{ time: "11:00", day: 1, bosses: ["kzarka", "pigking"] }, // Tue
+	{ time: "11:00", day: 2, bosses: ["nouver", "bulgasal"] }, // Wed
+	{ time: "11:00", day: 3, bosses: ["kutum", "sangoon"] }, // Thu
+	{ time: "11:00", day: 4, bosses: ["kzarka", "bulgasal"] }, // Fri
+	{ time: "11:00", day: 5, bosses: ["kutum", "pigking"] }, // Sat
+	{ time: "11:00", day: 6, bosses: ["karanda", "sangoon"] }, // Sun
+
+	// 14:00
+	{ time: "14:00", day: 0, bosses: ["garmoth"] }, // Mon
+	{ time: "14:00", day: 1, bosses: ["garmoth"] }, // Tue
+	{ time: "14:00", day: 2, bosses: ["garmoth"] }, // Wed
+	{ time: "14:00", day: 3, bosses: ["garmoth"] }, // Thu
+	{ time: "14:00", day: 4, bosses: ["garmoth"] }, // Fri
+	{ time: "14:00", day: 5, bosses: ["garmoth"] }, // Sat
+	{ time: "14:00", day: 6, bosses: ["garmoth"] }, // Sun
+
+	// 15:00
+	{ time: "15:00", day: 6, bosses: ["rawrrawr"] }, // Sun
+
+	// 16:00
+	{ time: "16:00", day: 0, bosses: ["kutum", "pigking"] }, // Mon
+	{ time: "16:00", day: 1, bosses: ["karanda", "bulgasal"] }, // Tue
+	{ time: "16:00", day: 2, bosses: ["kzarka", "sangoon"] }, // Wed
+	{ time: "16:00", day: 3, bosses: ["karanda", "uturi"] }, // Thu
+	{ time: "16:00", day: 4, bosses: ["nouver", "uturi"] }, // Fri
+	{ time: "16:00", day: 5, bosses: ["kzarka", "sangoon"] }, // Sat
+	{ time: "16:00", day: 6, bosses: ["nouver", "pigking"] }, // Sun
+
+	// 17:00
+	{ time: "17:00", day: 0, bosses: ["rawrrawr"] }, // Mon
+	{ time: "17:00", day: 1, bosses: ["rawrrawr"] }, // Tue
+	{ time: "17:00", day: 2, bosses: ["rawrrawr"] }, // Wed
+	{ time: "17:00", day: 3, bosses: ["rawrrawr"] }, // Thu
+	{ time: "17:00", day: 4, bosses: ["rawrrawr"] }, // Fri
+	{ time: "17:00", day: 5, bosses: ["rawrrawr"] }, // Sat
+	{ time: "17:00", day: 6, bosses: ["vell"] }, // Sun
+
+	// 19:00
+	{ time: "19:00", day: 1, bosses: ["quint", "muraka"] }, // Tue
+	{ time: "19:00", day: 5, bosses: ["quint", "muraka"] }, // Sat
+
+	// 20:00
+	{ time: "20:00", day: 0, bosses: ["karanda", "sangoon"] }, // Mon
+	{ time: "20:00", day: 1, bosses: ["kzarka", "uturi"] }, // Tue
+	{ time: "20:00", day: 2, bosses: ["karanda", "uturi"] }, // Wed
+	{ time: "20:00", day: 3, bosses: ["nouver", "pigking"] }, // Thu
+	{ time: "20:00", day: 4, bosses: ["kutum", "bulgasal"] }, // Fri
+
+	// 20:15
+	{ time: "20:15", day: 6, bosses: ["kutum", "bulgasal"] }, // Sun
+
+	// 23:15
+	{ time: "23:15", day: 0, bosses: ["garmoth"] }, // Mon
+	{ time: "23:15", day: 1, bosses: ["garmoth"] }, // Tue
+	{ time: "23:15", day: 2, bosses: ["garmoth"] }, // Wed
+	{ time: "23:15", day: 3, bosses: ["garmoth"] }, // Thu
+	{ time: "23:15", day: 4, bosses: ["garmoth"] }, // Fri
+	{ time: "23:15", day: 6, bosses: ["garmoth"] }, // Sun
+
+	// 23:30
+	{ time: "23:30", day: 0, bosses: ["offin", "pigking"] }, // Mon
+	{ time: "23:30", day: 1, bosses: ["nouver", "sangoon"] }, // Tue
+	{ time: "23:30", day: 2, bosses: ["kutum", "bulgasal"] }, // Wed
+	{ time: "23:30", day: 3, bosses: ["karanda", "bulgasal"] }, // Thu
+	{ time: "23:30", day: 4, bosses: ["offin", "uturi"] }, // Fri
+	{ time: "23:30", day: 6, bosses: ["kzarka", "pigking"] }, // Sun
+];
+
 export function getSchedule(region: Region): BossSpawn[] {
 	if (region === "EU") return EU_SCHEDULE;
+	if (region === "MENA") return MENA_SCHEDULE;
 	if (region === "SEA") return SEA_SCHEDULE;
 	if (region === "SA") return SA_SCHEDULE;
 	return NA_SCHEDULE;

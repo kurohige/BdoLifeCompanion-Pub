@@ -19,19 +19,23 @@
 		min-width: 0;
 		padding: 10px;
 		border: 1px solid var(--card-border);
-		border-radius: 12px;
+		border-radius: 10px;
+		background: var(--card-bg);
+		font-variant-numeric: tabular-nums;
 	}
 	.head {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
+		flex-wrap: wrap;
+		gap: 4px 8px;
 		margin-bottom: 6px;
 	}
 	h3 {
 		font-size: var(--fs-title);
 		line-height: var(--lh-title);
 		font-weight: var(--fw-title);
-		color: var(--ink);
+		color: var(--gold-ink);
+		overflow-wrap: anywhere;
 	}
 </style>

@@ -12,6 +12,7 @@ mod data_file;
 pub mod diagnostic;
 pub mod hotkeys;
 pub mod loot;
+pub mod map_protocol;
 pub mod session_end;
 
 /// Get the app data directory path (portable - next to executable)
@@ -25,6 +26,18 @@ fn get_app_data_dir() -> PathBuf {
     }
     // Fallback to current directory
     PathBuf::from(".").join("data")
+}
+
+/// The real game map folder: `map/` beside the executable, beside `data/` and never inside
+/// it, so no data backup or "Export a backup..." ever copies it. Optional: absent means the
+/// sketch map. Read only through the `bdomap` scheme (`map_protocol.rs`).
+fn get_map_dir() -> PathBuf {
+    if let Ok(exe_path) = std::env::current_exe() {
+        if let Some(exe_dir) = exe_path.parent() {
+            return exe_dir.join("map");
+        }
+    }
+    PathBuf::from(".").join("map")
 }
 
 /// Ensure app data directory exists
@@ -337,6 +350,26 @@ impl Default for WindowState {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase", from = "serde_json::Value")]
+pub enum ThemePreference {
+    #[default]
+    Parchment,
+    Dark,
+    System,
+}
+
+// An invalid preference must not trigger recovery of an otherwise valid settings file.
+impl From<serde_json::Value> for ThemePreference {
+    fn from(value: serde_json::Value) -> Self {
+        match value.as_str() {
+            Some("dark") => Self::Dark,
+            Some("system") => Self::System,
+            _ => Self::Parchment,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct AppSettings {
     #[serde(default = "default_transparency")]
@@ -369,6 +402,8 @@ pub struct AppSettings {
     pub font_family: String,
     #[serde(default)]
     pub font_bold: bool,
+    #[serde(default)]
+    pub theme: ThemePreference,
     #[serde(default = "default_font_size")]
     pub font_size: String,
     #[serde(default)]
@@ -433,6 +468,11 @@ pub struct AppSettings {
     /// id the data later drops, and W5's `kind:<type>` keys, are kept as written.
     #[serde(default)]
     pub my_workshops: std::collections::BTreeMap<String, u32>,
+    /// Bartering → Routes: height of the trade ledger under the map, CSS px.
+    /// None = the default (180, set in TS). Optional so a file written before
+    /// the field existed loads; TS clamps it on load and to the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub barter_ledger_px: Option<u32>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -1824,31 +1864,39 @@ pub struct MarketPriceEntry {
     pub price: i64,
 }
 
-/// Fetch marketplace prices from BDO Central Market API
-#[tauri::command]
-async fn fetch_market_prices(
-    region: String,
-    item_ids: String,
-) -> Result<Vec<MarketPriceEntry>, String> {
-    let base_url = match region.to_uppercase().as_str() {
+fn market_endpoint(region: &str) -> Result<&'static str, String> {
+    let url = match region.to_ascii_uppercase().as_str() {
+        "NA" => "https://na-trade.naeu.playblackdesert.com/Trademarket/GetWorldMarketSearchList",
         "EU" => "https://eu-trade.naeu.playblackdesert.com/Trademarket/GetWorldMarketSearchList",
         // SEA docs list trade.sea.playblackdesert.com, but that host 301s to this one.
         // Use the destination directly since POST redirects drop the body on most clients.
         "SEA" => {
             "https://asia-trade.blackdesert.pearlabyss.com/Trademarket/GetWorldMarketSearchList"
         }
-        _ => "https://na-trade.naeu.playblackdesert.com/Trademarket/GetWorldMarketSearchList",
+        "SA" => "https://trade.sa.playblackdesert.com/Trademarket/GetWorldMarketSearchList",
+        "MENA" => "https://tr-trade.blackdesert.pearlabyss.com/Trademarket/GetWorldMarketSearchList",
+        _ => return Err(format!("Unsupported market region: {region}")),
     };
+    Ok(url)
+}
 
+/// Fetch marketplace prices from BDO Central Market API
+#[tauri::command]
+async fn fetch_market_prices(
+    region: String,
+    item_ids: String,
+) -> Result<Vec<MarketPriceEntry>, String> {
+    let url = market_endpoint(&region)?;
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {}", e))?;
 
     let body = serde_json::json!({ "searchResult": item_ids }).to_string();
 
     let response = client
-        .post(base_url)
+        .post(url)
         .header("Content-Type", "application/json")
         .header("User-Agent", "BlackDesert")
         .body(body)
@@ -2105,6 +2153,19 @@ pub fn run() {
                     }
                 })
                 .build()
+        })
+        // The real game map (map_protocol.rs). Each request is answered from the blocking
+        // pool, never on the UI thread; the path allowlist decides what may be read.
+        .register_asynchronous_uri_scheme_protocol(map_protocol::SCHEME, {
+            let map_dir = get_map_dir();
+            move |_ctx, request, responder| {
+                let map_dir = map_dir.clone();
+                let method = request.method().clone();
+                let path = request.uri().path().to_string();
+                tauri::async_runtime::spawn_blocking(move || {
+                    responder.respond(map_protocol::respond(&map_dir, &method, &path));
+                });
+            }
         })
         .invoke_handler(tauri::generate_handler![
             greet,
@@ -2533,6 +2594,30 @@ mod settings_merge_tests {
         // Absent on disk = an empty map.
         assert!(defaulted_app_settings().my_workshops.is_empty());
     }
+
+    /// TS writes `barter_ledger_px` (the Routes split). A file from before the
+    /// field loads as None, a saved height survives an unrelated save, and null
+    /// (double-click reset) clears it and is echoed.
+    #[test]
+    fn barter_ledger_px_round_trips() {
+        let old = settings_from(r#"{"font_size":"large"}"#);
+        assert!(old.barter_ledger_px.is_none());
+        assert!(serde_json::to_value(&old).unwrap().get("barter_ledger_px").is_none());
+
+        let (merged, applied) =
+            merge_settings_patch(&old, &serde_json::json!({ "barter_ledger_px": 260 })).unwrap();
+        assert_eq!(merged.barter_ledger_px, Some(260));
+        assert_eq!(applied["barter_ledger_px"], serde_json::json!(260));
+
+        let (kept, _) =
+            merge_settings_patch(&merged, &serde_json::json!({ "font_bold": true })).unwrap();
+        assert_eq!(serde_json::to_value(&kept).unwrap()["barter_ledger_px"], serde_json::json!(260));
+
+        let (reset, applied) =
+            merge_settings_patch(&kept, &serde_json::json!({ "barter_ledger_px": null })).unwrap();
+        assert!(reset.barter_ledger_px.is_none());
+        assert_eq!(applied["barter_ledger_px"], serde_json::Value::Null);
+    }
 }
 
 /// Saves from several windows, and a disk that does not answer. The commands only
@@ -2571,6 +2656,45 @@ mod settings_turn_tests {
             })
         })
         .await
+    }
+
+    #[test]
+    fn theme_survives_reload_and_unrelated_window_patches() {
+        let dir = temp_dir("theme");
+        let mut revision = 0;
+        fs::write(dir.join("settings.json"), r#"{"ui_scale":125}"#).unwrap();
+        assert_eq!(read_settings_file(&dir).unwrap().theme, ThemePreference::Parchment);
+        for (choice, expected) in [
+            ("dark", ThemePreference::Dark),
+            ("system", ThemePreference::System),
+            ("parchment", ThemePreference::Parchment),
+        ] {
+            let patch = json!({ "theme": choice });
+            save_settings_patch(&dir, &patch, &mut revision, |_, applied| {
+                assert_eq!(Value::Object(applied), patch);
+            }).unwrap();
+            save_settings_patch(&dir, &json!({"font_bold": true}), &mut revision, |_, _| {}).unwrap();
+            let loaded = read_settings_file(&dir).unwrap();
+            assert_eq!(loaded.theme, expected);
+            assert_eq!(loaded.ui_scale, 125);
+            assert!(loaded.font_bold);
+            assert_eq!(file(&dir)["theme"], choice);
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn invalid_theme_defaults_only_that_field_and_announces_canonical_value() {
+        for bad in [Value::Null, json!("auto"), json!(42), json!(false), json!([]), json!({})] {
+            let settings: AppSettings = serde_json::from_value(json!({
+                "theme": bad, "font_bold": true
+            })).unwrap();
+            assert_eq!(settings.theme, ThemePreference::Parchment);
+            assert!(settings.font_bold);
+            let (merged, applied) = merge_settings_patch(&settings, &json!({"theme": bad})).unwrap();
+            assert_eq!(applied["theme"], "parchment");
+            assert!(merged.font_bold);
+        }
     }
 
     /// Start `work` as the runtime does, up to the point where it has to wait.
@@ -3133,6 +3257,32 @@ mod atomic_write_tests {
         assert!(json.contains("\"fetchedAt\""));
         let back: MarketPricesFile = serde_json::from_str(&json).unwrap();
         assert_eq!(back, f);
+    }
+
+    #[test]
+    fn market_endpoints_match_all_supported_regions() {
+        let cases = [
+            ("NA", "na-trade.naeu.playblackdesert.com"),
+            ("EU", "eu-trade.naeu.playblackdesert.com"),
+            ("SEA", "asia-trade.blackdesert.pearlabyss.com"),
+            ("SA", "trade.sa.playblackdesert.com"),
+            ("MENA", "tr-trade.blackdesert.pearlabyss.com"),
+        ];
+        for (region, host) in cases {
+            let expected = format!("https://{host}/Trademarket/GetWorldMarketSearchList");
+            assert_eq!(market_endpoint(region).unwrap(), expected);
+            assert_eq!(market_endpoint(&region.to_ascii_lowercase()).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn market_endpoints_reject_unknown_regions() {
+        for region in ["", "KR", " SA"] {
+            assert_eq!(
+                market_endpoint(region).unwrap_err(),
+                format!("Unsupported market region: {region}")
+            );
+        }
     }
 
     #[test]

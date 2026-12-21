@@ -10,6 +10,7 @@ import { loadFile } from "$lib/services/disk-wait";
 import { playTimerAlert } from "$lib/utils/audio";
 import { generateId } from "$lib/utils/id";
 import { settingsStore } from "./settings";
+import { createTrackerMarketPrices, trackerTimerReset } from "./tracker-market-prices";
 import { showToast } from "./toast";
 import { m } from "$lib/paraglide/messages";
 import { formatDuration, formatNumber } from "$lib/utils/format";
@@ -139,6 +140,7 @@ export const lootCountsStore = writable<Map<string, number>>(new Map());
 
 /** Map of item ID -> silver value per unit for the current session */
 export const lootValuesStore = writable<Map<string, number>>(new Map());
+const lootMarket = createTrackerMarketPrices(lootValuesStore, selectedSpotStore);
 
 /** Increment loot count for an item by 1 */
 export function incrementLoot(itemId: string): void {
@@ -165,22 +167,13 @@ export function setLootCount(itemId: string, count: number): void {
 
 /** Set silver value per unit for an item */
 export function setLootValue(itemId: string, value: number): void {
-	value = clampSavedInt(value);
-	lootValuesStore.update((m) => {
-		const newMap = new Map(m);
-		if (value <= 0) {
-			newMap.delete(itemId);
-		} else {
-			newMap.set(itemId, value);
-		}
-		return newMap;
-	});
+	lootMarket.setManualValue(itemId, value);
 }
 
 /** Reset all loot counts and values to zero */
 export function resetLootCounts(): void {
 	lootCountsStore.set(new Map());
-	lootValuesStore.set(new Map());
+	lootMarket.resetValues();
 }
 
 /** Total items logged this session */
@@ -208,7 +201,8 @@ export const totalLootValue = derived(
 // ============== Market Prices ==============
 
 /** Whether market prices are currently being fetched */
-export const marketPricesLoadingStore = writable<boolean>(false);
+export const marketPricesLoadingStore = lootMarket.loading;
+export const grindingMarketFeedbackStore = lootMarket.feedback;
 
 /** Fetch marketplace prices for all items in the selected spot and auto-fill loot values */
 export async function fetchMarketPrices(): Promise<void> {
@@ -221,38 +215,7 @@ export async function fetchMarketPrices(): Promise<void> {
 		.map((itemId) => data.items[itemId])
 		.filter((item): item is GrindingItem => !!item && item.source_id > 0);
 
-	if (items.length === 0) return;
-
-	const itemIds = items.map((i) => i.source_id).join(",");
-	const s = get(settingsStore);
-	const region = s.market_region || s.server_region || "NA";
-
-	marketPricesLoadingStore.set(true);
-	try {
-		const result = await invoke<Array<{ id: number; price: number }>>(
-			"fetch_market_prices",
-			{ region, itemIds }
-		);
-
-		// Build source_id -> price map from API response
-		const priceMap = new Map<number, number>();
-		for (const entry of result) {
-			priceMap.set(entry.id, entry.price);
-		}
-
-		// Map back to item string IDs and set loot values
-		for (const item of items) {
-			const price = priceMap.get(item.source_id);
-			if (price != null && price > 0) {
-				setLootValue(item.id, price);
-			}
-		}
-	} catch (error) {
-		console.error("Failed to fetch market prices:", error);
-		throw error;
-	} finally {
-		marketPricesLoadingStore.set(false);
-	}
+	await lootMarket.refresh(items);
 }
 
 // ============== Session Timer (countdown) ==============
@@ -427,6 +390,7 @@ export function stopGrindingTimer(): void {
  * Use stopGrindingTimer() to fully zero the timer.
  */
 export function resetGrindingTimer(): void {
+	trackerTimerReset.update((revision) => revision + 1);
 	clearTimerInterval();
 	grindingTimerStore.update((s) => ({
 		...s,

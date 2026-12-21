@@ -51,12 +51,12 @@
 		background: var(--teal-tint);
 	}
 	.tone-info {
-		color: #2f6fa8;
-		background: color-mix(in srgb, #2f6fa8 12%, transparent);
+		color: var(--t3-ink);
+		background: color-mix(in srgb, var(--t3-ink) 12%, transparent);
 	}
 	.tone-success {
 		color: var(--live-ink);
-		background: color-mix(in srgb, #3f8560 12%, transparent);
+		background: color-mix(in srgb, var(--live-ink) 12%, transparent);
 	}
 	.tone-warning {
 		color: var(--amber-ink);
@@ -64,7 +64,7 @@
 	}
 	.tone-danger {
 		color: var(--rust-ink);
-		background: #f6ece7;
+		background: var(--rust-tint);
 		border-color: var(--rust-tint-border);
 	}
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { ResolvedTheme } from "$lib/services/theme";
+	import { chartPalette } from "$lib/constants/chart-theme";
 	import DashboardPanel from "./DashboardPanel.svelte";
 	import {
 		dashboardTabStore,
@@ -13,10 +15,25 @@
 	import { m } from "$lib/paraglide/messages";
 	import { exportedSessionsText } from "$lib/utils/count-labels";
 
+	let { resolvedTheme }: { resolvedTheme: ResolvedTheme } = $props();
+	const palette = $derived(chartPalette(resolvedTheme));
+
 	// Kept in stores so the tab and range survive leaving the Dashboard and coming back.
 	const activeTab = $derived($dashboardTabStore);
 	const timeRange = $derived($dashboardTimeRangeStore);
 	let showExportMenu = $state(false);
+	let exportRoot: HTMLDivElement;
+
+	function closeExport() {
+		showExportMenu = false;
+		exportRoot.querySelector("button")?.focus();
+	}
+
+	function dismissExport(event: KeyboardEvent) {
+		if (!showExportMenu || event.key !== "Escape") return;
+		event.preventDefault();
+		closeExport();
+	}
 
 	// Labels are thunks so they re-translate on locale change
 	// `long` is the dropdown's text, where the short one would not say what it is.
@@ -40,7 +57,7 @@
 	]);
 
 	async function handleExport(logType: LogType, format: ExportFormat) {
-		showExportMenu = false;
+		closeExport();
 		try {
 			const result = await exportLog(logType, format);
 			if (result.success) {
@@ -54,16 +71,25 @@
 	}
 </script>
 
+<svelte:window onkeydown={dismissExport} />
+
 <div class="dash space-y-2">
-	<div class="flex items-center gap-2">
+	<header class="gold-header flex flex-wrap items-center gap-2">
+		<img class="dash-icon w-9 h-9" src="/icons/dashboard.png" alt="" />
 		<h2 class="screen-title">{m.nav_dashboard()}</h2>
 		<!-- Export sits beside the title, not in the filter bar: at a narrow window the
 		     tab row wraps and left the button alone on its own line. -->
-		<div class="ml-auto relative">
+		<div
+			class="ml-auto relative"
+			bind:this={exportRoot}
+			onfocusout={(event) => {
+				if (!exportRoot.contains(event.relatedTarget as Node | null)) showExportMenu = false;
+			}}
+		>
 			<Button
-				variant="ghost"
+				variant="primary"
 				size="sm"
-				class="-mr-3"
+				aria-expanded={showExportMenu}
 				onclick={() => showExportMenu = !showExportMenu}
 				title={m.dashboard_export_btn_title()}
 			>
@@ -71,10 +97,13 @@
 			</Button>
 
 			{#if showExportMenu}
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<div
-					class="absolute right-0 top-full mt-1 paper-dropdown p-2 rounded-sm z-20 min-w-[140px]"
-					onmouseleave={() => showExportMenu = false}
+					class="export-menu absolute right-0 top-full mt-1 paper-dropdown p-2 z-20"
+					role="group"
+					aria-label={m.dashboard_export_logs_header()}
+					onpointerleave={(event) => {
+						if (event.pointerType === "mouse" && !exportRoot.querySelector(":focus-visible")) showExportMenu = false;
+					}}
 				>
 					<p class="eyebrow mb-1">{m.dashboard_export_logs_header()}</p>
 					{#each [
@@ -86,10 +115,12 @@
 							<span class="text-fs-body text-on-surface">{item.label()}</span>
 							<div class="flex gap-1">
 								<button
+									aria-label={`${item.label()} CSV`}
 									onclick={() => handleExport(item.type, "csv")}
 									class="px-1.5 py-0.5 text-fs-body font-bold text-primary hover:bg-surface-high rounded-sm transition-colors"
 								>CSV</button>
 								<button
+									aria-label={`${item.label()} JSON`}
 									onclick={() => handleExport(item.type, "json")}
 									class="px-1.5 py-0.5 text-fs-body font-bold text-primary hover:bg-surface-high rounded-sm transition-colors"
 								>JSON</button>
@@ -99,7 +130,7 @@
 				</div>
 			{/if}
 		</div>
-	</div>
+	</header>
 	<!-- Sticky filter bar: activity and range. Both versions drive the same stores; the panel's width picks one. -->
 	<div class="dash-filter -mx-2 px-2 py-1" style="background: var(--card-bg)">
 		<div class="selects">
@@ -127,12 +158,24 @@
 		</div>
 	</div>
 
-	<DashboardPanel tab={activeTab} {timeRange} />
+	<DashboardPanel {palette} tab={activeTab} {timeRange} />
 </div>
 
 <style>
 	/* Every width rule of the screen (460 and 720 px) asks this container, not the window. */
 	.dash { container: dash / inline-size; }
+	.dash .gold-header { padding: 9px 12px; }
+	.export-menu {
+		width: min(230px, calc(100cqw - 16px));
+		border: 1px solid var(--gold-line);
+		border-radius: 8px;
+		overflow-wrap: anywhere;
+	}
+	.export-menu button { color: var(--gold-ink); }
+	@container dash (max-width: 459px) {
+		.dash .gold-header { padding: 6px 8px; }
+		.dash-icon { display: none; }
+	}
 	/* The filter bar only stays pinned when the window is tall enough for that not to eat the page. */
 	.dash-filter { position: relative; z-index: 10; }
 	@media (min-height: 720px) {
@@ -173,13 +216,13 @@
 		top: 50%;
 		right: 8px;
 		margin-top: -3px;
-		color: var(--ink-muted);
+		color: var(--gold-ink);
 		pointer-events: none;
 	}
 	/* "Show all" in the cards below. */
 	.dash :global(.dash-link) {
 		min-height: 24px;
-		color: var(--teal);
+		color: var(--gold-ink);
 		font-weight: var(--fw-title);
 		white-space: nowrap;
 		cursor: pointer;

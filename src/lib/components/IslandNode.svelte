@@ -9,7 +9,10 @@
 		isLast: boolean;
 		isOpen: boolean;
 		isCustom: boolean;
+		planVisits?: readonly number[];
 		onSelect: () => void;
+		/** Marker size multiplier; the real map sets it (MARKER_SCALE), the sketch map leaves it at 1. */
+		scale?: number;
 	}
 
 	interface Props {
@@ -21,7 +24,11 @@
 	// 3D-marker dots: base 4px radius (8px diameter), grows to 8px (16px) at high counts.
 	// Visibility comes from the dark halo + radial gradient, not raw size.
 	let radius = $derived(4 + Math.min(4, data.count * 0.3));
+	let scale = $derived(data.scale ?? 1);
+	let nodeSize = $derived(radius * 2 * scale);
 	let visited = $derived(data.count > 0);
+	// Count digits keep 11px at scale 1; a bigger dot lets them grow with it.
+	let countSize = $derived(scale === 1 ? 11 : Math.max(11, Math.round(nodeSize * 0.55)));
 	let tierVar = $derived(`var(--t${data.tier})`);
 </script>
 
@@ -33,7 +40,9 @@
 	class:open={data.isOpen}
 	class:custom={data.isCustom}
 	style:--tier-color={tierVar}
-	style:--node-size="{radius * 2}px"
+	style:--tier-ink="var(--t{data.tier}-ink)"
+	style:--node-size="{nodeSize}px"
+	style:--count-size="{countSize}px"
 	onclick={data.onSelect}
 	aria-label="{data.name} (Tier {data.tier})"
 >
@@ -43,10 +52,27 @@
 			<span class="count">{data.count}</span>
 		{/if}
 	</span>
+	{#if data.planVisits?.length}
+		<span class="plan-visits">{data.planVisits.join(", ")}</span>
+	{/if}
 	<span class="label">{data.name}</span>
 </button>
 
 <style>
+	.plan-visits {
+		position: absolute;
+		left: 100%;
+		top: -7px;
+		padding: 0 3px;
+		border: 1px solid #79e4f3;
+		border-radius: 4px;
+		background: #102c37;
+		color: #cff9ff;
+		font-size: 11px;
+		font-weight: 700;
+		white-space: nowrap;
+		pointer-events: none;
+	}
 	.island-node {
 		position: relative;
 		display: flex;
@@ -112,9 +138,9 @@
 	   and only looked theme-aware. 11px is the floor for any text: a visited dot is
 	   at least 17px wide, which holds one or two digits at that size. */
 	.count {
-		font-size: 11px;
+		font-size: var(--count-size, 11px);
 		font-weight: var(--fw-strong);
-		color: var(--ink);
+		color: var(--marker-ink);
 		font-variant-numeric: tabular-nums;
 		line-height: 1;
 	}
@@ -138,11 +164,11 @@
 	.island-node.visited .label,
 	.island-node.open .label {
 		display: block;
-		color: var(--tier-color);
+		color: var(--tier-ink);
 	}
 	.island-node:hover .label {
 		display: block;
-		color: var(--tier-color);
+		color: var(--tier-ink);
 		background: color-mix(in oklab, var(--surface-lowest) 92%, transparent);
 		padding: 1px 4px;
 		z-index: 30;

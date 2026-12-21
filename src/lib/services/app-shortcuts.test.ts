@@ -13,13 +13,12 @@ const ev = (o: Partial<ShortcutEvent>): ShortcutEvent => ({
 const full = { typing: false, fullMode: true, widgetMode: false };
 
 describe("decideShortcut", () => {
-	it("maps Ctrl+1..8 to tab indexes 0..7", () => {
-		for (let n = 1; n <= 8; n++) {
+	it("maps Ctrl+1..9 to tab indexes 0..8", () => {
+		for (let n = 1; n <= 9; n++) {
 			expect(decideShortcut(ev({ key: String(n), ctrlKey: true }), full)).toEqual({ kind: "tab", index: n - 1 });
 		}
 	});
-	it("ignores Ctrl+0, Ctrl+9 and a bare digit", () => {
-		expect(decideShortcut(ev({ key: "9", ctrlKey: true }), full)).toBeNull();
+	it("ignores Ctrl+0 and a bare digit", () => {
 		expect(decideShortcut(ev({ key: "0", ctrlKey: true }), full)).toBeNull();
 		expect(decideShortcut(ev({ key: "3" }), full)).toBeNull();
 	});

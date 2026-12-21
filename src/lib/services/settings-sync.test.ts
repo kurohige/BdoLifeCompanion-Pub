@@ -62,6 +62,22 @@ describe("settings-sync: what a window saves", () => {
 });
 
 describe("settings-sync: what a window receives", () => {
+	it("accepts a remote theme while saving another key and ignores stale theme events", () => {
+		const s = loaded(2);
+		const local = { theme: "parchment", font_bold: true };
+		markDirty(s, "font_bold");
+		expect(beginSave(s, local)).toEqual({ font_bold: true });
+		const remote = { revision: 4, patch: { theme: "system" } };
+		expect(applyRemote(s, local, remote).changed).toBe(false);
+		const held = endSave(s, 5);
+		expect(held).toEqual([remote]);
+		const { next } = applyRemote(s, local, held[0]);
+		expect(next).toEqual({ theme: "system", font_bold: true });
+		const stale = applyRemote(s, next, { revision: 3, patch: { theme: "dark" } });
+		expect(stale.changed).toBe(false);
+		expect(beginSave(s, stale.next)).toBeNull();
+	});
+
 	it("applies a newer remote change and marks nothing dirty (no save loop)", () => {
 		const s = loaded(0);
 		const { next, changed } = applyRemote(s, { note_editing_id: "A" }, { revision: 1, patch: { note_editing_id: "B" } });

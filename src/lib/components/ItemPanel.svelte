@@ -178,7 +178,7 @@
 		aria-labelledby="item-panel-title"
 	>
 		<header class="ip-head">
-			<span class="ip-icon"><ItemIcon name={title} /></span>
+			<span class="ip-icon gold-frame"><ItemIcon name={title} /></span>
 			<div class="ip-titles">
 				{#if panel.back}
 					<button type="button" class="ip-back" onclick={panelBack} aria-label={m.item_panel_back({ name: backName })}>

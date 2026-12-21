@@ -91,10 +91,11 @@
 {#if path}
 <div class="paper-card overflow-hidden">
 	<!-- Panel header -->
-	<div class="w-full px-3 py-2 flex flex-wrap items-center gap-x-2 gap-y-1">
+	<div class="totals-head w-full px-3 py-2 flex flex-wrap items-center gap-x-2 gap-y-1">
 		<button
 			onclick={() => shipTotalsOpenStore.set(!$shipTotalsOpenStore)}
-			class="flex items-center gap-2 flex-1 text-left hover:bg-white/[0.02] transition-colors cursor-pointer -mx-1 px-1 py-0.5 rounded"
+			aria-expanded={$shipTotalsOpenStore}
+			class="flex flex-wrap items-center gap-2 flex-1 text-left hover:bg-white/[0.02] transition-colors cursor-pointer -mx-1 px-1 py-0.5 rounded"
 			title={$shipTotalsOpenStore ? m.bartering_ships_totals_hide() : m.bartering_ships_totals_show()}
 		>
 			<span class="text-fs-body {$shipTotalsOpenStore ? 'rotate-90' : 'rotate-0'} transition-transform inline-block">&#9654;</span>
@@ -111,7 +112,8 @@
 			{#each [{ gross: false, label: m.bartering_ships_totals_toggle_remaining() }, { gross: true, label: m.bartering_ships_totals_toggle_gross() }] as opt}
 				<button
 					onclick={() => shipTotalsGrossStore.set(opt.gross)}
-					class="px-2 py-0.5 text-fs-body font-bold rounded transition-colors border
+					aria-pressed={$shipTotalsGrossStore === opt.gross}
+					class="ship-choice px-2 py-0.5 text-fs-body font-bold rounded transition-colors border
 						{$shipTotalsGrossStore === opt.gross
 							? 'text-primary border-primary/40 bg-primary/10'
 							: 'text-muted-foreground hover:bg-white/[0.03]'}"
@@ -144,6 +146,7 @@
 						<button
 							type="button"
 							disabled={!expandable}
+							aria-expanded={expandable ? expanded : undefined}
 							onclick={() => toggleRow(total.baseId)}
 							class="w-full text-left flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1 {expandable ? 'cursor-pointer hover:bg-white/[0.02]' : 'cursor-default'}"
 						>
@@ -168,11 +171,11 @@
 							</span>
 
 							<span class="flex items-center ml-auto shrink-0">
-							<span class="text-fs-body font-mono font-bold text-foreground w-14 text-right shrink-0">
+							<span class="text-fs-body font-mono font-bold text-foreground min-w-14 text-right shrink-0">
 								{formatNumber(total.basis)}
 							</span>
 							<!-- In full-path mode the basis IS the requirement, so the "/ needed" half would just repeat it. -->
-							<span class="text-fs-meta font-mono text-[var(--ink-faint)] w-16 text-right shrink-0">
+							<span class="text-fs-meta font-mono text-[var(--ink-faint)] min-w-16 text-right shrink-0">
 								{$shipTotalsGrossStore ? "" : `/ ${formatNumber(total.needed)}`}
 							</span>
 							</span>
@@ -216,7 +219,7 @@
 												class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center min-w-0 shrink"
 											/>
 											<span class="text-fs-meta text-muted-foreground">/</span>
-											<span class="text-fs-meta font-mono text-muted-foreground w-14 text-right shrink-0">
+											<span class="text-fs-meta font-mono text-muted-foreground min-w-14 text-right shrink-0">
 												{formatNumber(ing.amount)}
 											</span>
 											</span>
@@ -310,7 +313,7 @@
 									class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center min-w-0 shrink"
 								/>
 								<span class="text-fs-meta text-muted-foreground">/</span>
-								<span class="text-fs-body font-mono font-bold text-foreground w-14 text-right shrink-0">
+								<span class="text-fs-body font-mono font-bold text-foreground min-w-14 text-right shrink-0">
 									{formatNumber(ing.amount)}
 								</span>
 								</span>
@@ -323,3 +326,10 @@
 	{/if}
 </div>
 {/if}
+
+<style>
+	.totals-head { background: var(--gold-wash); }
+	.totals-head h3 { color: var(--gold-ink); }
+	button[aria-expanded="true"], button:not(:disabled):hover { background: var(--gold-selected); }
+	button[aria-expanded] { overflow-wrap: anywhere; }
+</style>

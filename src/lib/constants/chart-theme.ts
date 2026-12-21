@@ -1,9 +1,4 @@
-/**
- * Chart.js Parchment theme configuration.
- * Activity colors, gradient factories, and global chart styling.
- * Series palette: teal is the accent, orange is the second series (spec 3b);
- * the third series is the tier blue (amber stays the warning token).
- */
+import type { ResolvedTheme } from "$lib/services/theme";
 
 import { Chart } from "chart.js";
 import { m } from "$lib/paraglide/messages";
@@ -16,11 +11,11 @@ import { chartDateLabel } from "$lib/services/dashboard-data";
 Chart.defaults.font.family = "'IBM Plex Sans', system-ui, sans-serif";
 Chart.defaults.font.weight = 500;
 
-export const ACTIVITY_COLORS: Record<ActivityType, string> = {
+const activities: Record<ActivityType, string> = {
 	grinding: "#16706a",
-	hunting: "#d9722b", // readability 1: 3.3:1 on white (was #ef8f4b, 2.4:1)
+	hunting: "#bd5a1a",
 	bartering: "#7d5ba6", // the purple of the tier scales; drawn dotted (ACTIVITY_DASH)
-	crafting: "#6a9ad6", // lighter than the teal so the two lines differ in luminance; drawn dashed (ACTIVITY_DASH)
+	crafting: "#477fb9",
 };
 
 // Getters, so each read resolves in the current language.
@@ -39,14 +34,6 @@ export const ACTIVITY_LABELS_INLINE: Record<ActivityType, string> = {
 	get crafting() { return m.dashboard_activity_crafting_inline(); },
 };
 
-export const GRADE_COLORS: Record<string, string> = {
-	legendary: "#a8842e",
-	epic: "#7d5ba6",
-	rare: "#2f6fa8",
-	uncommon: "#3f8560",
-	common: "#8d8292",
-};
-
 /** Ticks and legends: 11.5 px at 500, readable beside the 500-700 UI text. */
 export const CHART_FONT = { size: 11.5, weight: 500 } as const;
 
@@ -58,13 +45,36 @@ export const ACTIVITY_DASH: Record<ActivityType, number[]> = {
 	crafting: [7, 4],
 };
 
-export const CHART_COLORS = {
+const parchment = {
+	activities,
+	itemBar: "#796f80",
 	gridLines: "rgba(32, 33, 31, 0.07)",
 	tickLabels: "#5f5b53",
 	tooltipBg: "#ffffff",
 	tooltipBorder: "#e9e4da",
 	tooltipText: "#20211f",
 };
+
+export type ChartPalette = typeof parchment;
+
+const dark: ChartPalette = {
+	activities: {
+		grinding: "#85ceae",
+		hunting: "#f7a868",
+		bartering: "#c8a9ee",
+		crafting: "#8bc6f7",
+	},
+	itemBar: "#c8b9cf",
+	gridLines: "rgba(245, 238, 220, 0.14)",
+	tickLabels: "#c1b8a7",
+	tooltipBg: "#37332e",
+	tooltipBorder: "#938979",
+	tooltipText: "#f5eedc",
+};
+
+export function chartPalette(theme: ResolvedTheme): ChartPalette {
+	return theme === "dark" ? dark : parchment;
+}
 
 export function createGradient(
 	ctx: CanvasRenderingContext2D,
@@ -104,9 +114,9 @@ export function formatChartWeekday(day: string): string {
 }
 
 /** X-axis ticks for the date-labelled line charts: short dates, never tilted. */
-export function dateTicks(withYear = false) {
+export function dateTicks(palette: ChartPalette, withYear = false) {
 	return {
-		color: CHART_COLORS.tickLabels,
+		color: palette.tickLabels,
 		font: CHART_FONT,
 		maxRotation: 0,
 		autoSkipPadding: 12,

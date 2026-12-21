@@ -496,7 +496,7 @@
 		<div class="goal-row paper-card rounded">
 			<button
 				type="button"
-				class="item-trigger w-8 h-8 border border-primary rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(plan.goalRecipeName) ? 'is-open' : ''}"
+				class="item-trigger gold-frame w-8 h-8 border border-primary rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(plan.goalRecipeName) ? 'is-open' : ''}"
 				onclick={(e) => openItemPanel(plan.goalRecipeName, e.currentTarget)}
 				aria-label={m.item_panel_open({ name: plan.goalRecipeName })}
 				aria-expanded={$itemPanelStore?.originKey === inventoryKey(plan.goalRecipeName) ? "true" : undefined}
@@ -505,7 +505,7 @@
 			</button>
 
 			<div class="goal-text">
-				<p class="text-fs-body font-bold text-foreground truncate">
+				<p class="goal-name text-fs-body font-bold text-foreground">
 					{plan.goalRecipeName}
 				</p>
 				<p class="cat-label text-fs-meta text-muted-foreground">
@@ -533,6 +533,7 @@
 			<!-- Inventory Toggle -->
 			<button
 				onclick={() => inventoryAwareStore.update((v) => !v)}
+				aria-pressed={$inventoryAwareStore}
 				class="px-1.5 py-0.5 text-fs-body rounded border transition-colors whitespace-nowrap {$inventoryAwareStore
 					? 'border-primary text-primary bg-primary/10'
 					: 'border-border text-muted-foreground bg-secondary'}"
@@ -623,7 +624,7 @@
 							<!-- Image -->
 							<button
 								type="button"
-								class="item-trigger w-6 h-6 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(node.name) ? 'is-open' : ''}"
+								class="item-trigger gold-frame w-6 h-6 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(node.name) ? 'is-open' : ''}"
 								onclick={(e) => openItemPanel(node.name, e.currentTarget)}
 								aria-label={m.item_panel_open({ name: node.name })}
 								aria-expanded={$itemPanelStore?.originKey === inventoryKey(node.name) ? "true" : undefined}
@@ -721,7 +722,7 @@
 						<!-- Image -->
 						<button
 							type="button"
-							class="item-trigger w-7 h-7 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(item.name) ? 'is-open' : ''}"
+							class="item-trigger gold-frame w-7 h-7 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(item.name) ? 'is-open' : ''}"
 							onclick={(e) => openItemPanel(item.name, e.currentTarget)}
 							aria-label={m.item_panel_open({ name: item.name })}
 							aria-expanded={$itemPanelStore?.originKey === inventoryKey(item.name) ? "true" : undefined}
@@ -793,7 +794,7 @@
 			{#if progress.total > 0}
 				<div class="w-full h-1.5 bg-secondary rounded-full overflow-hidden">
 					<div
-						class="h-full bg-primary rounded-full transition-all duration-300 motion-reduce:transition-none"
+						class="plan-progress h-full rounded-full transition-all duration-300 motion-reduce:transition-none"
 						style="width: {progress.pct}%"
 					></div>
 				</div>
@@ -814,7 +815,7 @@
 					{#each group.steps as step (step.recipeId)}
 						{@const isCompleted = step.completed}
 						<div
-							class="flex items-start gap-1.5 py-1 px-1 rounded transition-colors {isCompleted
+							class="step-row flex items-start gap-1.5 py-1 px-1 rounded transition-colors {isCompleted
 								? ''
 								: 'hover:bg-secondary/50'}"
 						>
@@ -914,6 +915,35 @@
 	   views: <=460 narrow, <=330 tight). */
 	.planner {
 		container: planner / inline-size;
+		font-variant-numeric: tabular-nums;
+	}
+	.planner .goal-row {
+		background: linear-gradient(110deg, var(--gold-wash), transparent 85%), var(--card-bg);
+		border-color: var(--gold-line);
+		box-shadow: none;
+	}
+	.goal-name { overflow-wrap: anywhere; }
+	.goal-controls button[aria-pressed="true"] {
+		background: var(--gold-selected);
+		border-color: var(--gold-ink);
+		color: var(--gold-ink);
+	}
+	.goal-controls button:hover { border-color: var(--gold-ink); }
+	.plan-progress { background: var(--gold-ink); }
+	.section-bar > p:first-child, .plan-scroll .cat-label, .planner .goal-uses { color: var(--gold-ink); }
+	.plan-scroll :is(.tree-row, .shop-row, .step-row) {
+		border-bottom: 1px solid var(--hairline);
+		padding-block: 4px;
+	}
+	.plan-scroll :is(.tree-row, .shop-row, .step-row):is(:focus-within, :hover) {
+		background: var(--gold-wash);
+	}
+	.plan-scroll :global(input[data-quantity-input]) {
+		font-variant-numeric: tabular-nums;
+		text-align: right;
+	}
+	.plan-scroll input[type="checkbox"] {
+		accent-color: var(--gold-ink);
 	}
 
 	.plan-bar {
@@ -922,6 +952,8 @@
 		gap: 4px;
 	}
 	.plan-select {
+		border-radius: 7px;
+		border-color: var(--gold-line);
 		flex: 1;
 		min-width: 0;
 	}
@@ -1021,10 +1053,10 @@
 		background: transparent;
 		border: none;
 		border-radius: 6px;
-		color: var(--teal);
+		color: var(--gold-ink);
 		cursor: pointer;
 	}
-	.step-jump:hover { background: var(--teal-tint); }
+	.step-jump:hover { background: var(--gold-selected); }
 
 	@media (prefers-reduced-motion: reduce) {
 		.tree-toggle svg { transition: none; }

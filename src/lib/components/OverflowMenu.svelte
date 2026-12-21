@@ -45,6 +45,13 @@
 	}
 
 	function onTriggerKey(e: KeyboardEvent) {
+		// A pointer click leaves focus on the trigger, outside the menu's key handler.
+		if (open && e.key === "Escape") {
+			e.preventDefault();
+			e.stopPropagation();
+			close(true);
+			return;
+		}
 		if (e.key === "ArrowDown") {
 			e.preventDefault();
 			openMenu(true);
@@ -98,7 +105,7 @@
 		aria-expanded={open}
 		aria-label={label}
 		title={label}
-		onclick={() => (open ? close(false) : openMenu(false))}
+		onclick={(event) => (open ? close(false) : openMenu(event.detail === 0))}
 		onkeydown={onTriggerKey}
 	>
 		<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">

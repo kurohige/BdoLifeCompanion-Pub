@@ -76,6 +76,7 @@ function isEuDst(date: Date): boolean {
  * NA (America/Los_Angeles): -8 (PST) or -7 (PDT)
  * EU (Europe/Berlin): +1 (CET) or +2 (CEST)
  * SEA: +8 (no DST)
+ * SA: -3, MENA: +3 (no DST; MENA's zone is assumed, see constants/boss-data.ts)
  */
 export function getRegionUtcOffset(region: string, date: Date): number {
 	if (region === "NA") {
@@ -86,6 +87,9 @@ export function getRegionUtcOffset(region: string, date: Date): number {
 	}
 	if (region === "SA") {
 		return -3;
+	}
+	if (region === "MENA") {
+		return 3;
 	}
 	return isEuDst(date) ? 2 : 1;
 }

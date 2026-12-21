@@ -183,14 +183,14 @@
 	}
 
 	const TIER_OPTS: BarterTier[] = [1, 2, 3, 4, 5, 6, 7];
-	const SP_BLOCK_VAR = "var(--tsp)";
+	const SP_BLOCK_VAR = "var(--tsp-ink)";
 </script>
 
 <div
 	class="popover paper-card"
 	role="dialog"
 	aria-label={m.bartering_popover_dialog_label({ name: node.name })}
-	style:--tier-color="var(--t{node.tier})"
+	style:--tier-color="var(--t{node.tier}-ink)"
 >
 	<div class="header">
 		<div class="title">
@@ -246,7 +246,7 @@
 					type="button"
 					class="tier-btn"
 					class:active={manualTier === t}
-					style:--btn-color="var(--t{t})"
+					style:--btn-color="var(--t{t}-ink)"
 					onclick={() => (manualTier = t)}
 				>T{t}</button>
 			{/each}
@@ -310,7 +310,7 @@
 		gap: 5px;
 		padding: 7px;
 		width: 218px;
-		box-shadow: inset 0 0 0 1px var(--tier-color), 0 8px 24px rgba(0, 0, 0, 0.6);
+		box-shadow: inset 0 0 0 1px var(--tier-color), var(--shadow-float);
 		animation: popover-in 120ms ease-out;
 	}
 	@keyframes popover-in {
@@ -411,16 +411,14 @@
 		cursor: pointer;
 	}
 	.suggest-row.active {
-		background: var(--surface-container);
+		background: var(--gold-selected);
 		box-shadow: inset 2px 0 0 var(--tier-color);
 	}
 	.suggest-name {
-		font-size: 12px;
+		font-size: var(--fs-meta);
 		flex: 1;
 		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
 	.tier-row {
 		display: flex;
@@ -442,10 +440,7 @@
 	}
 	.tier-btn.active {
 		background: var(--btn-color);
-		/* White on the filled tier colour. Was `var(--bg, #0a0a0a)` — `--bg` is
-		   defined nowhere; it only read as theme-aware. Near-black on the darker
-		   tiers (t2/t3/t4) was barely legible. */
-		color: #ffffff;
+		color: hsl(var(--primary-foreground));
 	}
 	.qty-row {
 		display: flex;
@@ -498,8 +493,8 @@
 	.add-btn {
 		width: 100%;
 		padding: 6px 0;
-		background: var(--tier-color);
-		color: #ffffff;
+		background: var(--gold-action);
+		color: var(--gold-action-ink);
 		border: 0;
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
 		font-weight: var(--fw-strong);
@@ -512,4 +507,13 @@
 		cursor: not-allowed;
 		box-shadow: none;
 	}
+
+	.header { border-bottom: 1px solid var(--gold-line); padding-bottom: 4px; }
+	.title { flex-wrap: wrap; row-gap: 0; }
+	.island-name { white-space: normal; overflow-wrap: anywhere; }
+	.input-wrap .text-input { padding-right: 22px; }
+	.text-input:focus-visible { outline: 2px solid var(--gold-ink); outline-offset: 1px; }
+	.qty-step:hover, .qty-btn:hover { background: var(--gold-selected); }
+	.silver-preview { font-weight: var(--fw-strong); font-variant-numeric: tabular-nums; }
+	.add-btn:hover:not(:disabled) { filter: brightness(1.08); }
 </style>

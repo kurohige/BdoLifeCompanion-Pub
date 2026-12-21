@@ -6,6 +6,7 @@
  * island opens its trade popover.
  */
 import type { BarterTier, IslandNode, IslandRegion, RouteLog, Trade } from "$lib/models/bartering";
+import type { MapCommand } from "$lib/models/world-map";
 
 /** Case, accents, apostrophes and extra spaces do not matter: "Dallae Pier" finds "Dallae  Pier". */
 export function foldName(text: string): string {
@@ -21,7 +22,8 @@ export function foldName(text: string): string {
 export type IslandListRow =
 	| { kind: "all" }
 	| { kind: "region"; region: IslandRegion; count: number }
-	| { kind: "island"; node: IslandNode };
+	/** `noPosition` is set only when the island has no place on the active map (world space). */
+	| { kind: "island"; node: IslandNode; noPosition?: true };
 
 /** Regions in the order of `order`, kept only when at least one island belongs to them. */
 export function regionCounts(
@@ -46,21 +48,44 @@ export function islandListRows(
 	regionOrder: readonly IslandRegion[],
 	regionLabel: (r: IslandRegion) => string,
 	limit = 12,
+	unplacedIds?: ReadonlySet<string>,
 ): IslandListRow[] {
 	const regions = regionCounts(nodes, regionOrder);
 	const q = foldName(query);
 	if (!q) return [{ kind: "all" }, ...regions.map((r) => ({ kind: "region" as const, ...r }))];
 	const starts: IslandListRow[] = [];
 	const contains: IslandListRow[] = [];
+	const rowFor = (node: IslandNode): IslandListRow =>
+		unplacedIds?.has(node.id) ? { kind: "island", node, noPosition: true } : { kind: "island", node };
 	for (const node of nodes) {
 		const name = foldName(node.name);
-		if (name.startsWith(q)) starts.push({ kind: "island", node });
-		else if (name.includes(q)) contains.push({ kind: "island", node });
+		if (name.startsWith(q)) starts.push(rowFor(node));
+		else if (name.includes(q)) contains.push(rowFor(node));
 	}
 	const regionRows: IslandListRow[] = regions
 		.filter((r) => foldName(regionLabel(r.region)).includes(q))
 		.map((r) => ({ kind: "region" as const, ...r }));
 	return [...starts, ...contains].slice(0, limit).concat(regionRows);
+}
+
+/**
+ * The map move a picked search row asks for, or `null` when the map must not move: an island
+ * without a map position (world space) still opens its trade box, but there is nowhere to go.
+ * `nodes` are the placed islands (with their x/y in the active space); a region fits only those.
+ */
+export function mapCommandForRow(
+	row: IslandListRow,
+	nodes: readonly IslandNode[],
+	seq: number,
+	shiftPx: number,
+): MapCommand | null {
+	if (row.kind === "all") return { seq, kind: "all" };
+	if (row.kind === "region") {
+		const ids = nodes.filter((n) => n.region === row.region).map((n) => n.id);
+		return ids.length > 0 ? { seq, kind: "region", ids } : null;
+	}
+	if (row.noPosition) return null;
+	return { seq, kind: "island", id: row.node.id, x: row.node.x, y: row.node.y, shiftPx };
 }
 
 /**

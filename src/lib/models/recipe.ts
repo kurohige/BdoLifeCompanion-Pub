@@ -41,6 +41,8 @@ export interface Recipe {
 	tags?: string[];
 	/** Furniture only: where the recipe can be crafted and from which workshop level. */
 	craftedAt?: { workshop: string; level: number }[];
+	/** Furniture only: the game lists several possible results for this recipe and does not say which. Source: scripts/furniture-result-variants.json. */
+	resultVariants?: { gameId: number; image?: string }[];
 	/** Processing only. A key; the label comes from processing_method_<id> in messages. */
 	method?: ProcessingMethod;
 	/** Processing: items made per action, the LOWER number of a range. Absent = 1. */

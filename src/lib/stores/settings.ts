@@ -3,8 +3,9 @@
  */
 
 import { writable, get } from "svelte/store";
-import { loadSettingsSynced, updateSettings, DEFAULT_SETTINGS, UI_SCALE_STEPS, type AppSettings, type FontFamily, type FontSize, type Locale, type WindowState, type StripSlot, type CraftingLead, type CraftingDensity } from "$lib/services/persistence";
+import { loadSettingsSynced, updateSettings, DEFAULT_SETTINGS, UI_SCALE_STEPS, isMarketRegion, type AppSettings, type FontFamily, type FontSize, type Locale, type WindowState, type StripSlot, type CraftingLead, type CraftingDensity } from "$lib/services/persistence";
 import { remapFavorites } from "$lib/services/recipe-renames";
+import { normalizeThemePreference, type ThemePreference } from "$lib/services/theme";
 import { locale as osLocale } from "@tauri-apps/plugin-os";
 import { setCurrentLocale } from "$lib/i18n/locale.svelte";
 import {
@@ -23,6 +24,7 @@ import {
 } from "$lib/services/settings-sync";
 import { registerPendingSave, clearPendingSave } from "$lib/services/pending-saves";
 import { withWorkshopLevel } from "$lib/services/my-workshops";
+import { normalizeLedgerPx } from "$lib/services/barter-ledger-split";
 import { m } from "$lib/paraglide/messages";
 import { showSaveFailure, pendingSaveLabel, tellWhenSlow } from "$lib/services/save-failure";
 
@@ -206,6 +208,7 @@ export async function initSettings(): Promise<void> {
 	try {
 		await listenForRemoteChanges();
 		const { settings, revision } = await loadSettingsSynced(useSystemLocaleUntilLoaded);
+		settings.theme = normalizeThemePreference(settings.theme);
 		const onDisk = { ...settings } as unknown as SettingsRecord;
 		const migrated: (keyof AppSettings)[] = [];
 		// Normalize fields to their defaults so UI consumers can read the store
@@ -214,7 +217,11 @@ export async function initSettings(): Promise<void> {
 		// that would otherwise break dropdowns. Boolean fields that come back as
 		// `undefined` (never saved before) also need defaulting here.
 		if (!settings.server_region) settings.server_region = "NA";
-		if (!settings.market_region) settings.market_region = settings.server_region;
+		if (!settings.market_region) {
+			settings.market_region = isMarketRegion(settings.server_region)
+				? settings.server_region
+				: DEFAULT_SETTINGS.market_region;
+		}
 		if (!settings.font_family) settings.font_family = "system";
 		if (!settings.font_size) settings.font_size = "default";
 		if (typeof settings.always_on_top !== "boolean") settings.always_on_top = true;
@@ -276,6 +283,7 @@ export async function initSettings(): Promise<void> {
 		if (!settings.my_workshops || typeof settings.my_workshops !== "object" || Array.isArray(settings.my_workshops)) {
 			settings.my_workshops = {};
 		}
+		settings.barter_ledger_px = normalizeLedgerPx(settings.barter_ledger_px);
 		// Favorites that point at a removed recipe row move to the kept one.
 		if (Array.isArray(settings.favorites)) {
 			const moved = remapFavorites(settings.favorites);
@@ -382,14 +390,14 @@ export function setAlchemyTotalMastery(value: number): void {
 }
 
 /**
- * Set server region (EU/NA) — drives boss schedule, node/conquest war times
+ * Set server region (NA/EU/SEA/SA/MENA) — drives boss schedule, node/conquest war times
  */
 export function setServerRegion(value: string): void {
 	updateSetting("server_region", value);
 }
 
 /**
- * Set market region (NA/EU/SEA) — drives Central Market price endpoint
+ * Set the market region used for Central Market price requests.
  */
 export function setMarketRegion(value: string): void {
 	updateSetting("market_region", value);
@@ -429,6 +437,11 @@ export function setBossSoundCustomName(value: string): void {
  */
 export function saveWindowState(state: WindowState): void {
 	updateSetting("window_state", state);
+}
+
+/** Only explicit selections are persisted. Windows changes affect rendering alone. */
+export function setThemePreference(value: ThemePreference): void {
+	updateSetting("theme", value);
 }
 
 /**
@@ -510,6 +523,11 @@ export function setUiScale(value: number): void {
 /** Last full-mode window size (physical px) — survives trips through the widgets. */
 export function setFullWindowSize(value: { width: number; height: number } | null): void {
 	updateSetting("full_window_size", value);
+}
+
+/** Routes map | ledger split: the ledger's height in CSS px, null = the default. Clamped like on load. */
+export function setBarterLedgerPx(value: number | null): void {
+	updateSetting("barter_ledger_px", normalizeLedgerPx(value));
 }
 
 /** Detached scratchpad window bounds (physical px). */

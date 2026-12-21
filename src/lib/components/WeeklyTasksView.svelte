@@ -52,6 +52,14 @@
 		return progressMap.get(taskId) ?? EMPTY_PROGRESS;
 	}
 
+	// Older builds accepted out-of-range manual entries. Display the nearest
+	// valid stage without rewriting progress just because the screen opened.
+	function visibleProgress(task: WeeklyTaskDefinition): WeeklyTaskProgress {
+		const progress = getProgress(task.id);
+		const stage = Math.max(0, Math.min(task.stages.length, progress.highestStageCleared));
+		return stage === progress.highestStageCleared ? progress : { ...progress, highestStageCleared: stage };
+	}
+
 	// Collapsible sections per task
 	let showApDp = $state<Record<string, boolean>>({});
 	let showFirstClear = $state<Record<string, boolean>>({});
@@ -64,20 +72,22 @@
 		showFirstClear = { ...showFirstClear, [taskId]: !showFirstClear[taskId] };
 	}
 
-	function handleStageChange(taskId: string, value: string) {
-		const n = parseInt(value || "0", 10);
-		if (!isNaN(n)) setHighestStage(taskId, n);
+	function handleStageChange(task: WeeklyTaskDefinition, input: HTMLInputElement) {
+		const stage = Math.max(0, Math.min(task.stages.length, Math.trunc(input.valueAsNumber || 0)));
+		// At an unchanged boundary the store won't cause a new DOM write.
+		input.value = String(stage);
+		if (stage !== getProgress(task.id).highestStageCleared) setHighestStage(task.id, stage);
 	}
 
 	function incrementStage(task: WeeklyTaskDefinition) {
-		const p = getProgress(task.id);
+		const p = visibleProgress(task);
 		if (p.highestStageCleared < task.stages.length) {
 			setHighestStage(task.id, p.highestStageCleared + 1);
 		}
 	}
 
 	function decrementStage(task: WeeklyTaskDefinition) {
-		const p = getProgress(task.id);
+		const p = visibleProgress(task);
 		if (p.highestStageCleared > 0) {
 			setHighestStage(task.id, p.highestStageCleared - 1);
 		}
@@ -93,22 +103,23 @@
 	}
 </script>
 
-<div class="space-y-3">
+<div class="weekly space-y-3">
 	<!-- Header -->
-	<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+	<header class="gold-header flex flex-wrap items-center gap-x-2 gap-y-1">
+		<img class="weekly-icon w-9 h-9" src="/icons/weekly.png" alt="" />
 		<h2 class="screen-title">{m.weekly_title()}</h2>
-		<div class="flex items-center gap-2 text-fs-meta text-muted-foreground whitespace-nowrap">
+		<div class="reset gold-subtitle flex items-center flex-wrap gap-x-2 text-fs-meta">
 			<span>{m.weekly_reset_label()}</span>
-			<span class="font-mono text-foreground">{formatResetCountdown(weeklyResetMs)}</span>
+			<strong class="font-mono">{formatResetCountdown(weeklyResetMs)}</strong>
 		</div>
-	</div>
+	</header>
 
 	<!-- Task Cards -->
 	{#if $weeklyTasksDataStore}
 		{#each $weeklyTasksDataStore.tasks as task (task.id)}
-			{@const progress = getProgress(task.id)}
+			{@const progress = visibleProgress(task)}
 			{@const pct = task.stages.length > 0 ? Math.round((progress.highestStageCleared / task.stages.length) * 100) : 0}
-			<div class="paper-card rounded-lg p-3 space-y-2.5">
+			<section class="task paper-card rounded-lg p-3 space-y-2.5" aria-label={task.name}>
 				<!-- Card Header -->
 				<div class="flex flex-wrap items-center gap-x-2 gap-y-1.5">
 					<div class="flex-1 min-w-[min(100%,12rem)]">
@@ -137,24 +148,26 @@
 
 				<!-- Stage Progress Bar -->
 				<div class="space-y-1">
-					<div class="flex gap-[2px] h-4 rounded overflow-hidden">
+					<div class="stages" role="progressbar" aria-label={m.weekly_highest_cleared()} aria-valuenow={progress.highestStageCleared} aria-valuemax={task.stages.length}>
 						{#each task.stages as s (s.stage)}
 							{@const cleared = s.stage <= progress.highestStageCleared}
 							{@const isBoss = s.category === "boss"}
 							{@const segClass = cleared
-								? (isBoss ? "seg-boss-cleared" : "bg-primary")
-								: (isBoss ? "seg-boss" : "bg-secondary")}
+								? (isBoss ? "seg-boss-cleared" : "seg-cleared")
+								: (isBoss ? "seg-boss" : "seg-pending")}
 							<div
-								class="flex-1 transition-colors relative group {segClass}"
+								class="segment transition-colors {segClass}"
 								title={m.weekly_segment_title({ stage: s.stage, category: localizeCategory(s.category), ap: s.apRequired, dp: s.dpRequired })}
 							>
 								{#if isBoss}
-									<div class="seg-b absolute inset-0 flex items-center justify-center text-fs-body leading-none font-bold">B</div>
+									<span class="seg-b">B</span>
+								{:else if cleared}
+									<span class="stage-mark" aria-hidden="true"></span>
 								{/if}
 							</div>
 						{/each}
 					</div>
-					<p class="text-fs-meta" style="color: var(--ink-muted)">{m.weekly_boss_legend()}</p>
+					<p class="text-fs-meta text-muted-foreground">{m.weekly_boss_legend()}</p>
 					<div class="flex items-center justify-between text-fs-meta text-muted-foreground">
 						<span>{m.weekly_stage_label({ n: 1 })}</span>
 						<span class="font-mono text-foreground">{pct}%</span>
@@ -163,45 +176,51 @@
 				</div>
 
 				<!-- Stage Selector -->
-				<div class="flex items-center gap-2">
-					<span class="text-fs-meta text-muted-foreground w-20 shrink-0">{m.weekly_highest_cleared()}</span>
-					<button
-						onclick={() => decrementStage(task)}
-						disabled={progress.highestStageCleared <= 0}
-						class="w-6 h-6 flex items-center justify-center text-fs-body paper-input rounded hover:bg-white/5"
-					>-</button>
-					<input
-						type="number"
-						value={progress.highestStageCleared}
-						onchange={(e) => handleStageChange(task.id, (e.target as HTMLInputElement).value)}
-						min="0"
-						max={task.stages.length}
-						class="paper-input text-fs-body px-2 py-1 w-14 text-center font-mono no-spinner"
-					/>
-					<button
-						onclick={() => incrementStage(task)}
-						disabled={progress.highestStageCleared >= task.stages.length}
-						class="w-6 h-6 flex items-center justify-center text-fs-body paper-input rounded hover:bg-white/5"
-					>+</button>
-					<Button
-						variant="secondary"
-						size="sm"
-						onclick={() => setHighestStage(task.id, task.stages.length)}
-						disabled={progress.highestStageCleared >= task.stages.length}
-					>{m.weekly_btn_max()}</Button>
+				<div class="stage-controls flex flex-wrap items-center gap-2">
+					<span class="text-fs-meta text-muted-foreground">{m.weekly_highest_cleared()}</span>
+					<div class="flex items-center gap-1">
+						<button
+							onclick={() => decrementStage(task)}
+							aria-label={`− ${m.weekly_highest_cleared()}`}
+							disabled={progress.highestStageCleared <= 0}
+							class="w-6 h-6 flex items-center justify-center text-fs-body paper-input rounded hover:bg-white/5"
+						>-</button>
+						<input
+							type="number"
+							aria-label={m.weekly_highest_cleared()}
+							value={progress.highestStageCleared}
+							onchange={(e) => handleStageChange(task, e.currentTarget)}
+							min="0"
+							max={task.stages.length}
+							class="paper-input text-fs-body px-2 py-1 w-14 text-center font-mono no-spinner"
+						/>
+						<button
+							onclick={() => incrementStage(task)}
+							aria-label={`+ ${m.weekly_highest_cleared()}`}
+							disabled={progress.highestStageCleared >= task.stages.length}
+							class="w-6 h-6 flex items-center justify-center text-fs-body paper-input rounded hover:bg-white/5"
+						>+</button>
+						<Button
+							variant="secondary"
+							size="sm"
+							onclick={() => setHighestStage(task.id, task.stages.length)}
+							disabled={progress.highestStageCleared >= task.stages.length}
+						>{m.weekly_btn_max()}</Button>
+					</div>
 				</div>
 
 				<!-- AP/DP Reference (collapsible) -->
 				<div>
 					<button
 						onclick={() => toggleApDp(task.id)}
+						aria-expanded={!!showApDp[task.id]}
 						class="flex items-center gap-1 text-left text-fs-meta text-muted-foreground hover:text-foreground transition-colors"
 					>
-						<span class="text-fs-body">{showApDp[task.id] ? "▼" : "▶"}</span>
+						<span class="text-fs-body" aria-hidden="true">{showApDp[task.id] ? "▼" : "▶"}</span>
 						<span class="font-headline font-bold uppercase tracking-eyebrow">{m.weekly_apdp_header()}</span>
 					</button>
 					{#if showApDp[task.id]}
-						<div class="mt-1.5 overflow-hidden rounded border">
+						<div class="mt-1.5 overflow-x-auto rounded border">
 							<table class="w-full text-fs-body">
 								<thead>
 									<tr class="bg-white/5">
@@ -214,9 +233,8 @@
 								<tbody>
 									{#each task.stages as s (s.stage)}
 										{@const cleared = s.stage <= progress.highestStageCleared}
-										<tr class="border-t
-											{cleared ? 'opacity-50' : ''}">
-											<td class="px-2 py-0.5 font-mono">{s.stage}</td>
+										<tr class="border-t" class:cleared>
+											<td class="px-2 py-0.5 font-mono">{s.stage}{cleared ? " ✓" : ""}</td>
 											<td class="px-2 py-0.5 text-center">
 												{#if s.category === 'boss'}
 													<span class="boss-chip">{localizeCategory(s.category)}</span>
@@ -238,20 +256,23 @@
 				<div>
 					<button
 						onclick={() => toggleFirstClearSection(task.id)}
+						aria-expanded={!!showFirstClear[task.id]}
 						class="flex items-center gap-1 text-left text-fs-meta text-muted-foreground hover:text-foreground transition-colors"
 					>
-						<span class="text-fs-body">{showFirstClear[task.id] ? "▼" : "▶"}</span>
+						<span class="text-fs-body" aria-hidden="true">{showFirstClear[task.id] ? "▼" : "▶"}</span>
 						<span class="font-headline font-bold uppercase tracking-eyebrow">{m.weekly_first_clear_header()}</span>
 						<span class="text-fs-body font-mono text-foreground ml-1">
 							{progress.firstClearStages.length}/{task.stages.length}
 						</span>
 					</button>
 					{#if showFirstClear[task.id]}
-						<div class="mt-1.5 grid grid-cols-7 gap-1">
+						<div class="rewards mt-1.5 grid gap-1">
 							{#each task.stages as s (s.stage)}
 								{@const claimed = progress.firstClearStages.includes(s.stage)}
 								<button
 									onclick={() => toggleFirstClear(task.id, s.stage)}
+									aria-pressed={claimed}
+									aria-label={m.weekly_first_clear_btn_title({ stage: s.stage, category: localizeCategory(s.category), state: claimed ? m.weekly_first_clear_claimed() : m.weekly_first_clear_unclaimed() })}
 									class="h-7 flex items-center justify-center rounded text-fs-body font-mono transition-colors border
 										{claimed
 											? 'bg-primary/20 border-primary/50 text-primary'
@@ -260,37 +281,106 @@
 												: 'border-outline-variant text-muted-foreground hover:border-foreground'}"
 									title={m.weekly_first_clear_btn_title({ stage: s.stage, category: localizeCategory(s.category), state: claimed ? m.weekly_first_clear_claimed() : m.weekly_first_clear_unclaimed() })}
 								>
-									{s.stage}
+									{s.stage}{claimed ? "✓" : ""}
 								</button>
 							{/each}
 						</div>
 					{/if}
 				</div>
-			</div>
+			</section>
 		{/each}
 	{:else}
-		<div class="text-center py-8">
+		<div class="text-center py-8" role="status">
 			<p class="text-fs-meta text-muted-foreground">{m.weekly_loading()}</p>
 		</div>
 	{/if}
 </div>
 
 <style>
-	/* Boss stages: amber ground carrying ink text (5:1+), so the B and the
-	   "Boss" chip read at 11px. Uncleared = tint, cleared = solid. */
-	.seg-boss { background: color-mix(in srgb, var(--amber) 28%, var(--track)); }
-	.seg-boss-cleared { background: var(--amber); }
-	.seg-b { color: var(--ink); }
+	.weekly {
+		container: weekly / inline-size;
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
+	}
+	.weekly .gold-header { padding: 9px 12px; }
+	.reset { margin-left: auto; }
+	.reset strong { color: var(--gold-heading); }
+	.task {
+		box-shadow: none;
+		background: linear-gradient(135deg, var(--gold-wash), transparent 38%), var(--card-bg);
+	}
+	.task h3, .task button[aria-expanded] { color: var(--gold-ink); }
+	.task button[aria-expanded] {
+		width: 100%;
+		min-height: 30px;
+		padding-top: 6px;
+		border-top: 1px solid var(--hairline);
+	}
+	.task button[aria-expanded]:hover { color: var(--ink); }
+	.done-toggle {
+		border-radius: 6px;
+		padding: 4px 7px;
+		background: var(--chip);
+	}
+	.done-toggle[aria-checked="true"] { color: var(--live-ink); }
+	.done-toggle:hover, .stage-controls button:not(:disabled):hover,
+	.rewards button:hover { background: var(--gold-selected); }
+	.stage-controls { justify-content: space-between; }
+	.stage-controls .paper-input { border-radius: 6px; }
+	.stage-controls button:disabled { cursor: default; }
+	.stage-controls button.paper-input:disabled { color: var(--ink-faint); }
+	.stages {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(15px, 1fr));
+		gap: 2px;
+	}
+	.segment {
+		display: grid;
+		place-items: center;
+		height: 19px;
+		border-radius: 3px;
+		font-size: var(--fs-meta);
+		line-height: 1;
+		font-weight: var(--fw-strong);
+	}
+	.seg-pending { background: var(--track); }
+	.seg-cleared { background: var(--gold-ink); }
+	.stage-mark {
+		width: 6px;
+		height: 6px;
+		transform: rotate(45deg);
+		background: var(--card-bg);
+	}
+	/* A hollow, dashed boss segment becomes a solid underlined B after clearing. */
+	.seg-boss { border: 1px dashed var(--amber-ink); color: var(--amber-ink); }
+	.seg-boss-cleared .seg-b { text-decoration: underline; }
+	.seg-boss-cleared, .boss-chip {
+		background: var(--amber);
+		color: #21180d;
+	}
 	.boss-chip {
 		display: inline-block;
 		padding: 0 6px;
 		border-radius: 6px;
-		background: var(--amber);
-		color: var(--ink);
 		font-weight: var(--fw-strong);
 		font-size: var(--fs-eyebrow);
 		line-height: 1.5;
 	}
-	.fc-boss { border-color: var(--amber); }
-	.done-toggle:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; border-radius: 6px; }
+	.cleared { background: var(--gold-wash); }
+	.rewards { grid-template-columns: repeat(auto-fit, minmax(42px, 1fr)); }
+	.fc-boss { border-color: var(--amber-ink); border-style: dashed; }
+	.rewards button[aria-pressed="true"] {
+		color: var(--live-ink);
+		background: color-mix(in srgb, var(--live-ink) 8%, var(--card-bg));
+		border-color: var(--live-ink);
+	}
+	@container weekly (max-width: 459px) {
+		.weekly .gold-header { padding: 6px 8px; }
+		.weekly-icon { display: none; }
+		.reset { margin-left: 0; }
+		.task { padding: 9px; }
+		.stages { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+		.stage-controls > div { flex-wrap: wrap; }
+		th, td { padding-inline: 4px; }
+	}
 </style>

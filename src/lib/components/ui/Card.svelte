@@ -14,7 +14,7 @@
 	} & HTMLAttributes<HTMLDivElement> = $props();
 </script>
 
-<div class="card pad-{padding} {klass}" {...rest}>
+<div class="card ui-card pad-{padding} {klass}" {...rest}>
 	{@render children()}
 </div>
 

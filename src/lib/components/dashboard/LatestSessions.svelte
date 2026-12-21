@@ -73,7 +73,7 @@
 		<!-- By position: an id can be in two logs. -->
 		{#each shown as session, i (i)}
 			<li>
-				<img src={ICONS[session.activity]} alt="" class="w-6 h-6 shrink-0" />
+				<span class="activity-icon"><img src={ICONS[session.activity]} alt="" class="w-6 h-6" /></span>
 				<span class="text">
 					<span class="name" title={nameOf(session)}>{nameOf(session)}</span>
 					<span class="line">{lineOf(session)}</span>
@@ -111,6 +111,13 @@
 		flex-direction: column;
 		min-width: 0;
 	}
+	.activity-icon {
+		flex: none;
+		padding: 2px;
+		border: 1px solid var(--gold-line);
+		background: var(--gold-wash);
+		border-radius: 6px;
+	}
 	.name {
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -118,6 +125,7 @@
 		font-weight: var(--fw-title);
 	}
 	.line {
+		overflow-wrap: anywhere;
 		font-size: var(--fs-meta);
 		line-height: var(--lh-meta);
 		font-weight: var(--fw-meta);
@@ -128,4 +136,5 @@
 		font-family: "IBM Plex Mono", monospace;
 		font-weight: var(--fw-strong);
 	}
+	.silver:not(.text-destructive) { color: var(--live-ink); }
 </style>

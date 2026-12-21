@@ -529,7 +529,7 @@
 		gap: 10px;
 		align-items: center;
 		padding: 10px 12px;
-		background: var(--surface);
+		background: linear-gradient(110deg, var(--gold-wash), transparent), var(--surface);
 		border: 1px solid var(--card-border);
 		border-left: 3px solid var(--teal);
 		border-radius: 8px;
@@ -537,13 +537,11 @@
 		cursor: pointer;
 	}
 	.loot-step1-unset { border-left-color: var(--card-border); }
-	/* #c2bcb0, NOT var(--outline-hud) — that token is a text ink and draws a
-	   near-black box around the card. */
 	.loot-step1:hover:not(:disabled) {
-		border-color: #c2bcb0;
+		border-color: var(--input-border);
 		border-left-color: var(--teal);
 	}
-	.loot-step1-unset:hover:not(:disabled) { border-left-color: #c2bcb0; }
+	.loot-step1-unset:hover:not(:disabled) { border-left-color: var(--input-border); }
 	.loot-step1-picking { border-color: var(--teal); }
 	.loot-step1-glyph {
 		display: inline-flex;
@@ -552,11 +550,11 @@
 		width: 26px;
 		height: 26px;
 		font-size: var(--fs-title); line-height: var(--lh-title);
-		color: var(--on-surface-variant);
-		border: 1px solid var(--card-border);
+		color: var(--gold-ink);
+		border: 1px solid var(--gold-line);
 		border-radius: 5px;
 	}
-	.loot-step1-text { min-width: 0; }
+	.loot-step1-text { min-width: 0; overflow-wrap: anywhere; }
 	.loot-step1-title {
 		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		letter-spacing: 0;
@@ -628,7 +626,7 @@
 		position: relative;
 		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
-		color: #3d3a34;
+		color: var(--ink-mid);
 		text-align: right;
 	}
 	.loot-region-empty-msg {
@@ -658,7 +656,7 @@
 		gap: 8px;
 		padding: 7px 9px;
 		background: var(--surface);
-		border-bottom: 1px solid #e9e4da;
+		border-bottom: 1px solid var(--outline-variant);
 	}
 	.loot-preview-header-label {
 		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
@@ -709,7 +707,7 @@
 		display: flex;
 		justify-content: flex-end;
 		padding: 6px 8px;
-		border-top: 1px solid #e9e4da;
+		border-top: 1px solid var(--outline-variant);
 	}
 	.loot-preview-test-btn {
 		padding: 5px 11px;
@@ -742,7 +740,7 @@
 		gap: 14px;
 		align-items: center;
 		padding: 10px 12px;
-		border-bottom: 1px solid #f1eee8;
+		border-bottom: 1px solid var(--hairline);
 	}
 	.loot-control-row-alt { background: var(--surface); }
 	.loot-control-row:last-child { border-bottom: none; }
@@ -782,21 +780,21 @@
 		margin-top: 7px;
 		padding: 7px 10px;
 		background: var(--surface);
-		border: 1px solid #e9e4da;
+		border: 1px solid var(--outline-variant);
 		border-radius: 7px;
 	}
 	.loot-inert-badge {
 		flex: none;
 		padding: 1px 6px;
 		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
-		color: #8a5a10;
-		background: #f7edd9;
+		color: var(--warning-ink);
+		background: var(--warning-bg);
 		border-radius: 3px;
 	}
 	.loot-inert-text {
 		flex: 1;
 		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
-		color: #3d3a34;
+		color: var(--ink-mid);
 	}
 	.loot-inert-text-quiet { color: var(--on-surface-variant); }
 
@@ -888,7 +886,7 @@
 		align-items: flex-start;
 		gap: 10px;
 		padding-top: 8px;
-		border-top: 1px solid #f1eee8;
+		border-top: 1px solid var(--hairline);
 		cursor: pointer;
 	}
 
@@ -898,13 +896,10 @@
 		.loot-control-row { grid-template-columns: 1fr; gap: 6px; }
 		.loot-control-row-check { grid-template-columns: auto 1fr; }
 		.loot-hotkey-hint { display: none; }
-		.loot-step2 { grid-template-columns: auto 1fr; }
 	}
 
 	/* --- The CTA ------------------------------------------------------------ */
 
-	/* Enabled: #fff on teal — not #0c0a10, and no opacity anywhere. The
-	   sub-line carries the state, and it names where it takes you. */
 	.loot-step2 {
 		display: grid;
 		grid-template-columns: auto 1fr auto;
@@ -912,14 +907,14 @@
 		align-items: center;
 		margin-top: auto;
 		padding: 12px 14px;
-		background: var(--teal);
+		background: var(--gold-action);
 		border: none;
 		border-radius: 10px;
-		color: #fff;
+		color: var(--gold-action-ink);
 		text-align: left;
 		cursor: pointer;
 	}
-	.loot-step2:hover:not(:disabled) { background: #135f5a; }
+	.loot-step2:hover:not(:disabled) { filter: brightness(1.08); }
 	.loot-step2-glyph { font-size: var(--fs-title); line-height: 1; }
 	.loot-step2-text { min-width: 0; }
 	/* 700 15px, sentence case. The tracked .22em micro-cap is gone. */
@@ -930,14 +925,14 @@
 	}
 	.loot-step2-sub {
 		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
-		color: #e6f2f0;
+		color: inherit;
 	}
 	/* Was .7 opacity on top of near-black on teal. Now a real bordered key. */
 	.loot-hotkey-hint {
 		padding: 4px 8px;
 		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
-		color: #fff;
-		border: 1px solid rgba(255, 255, 255, 0.45);
+		color: inherit;
+		border: 1px solid color-mix(in srgb, currentColor 50%, transparent);
 		border-radius: 6px;
 	}
 	/* Disabled: ink on paper at FULL opacity. The sub-line says what is missing
@@ -954,6 +949,17 @@
 		color: var(--on-surface-variant);
 		border-color: var(--card-border);
 	}
-	/* Running keeps its teal glow — a live state, the one job a glow still has. */
-	.loot-step2-running { box-shadow: 0 0 0 3px var(--teal-tint); }
+	.loot-step2-running {
+		background: var(--teal);
+		color: hsl(var(--primary-foreground));
+		box-shadow: 0 0 0 3px var(--teal-tint);
+	}
+	@container (max-width: 460px) {
+		.loot-step2 { grid-template-columns: auto minmax(0, 1fr); }
+		.loot-step2-text { overflow-wrap: anywhere; }
+	}
+	@container (max-width: 360px) {
+		.loot-step1 { grid-template-columns: 26px minmax(0, 1fr); gap: 6px 8px; }
+		.loot-step1-chip-set { grid-column: 2; justify-self: start; }
+	}
 </style>

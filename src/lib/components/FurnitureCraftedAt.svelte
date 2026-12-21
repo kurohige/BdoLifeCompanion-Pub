@@ -57,7 +57,7 @@
 		min-width: 0;
 	}
 	/* Yours, in reach: the app's "active / yours" teal. Yours, too low: the rust tint an ingredient you lack uses. */
-	.ca-yours { background: var(--teal-tint); }
+	.ca-yours { background: var(--gold-selected); box-shadow: inset 3px 0 var(--gold-ink); }
 	.ca-low {
 		background: var(--rust-tint);
 		box-shadow: inset 0 0 0 1px var(--rust-tint-border);
@@ -70,9 +70,9 @@
 		font: var(--fw-title) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 	}
 	.ca-mine svg { flex: none; }
-	.ca-yours .ca-mine { color: var(--teal); }
+	.ca-yours .ca-mine { color: var(--gold-ink); }
 	.ca-low .ca-mine { color: var(--rust-ink); }
-	.ca-yours .ca-sub { color: var(--teal-tint-ink); }
+	.ca-yours .ca-sub { color: var(--ink-muted); }
 	.ca-main { flex: 1; min-width: 0; }
 	.ca-house {
 		font: var(--fw-body) var(--fs-body)/1.3 'IBM Plex Sans', sans-serif;

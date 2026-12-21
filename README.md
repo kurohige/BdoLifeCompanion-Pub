@@ -1,6 +1,6 @@
 # BDO Life Companion
 
-A lightweight desktop overlay for **Black Desert Online** that helps you track crafting, grinding, bartering, hunting, boss timers, weekly tasks, and session analytics — without ever touching the game.
+Plan a barter run, find fishing spots, check recipes against your inventory and track your earnings in a desktop overlay for **Black Desert Online**.
 
 > **This is a companion tool, not a cheat.** You enter almost everything yourself. No automation, no memory reading, no injection, no input sent to the game. The one exception is an optional loot reader that reads a part of your screen you outline yourself (see [Is This Safe?](#is-this-safe)). Just a window sitting next to your game.
 
@@ -8,21 +8,28 @@ A lightweight desktop overlay for **Black Desert Online** that helps you track c
 
 ## Download
 
-**Latest version: v2.9.0**
-
 - [GitHub Releases](https://github.com/kurohige/BdoLifeCompanion-Pub/releases) — Portable `.zip`, no installer needed
 
-Just extract the zip and run the `.exe`. That's it.
+Extract the whole ZIP and run the `.exe`. Keep the `map/` folder beside it for Routes and Fishing.
 
-> **Note:** Windows Defender SmartScreen may show a warning because the app is not yet code-signed. Code-signing certificates cost **~$200–500/year** from a trusted certificate authority, which is more than a free hobby project can justify right now — so for the time being the build ships unsigned. This is normal for indie software. Click **"More info"** then **"Run anyway"** to proceed. **Only the source code is open-source** — you can inspect it or build it yourself. The in-app game assets (item icons, boss images, recipe data, etc.) are the property of **Pearl Abyss / Black Desert Online** and are not redistributed here, which is why the public repo ships code only and the runnable build is offered separately via Releases.
+The Windows build is unsigned and may trigger a SmartScreen warning. Use the official release link above. The source repository excludes game assets and map data.
 
 For a walkthrough of first launch and features, check the [User Guide](USER-GUIDE.md).
 
 ---
 
+## What's new in v2.10.0
+
+- **Plan a sailing route.** Switch between 2D and 3D, select **Plan route** and click islands in sailing order. Expand the map or move it to a second monitor while you record trades.
+- **Find a fishing spot.** Search for a fish to highlight its zones, or pick a spot to compare rod and harpoon catches. Some sightings have no known rate, and most individual fish rates are player estimates.
+- **Use your regional marketplace.** SA and MENA join NA, EU and SEA for Central Market prices in Crafting, Grinding and Hunting. Choose your market separately from your boss schedule. MENA boss times currently assume UTC+3.
+- **Choose a theme.** Modern Gold brings a new look to the dashboard, inventory and widgets. Pick Parchment, Dark or Follow Windows in **Settings → General → Display**.
+
+**Also new since v2.8** — [v2.9.0](CHANGELOG.md#v290--2026-12-18) added Furniture and Processing. Set your workshop levels to see what you can make, search recipes by substitute ingredients and expand a plan down to raw materials. In v2.10.0, Floor Carpet shows both possible results because the source doesn't identify which one you'll get.
+
 ## Screenshots
 
-### Bartering Routes (new in v2.6.0)
+### Bartering Routes (v2.6.0)
 
 A spatial map of all 90 official barter destinations rendered over the in-game sea map. Click any island to log a trade; the parley bar tracks spend; finishing a route auto-syncs the delivered tier counts into your inventory.
 
@@ -63,6 +70,14 @@ A spatial map of all 90 official barter destinations rendered over the in-game s
 - **Inventory Tracker** — Keep track of how many of each item you have. Supports CSV import/export for backup or spreadsheet use.
 - **Crafting Log** — Log your crafts with crafted count, yield and estimated silver, and undo a log for a few seconds if you made a mistake. A live session tracker shows crafts per hour while you work.
 
+### Central Market
+
+Select **Settings → Game → Market Region**, then click **Refresh prices**. If your previous selection fell back to NA, choose your region again. Switching markets clears fetched prices in Grinding and Hunting while keeping manual prices, loot counts and elapsed time. Only priced items count toward totals. Saved sessions keep their original values.
+
+### Fishing
+
+Search by fish or select a zone on the map. A fish's share within a catch group differs from its chance per cast. For example, a fish that makes up 10% of a group you catch on 20% of casts has a 2% chance per cast. A missing rate means the chance is unknown.
+
 ### Grinding
 
 - **Grinding Tracker** — Pick one of more than 100 spots, start a countdown timer, and log loot as you go. Supports AP/DP tracking per session.
@@ -92,7 +107,7 @@ A spatial map of all 90 official barter destinations rendered over the in-game s
 
 ### Timers & Alerts
 
-- **Boss Timer** — Countdown to the next spawn for 14 bosses, with NA, EU, SEA and SA schedules, a "Rare" mark on rare bosses and sound alerts.
+- **Boss Timer** — Get countdowns and sound alerts for NA, EU, SEA, SA and MENA. Set **Server Region** independently of **Market Region**.
 - **Game Reset Timers** — Daily reset, weekly reset, node war, and conquest war countdowns (DST-aware).
 
 ### Scratchpad
@@ -117,7 +132,7 @@ All modes support always-on-top (toggleable) and adjustable transparency. The wi
 
 ### Theme
 
-One theme: **Parchment** — a warm light interface built on a single teal accent, with IBM Plex Sans and IBM Plex Mono bundled with the app. As of v2.8.0 this replaces the old Obsidian Dark theme, the per-theme colour pickers and the glow slider; existing settings files still load and simply ignore the options that no longer exist.
+**Parchment** is the default. **Dark** and **Follow Windows** apply to the main window, compact widgets, detached notes and maps. You can switch themes without losing your draft or map position.
 
 ### Languages
 
@@ -164,7 +179,7 @@ The source code is public so you can verify this yourself. The Rust backend hand
 | Language | TypeScript (strict) |
 | Persistence | Local JSON/CSV files via Rust |
 
-No Electron, no web server, no external services. The portable zip is ~18MB.
+The portable app runs locally. Routes and Fishing read the map files bundled in the ZIP.
 
 ---
 
@@ -198,7 +213,16 @@ npm run tauri build   # Production build
 
 ---
 
-Special thanks to: BDOCODEX and Lifeskill Chat discord.
+## Credits and thanks
+
+Special thanks to the people who collected, checked and shared the data behind these tools.
+
+- The [FishyStuff](https://fishystuff.fish/) team for the world map, barter NPC locations, fishing zones and catch data, and the anglers who contributed estimates.
+- The [BDO Workshop](https://bdoworkshop.com/) team for map coverage and the positions of the 12 Margoria ships.
+- **Rilma [NA]** for *Craftable Furniture of Black Desert*, the source for furniture recipes and workshop locations.
+- **BDO Codex** for item descriptions, recipe details and icons, **Incendar** for material icons, and the **Lifeskill Chat Discord** community for sharing their knowledge.
+
+Black Desert Online and its game assets belong to Pearl Abyss. The public source tree excludes the game assets and map datasets.
 
 ---
 

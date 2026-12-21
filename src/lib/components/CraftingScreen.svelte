@@ -38,6 +38,8 @@
 	import { toggleFavorite as toggleSettingsFavorite, settingsStore } from "$lib/stores/settings";
 	import { getHeldQuantity, inventoryKey } from "$lib/services/inventory-keys";
 	import { marketPricesStore, marketPricesRefreshingStore, refreshCategoryPrices } from "$lib/stores/market-prices";
+	import { resolveMarketRegion } from "$lib/stores/market-region";
+	import type { MarketRegion } from "$lib/services/persistence";
 	import { priceOf, craftSilver, productGameId, compareProfit, formatProfitCompact } from "$lib/services/market-prices";
 	import { planRecipeConsumption } from "$lib/services/ingredient-allocation";
 	import { craftingLogStore } from "$lib/stores/crafting-log";
@@ -264,17 +266,26 @@
 	// ── Market prices (docs/MARKET_PRICES_DESIGN.md): profit = the market price of one product ──
 	// Same region rule as the grinding tracker's fetch. Only the saved prices of THIS region are read,
 	// so switching the Market Region shows that region's prices or "—", never the other one's.
-	const marketRegion = $derived($settingsStore.market_region || $settingsStore.server_region || "NA");
+	const marketRegion = $derived(resolveMarketRegion($settingsStore));
 	const profitOf = $derived.by(() => {
 		const gameIds = $itemIndexStore?.gameIds;
 		const file = $marketPricesStore;
 		const region = marketRegion;
 		return (name: string, bdolyticsId?: number): number | null =>
-			gameIds ? priceOf(file, region, productGameId(name, gameIds, bdolyticsId)) : null;
+			gameIds && region ? priceOf(file, region, productGameId(name, gameIds, bdolyticsId)) : null;
 	});
 	const refreshingCategory = $derived($marketPricesRefreshingStore);
 	const pricesCategory = $derived(isProcessing ? "processing" : $activeCategoryStore);
-	const pricesFetchedAt = $derived($marketPricesStore.regions[marketRegion]?.fetchedAt[pricesCategory] ?? null);
+	const pricesFetchedAt = $derived(marketRegion ? $marketPricesStore.regions[marketRegion]?.fetchedAt[pricesCategory] ?? null : null);
+	let refreshingMarket = $state<MarketRegion | null>(null);
+	let previousMarket: MarketRegion | null | undefined;
+	let switchedMarket = $state(false);
+	let failedCategories = $state<Record<string, boolean>>({});
+	$effect(() => {
+		const region = marketRegion;
+		if (previousMarket !== undefined && previousMarket !== region) switchedMarket = true;
+		previousMarket = region;
+	});
 	function priceTime(ms: number): string {
 		const d = new Date(ms);
 		const loc = getCurrentLocale();
@@ -282,14 +293,35 @@
 		if (d.toDateString() === new Date().toDateString()) return time;
 		return `${formatListDate(d, loc, new Date())} ${time}`;
 	}
-	const pricesStampText = $derived(pricesFetchedAt === null ? m.market_prices_none() : m.market_prices_from({ time: priceTime(pricesFetchedAt) }));
+	const pricesStampText = $derived(
+		!marketRegion ? m.market_prices_invalid()
+			: refreshingCategory === pricesCategory && refreshingMarket === marketRegion ? m.market_prices_refreshing()
+			: failedCategories[`${marketRegion}:${pricesCategory}`] ? m.market_prices_failed()
+			: pricesFetchedAt !== null ? m.market_prices_from({ time: priceTime(pricesFetchedAt) })
+			: switchedMarket ? m.market_prices_switched()
+			: m.market_prices_none()
+	);
 	// The whole category, not the filtered list, so the sort is complete.
-	function refreshPrices() {
+	async function refreshPrices() {
+		const region = marketRegion;
+		if (!region || refreshingCategory !== null) return;
 		const category = pricesCategory;
+		const key = `${region}:${category}`;
 		const products = isProcessing
 			? processingItems.map((i) => ({ name: i.name }))
 			: ($activeCatalogStore?.recipes ?? []).map((r) => ({ name: r.name, bdolyticsId: r.bdolytics_id }));
-		void refreshCategoryPrices(category, products);
+		switchedMarket = false;
+		failedCategories[key] = false;
+		refreshingMarket = region;
+		try {
+			const result = await refreshCategoryPrices(category, products);
+			failedCategories[key] = !result.cancelled && result.failedBatches > 0;
+		} catch (error) {
+			console.error("Failed to refresh category prices:", error);
+			failedCategories[key] = true;
+		} finally {
+			refreshingMarket = null;
+		}
 	}
 	// The selected recipe's profit (the card's line). Null when it has no price in this region.
 	const cardProfit = $derived($selectedRecipeStore ? profitOf($selectedRecipeStore.name, $selectedRecipeStore.bdolytics_id) : null);
@@ -1055,7 +1087,7 @@
 </script>
 
 {#snippet sortChip()}
-	<!-- Sort is not a filter: never teal, and Clear filters leaves it alone (Processing's sort chip, same rule). -->
+	<!-- Sort is not a filter: never highlighted, and Clear filters leaves it alone (Processing's sort chip, same rule). -->
 	<label class="fchip">
 		<span><span class="dim">{m.processing_sort_label()}:</span> {$craftingSortStore === "profit" ? m.market_profit() : m.crafting_sort_name()}</span>
 		<svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l3 3 3-3" /></svg>
@@ -1075,7 +1107,7 @@
 	<!-- Slot 0 (status strip) now lives app-level above the nav rail -->
 
 	<!-- Slot 1 · page head -->
-	<div class="slot page-head" style="order:1">
+	<header class="slot page-head gold-header" style="order:1">
 		<div class="head-text">
 			<h2 class="page-title screen-title">{m.nav_crafting()}</h2>
 			{#if isProcessing}
@@ -1112,13 +1144,17 @@
 						type="button"
 						class="tag-pill price-refresh"
 						onclick={refreshPrices}
-						disabled={refreshingCategory !== null}
+						disabled={refreshingCategory !== null || !marketRegion}
 						aria-busy={refreshingCategory !== null}
 					>
 						<span class:price-hidden={refreshingCategory !== null}>{m.market_prices_refresh()}</span>
-						<span class:price-hidden={refreshingCategory === null} aria-hidden={refreshingCategory === null}>{m.market_prices_refreshing()}</span>
+						<span class:price-hidden={refreshingCategory === null} aria-hidden={refreshingCategory === null}>
+							{refreshingMarket && refreshingMarket !== marketRegion ? m.market_prices_refreshing_market({ region: refreshingMarket }) : m.market_prices_refreshing()}
+						</span>
 					</button>
-					<span class="price-stamp" role="status">{pricesStampText}</span>
+					<span class="price-stamp" role="status">
+						{#if marketRegion}<strong>{m.market_prices_market({ region: marketRegion })}</strong>{" · "}{/if}{pricesStampText}
+					</span>
 				{/if}
 			</div>
 		</div>
@@ -1138,7 +1174,7 @@
 				onSelect={handleSubTabSelect}
 			/>
 		</div>
-	</div>
+	</header>
 
 	<ErrorGuard resetKey={`${$craftingLogOpenStore}|${$craftingSubTabStore}`}>
 	{#if $craftingLogOpenStore}
@@ -1157,7 +1193,7 @@
 		<!-- Slot 3 · search wrapper (holds the summoned list) -->
 		<div class="slot search-wrap" style="order:3" bind:this={searchWrapEl} onfocusin={handleWrapFocusIn} onfocusout={handleWrapFocusOut}>
 			<div class="search-field furn">
-				<svg class="flex-none" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--ink-faint)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+				<svg class="flex-none" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--gold-ink)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
 					<circle cx="6" cy="6" r="4.6" /><path d="M9.5 9.5 13 13" />
 				</svg>
 				<input
@@ -1227,7 +1263,7 @@
 								{/each}
 							</select>
 						</label>
-						<!-- Sort is not a filter: never teal, and Clear filters leaves it alone. -->
+						<!-- Sort is not a filter: never highlighted, and Clear filters leaves it alone. -->
 						<label class="fchip">
 							<span><span class="dim">{m.processing_sort_label()}:</span> {procFilter.sort === "used" ? m.processing_sort_used() : procFilter.sort === "profit" ? m.market_profit() : m.processing_sort_az()}</span>
 							<svg width="8" height="5" viewBox="0 0 8 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l3 3 3-3" /></svg>
@@ -1446,7 +1482,7 @@
 								<div class="row-thumb"><ItemIcon name={row.item.name} /></div>
 								<div class="flex-1 min-w-0 text-left">
 									<div title={row.item.name} class="row-name {selected ? 'font-semibold' : ''}">{isFavorite(row.item.defaultRecipe.id) ? "★ " : ""}{row.item.name}{#if row.melts}<span class="d-badge" title={m.processing_show_gear_title()}>{m.processing_melts_gear()}</span>{/if}</div>
-									<div class="row-effect {selected ? 'text-[var(--teal-tint-ink)]' : ''}" title={procRowLine(row)}>{procRowLine(row)}{#if row.via} · <i class="via">{m.processing_via_other_way()}</i>{:else if row.otherWays > 0} · <span class="more">{moreWaysText(row.otherWays)}</span>{/if}</div>
+									<div class="row-effect" title={procRowLine(row)}>{procRowLine(row)}{#if row.via} · <i class="via">{m.processing_via_other_way()}</i>{:else if row.otherWays > 0} · <span class="more">{moreWaysText(row.otherWays)}</span>{/if}</div>
 									{#if procMatchedVia(row)}
 										<div class="row-uses">{procMatchedVia(row)}</div>
 									{/if}
@@ -1454,7 +1490,7 @@
 								<span class="row-nums">
 									<span class="col-craftable row-num {row.canProcess === 0 ? 'num-zero' : ''} {selected ? 'num-selected' : ''}">{row.canProcess.toLocaleString()}</span>
 									<span class="col-used row-num-faint">{row.usedIn.toLocaleString()}</span>
-									<span class="col-profit row-num-faint" title={row.profit === null ? m.market_profit_none_title() : profitFull(row.profit)}>{profitCompact(row.profit)}</span>
+									<span class="col-profit row-num-faint" class:loss={row.profit !== null && row.profit < 0} title={row.profit === null ? m.market_profit_none_title() : profitFull(row.profit)}>{profitCompact(row.profit)}</span>
 								</span>
 							</button>
 						{/each}
@@ -1485,6 +1521,7 @@
 								{#if isFavorite(recipe.id)}<span class="tile-star" aria-label={m.crafting_remove_favorite()}>★</span>{/if}
 							</button>
 							{:else}
+							{@const rowProfit = profitOf(recipe.name, recipe.bdolytics_id)}
 							<button
 								id="crafting-match-{i}"
 								type="button"
@@ -1504,7 +1541,7 @@
 								<div class="flex-1 min-w-0 text-left">
 									<div title={recipe.name} class="row-name {selected ? 'font-semibold' : ''}">{isFavorite(recipe.id) ? "★ " : ""}{recipe.name}</div>
 									{#if recipe.effect}
-										<div class="row-effect {selected ? 'text-[var(--teal-tint-ink)]' : ''}">{recipe.effect}</div>
+										<div class="row-effect">{recipe.effect}</div>
 									{/if}
 									{#if matchedViaIngredient(recipe)}
 										<div class="row-uses">{matchedViaIngredient(recipe)}</div>
@@ -1513,7 +1550,7 @@
 								<span class="row-nums">
 									<span class="col-craftable row-num {rowCraftable === 0 ? 'num-zero' : ''} {selected ? 'num-selected' : ''}">{rowCraftable}</span>
 									<span class="col-used row-num-faint">{usedInCountFor(recipe)}</span>
-									<span class="col-profit row-num-faint" title={profitOf(recipe.name, recipe.bdolytics_id) === null ? m.market_profit_none_title() : profitFull(profitOf(recipe.name, recipe.bdolytics_id))}>{profitCompact(profitOf(recipe.name, recipe.bdolytics_id))}</span>
+									<span class="col-profit row-num-faint" class:loss={rowProfit !== null && rowProfit < 0} title={rowProfit === null ? m.market_profit_none_title() : profitFull(rowProfit)}>{profitCompact(rowProfit)}</span>
 								</span>
 							</button>
 							{/if}
@@ -1555,7 +1592,7 @@
 					<!-- The picture opens the recipe's own item; "Open recipe" is hidden there, the recipe is already shown. -->
 					<button
 						type="button"
-						class="hero-thumb item-trigger {$itemPanelStore?.originKey === inventoryKey(recipe.name) ? 'is-open' : ''}"
+						class="hero-thumb gold-frame item-trigger {$itemPanelStore?.originKey === inventoryKey(recipe.name) ? 'is-open' : ''}"
 						onclick={(e) => openItemPanel(recipe.name, e.currentTarget, { hideRecipeId: recipe.id })}
 						aria-label={m.item_panel_open({ name: recipe.name })}
 						title={m.item_panel_open({ name: recipe.name })}
@@ -1594,9 +1631,19 @@
 									? [craftedHero(recipe), ingredientCount(recipe.ingredients.length)].filter(Boolean).join(" · ")
 									: [recipe.effect, recipe.duration, ingredientCount(recipe.ingredients.length)].filter(Boolean).join(" · ")}
 						</p>
+						{#if isFurniture && recipe.resultVariants && recipe.resultVariants.length > 1}
+							<p class="hero-sub variants-note" title={m.furniture_result_unknown()}>
+								{#each recipe.resultVariants as v (v.gameId)}
+									{#if v.image}
+										<img src="/{v.image}" alt="" class="variant-thumb" onerror={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+									{/if}
+								{/each}
+								<span>{m.furniture_result_unknown()}</span>
+							</p>
+						{/if}
 						<!-- Profit: the saved market price of one product, in full (the list shows it compact). -->
 						{#if cardProfit !== null}
-							<p class="hero-sub hero-profit">{m.market_profit_value({ amount: profitFull(cardProfit) })}{pricesFetchedAt !== null ? ` · ${m.market_prices_from({ time: priceTime(pricesFetchedAt) })}` : ""}</p>
+							<p class="hero-sub hero-profit" class:loss={cardProfit < 0}>{m.market_profit_value({ amount: profitFull(cardProfit) })}{pricesFetchedAt !== null ? ` · ${m.market_prices_from({ time: priceTime(pricesFetchedAt) })}` : ""}</p>
 						{:else}
 							<p class="hero-sub hero-profit" title={m.market_profit_none_title()}>{m.market_profit_none()}</p>
 						{/if}
@@ -1698,7 +1745,7 @@
 							<!-- The icon is its own button and opens the item panel; the name keeps its action. -->
 							<button
 								type="button"
-								class="ing-thumb item-trigger {panelOpen ? 'is-open' : ''}"
+								class="ing-thumb item-trigger {short ? '' : 'gold-frame'} {panelOpen ? 'is-open' : ''}"
 								onclick={(e) => openItemPanel(name, e.currentTarget)}
 								aria-label={m.item_panel_open({ name })}
 								aria-expanded={panelOpen ? "true" : undefined}
@@ -2018,6 +2065,10 @@
 	}
 
 	/* ── Page head ── */
+	.screen .page-head {
+		padding: 10px 12px;
+		flex-wrap: wrap;
+	}
 	.page-head {
 		display: flex;
 		align-items: flex-end;
@@ -2034,7 +2085,27 @@
 		color: var(--ink-muted);
 		margin-top: 2px;
 	}
-	.head-text { min-width: 0; }
+	.head-text { min-width: 0; flex: 1 1 16rem; }
+	.page-head .page-stat, .page-head .price-stamp {
+		color: var(--gold-caption);
+		overflow-wrap: anywhere;
+	}
+	.head-pills .tag-pill {
+		max-width: 100%;
+		white-space: normal;
+		overflow-wrap: anywhere;
+		color: var(--gold-heading);
+		background: #ffffff0a;
+		box-shadow: inset 0 0 0 1px #aa9267;
+		--focus-ring: #ffe6ad;
+	}
+	.head-pills .tag-pill:hover:not(:disabled) { background: #ffffff20; }
+	.head-pills .tag-pill.tag-active {
+		background: var(--gold-action);
+		color: var(--gold-action-ink);
+	}
+	.head-pills .price-refresh:disabled { color: var(--gold-caption); box-shadow: inset 0 0 0 1px #8c8069; }
+	.screen .eyebrow { color: var(--gold-ink); }
 	/* Craft log, and on Furniture My workshops: one row of pills under the stat. */
 	.head-pills {
 		display: flex;
@@ -2042,7 +2113,7 @@
 		gap: 6px 8px;
 		margin-top: 6px;
 	}
-	.head-tabs { min-width: 0; max-width: 100%; }
+	.head-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
 
 	/* ── Search field ── */
 	.search-wrap { position: relative; }
@@ -2058,8 +2129,8 @@
 	/* The field is focused only when its text input is: a filter pill with
 	   keyboard focus draws its own ring, not the field's border. */
 	.search-field:has(.search-input:focus) {
-		border-color: var(--teal);
-		box-shadow: 0 0 0 1px rgb(var(--teal-rgb) / 0.3);
+		border-color: var(--gold-ink);
+		box-shadow: 0 0 0 1px var(--gold-line);
 	}
 	.search-filters {
 		display: flex;
@@ -2105,8 +2176,8 @@
 		cursor: pointer;
 	}
 	.tag-active {
-		background: var(--teal-tint);
-		color: var(--teal);
+		background: var(--gold-selected);
+		color: var(--gold-ink);
 	}
 
 	/* ── Summoned list ── */
@@ -2124,7 +2195,7 @@
 		padding: 13px 16px;
 		background: var(--card-bg);
 		border: 1px solid var(--card-border);
-		border-radius: 16px;
+		border-radius: 10px;
 		box-shadow: var(--shadow-float);
 	}
 	.list-header {
@@ -2156,10 +2227,11 @@
 		cursor: pointer;
 	}
 	.list-row:first-child { border-top: none; }
-	.row-highlight { background: var(--row); }
+	.row-highlight { background: var(--gold-wash); }
+	.list-row.row-highlight, .tile.row-highlight { outline: 1px solid var(--gold-line); outline-offset: -1px; }
 	.row-selected {
-		background: var(--teal-tint);
-		box-shadow: inset 3px 0 0 0 var(--teal);
+		background: var(--gold-selected);
+		box-shadow: inset 3px 0 0 0 var(--gold-ink);
 		border-radius: 10px;
 		border-top-color: transparent;
 		margin: 0 -10px;
@@ -2180,8 +2252,13 @@
 		padding: 3px;
 		overflow: hidden;
 	}
-	.row-selected .row-thumb { background: #d8d3c6; }
-	.row-selected .row-effect { color: #40615c; }
+	.row-thumb, .tile .tile-thumb, .way-row .way-thumb, .q-thumb:not(.q-thumb-short) {
+		border-color: var(--gold-trim);
+		background: var(--gold-well);
+		box-shadow: inset 0 0 0 1px #322b20, inset 0 0 0 2px var(--gold-trim);
+	}
+	.row-selected .row-thumb { border-color: var(--gold-ink); }
+	.row-selected .row-effect { color: var(--ink-muted); }
 	.row-name {
 		font-size: var(--fs-body); line-height: var(--lh-body);
 		color: var(--ink);
@@ -2198,6 +2275,7 @@
 		text-overflow: ellipsis;
 	}
 	/* Why an ingredient-only match is listed ("uses Beer"): quieter than the effect line. */
+	.list-row .row-uses { color: var(--gold-ink); }
 	.row-uses {
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--ink-faint);
@@ -2210,14 +2288,16 @@
 		align-items: center;
 		flex: none;
 	}
-	.col-craftable { width: 72px; text-align: right; }
-	.col-used { width: 64px; text-align: right; }
+	/* Leave room between translated headings such as Crafteable and Beneficio. */
+	.col-craftable { width: 90px; text-align: right; }
+	.col-used { width: 74px; text-align: right; }
 	/* Profit: the compact market price ("12.5K"), "—" when there is none. */
-	.col-profit { width: 64px; text-align: right; }
+	.col-profit { width: 84px; text-align: right; }
+	.row-nums > span { overflow-wrap: anywhere; }
 	/* Refresh prices: both labels share one grid cell, so the button keeps its width while it is busy. */
 	.price-refresh { display: inline-grid; }
 	.price-refresh > span { grid-area: 1 / 1; }
-	.price-refresh:disabled { cursor: progress; }
+	.price-refresh:disabled[aria-busy="true"] { cursor: progress; }
 	.price-hidden { visibility: hidden; }
 	.price-stamp {
 		align-self: center;
@@ -2232,7 +2312,7 @@
 	}
 	/* A 0 here is a fact about stock, not an alarm: neutral, quieter ink. */
 	.num-zero { color: var(--ink-faint); }
-	.num-selected { color: #0f544f; font-weight: var(--fw-title); }
+	.num-selected { color: var(--selected-ink); font-weight: var(--fw-title); }
 	.row-num-faint {
 		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
@@ -2250,12 +2330,25 @@
 	}
 
 	/* ── Detail card ── */
+	.screen .tag-active, .screen .fchip.on { box-shadow: inset 0 0 0 1px var(--gold-line); }
+	.search-field .tag-pill:hover, .fchip:hover { color: var(--ink); }
+	.hero .hero-profit {
+		white-space: normal;
+		overflow-wrap: anywhere;
+		font-variant-numeric: tabular-nums;
+	}
+	.hero .hero-profit:not([title], .loss) { color: var(--ink); }
+	.hero .hero-profit.loss, .list-row .col-profit.loss { color: var(--rust-ink); }
 	.detail-card {
 		padding: 17px;
 		background: var(--card-bg);
 		border: 1px solid var(--card-border);
-		border-radius: 16px;
-		box-shadow: var(--card-shadow);
+		border-radius: 10px;
+		box-shadow: none;
+	}
+	.detail-card, .empty-card {
+		background: linear-gradient(130deg, var(--gold-wash), transparent 260px), var(--card-bg);
+		border-color: var(--gold-line);
 	}
 	.hero-thumb {
 		display: block;
@@ -2311,6 +2404,7 @@
 		margin-top: 4px;
 		flex: none;
 	}
+	.fav-btn:hover { background: var(--gold-selected); border-radius: 5px; }
 	.fav-on { color: var(--amber-ink); }
 	.hero-sub {
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
@@ -2320,6 +2414,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+
+	.variants-note { display: flex; align-items: center; gap: 6px; white-space: normal; overflow: visible; }
+	.variant-thumb { width: 24px; height: 24px; object-fit: contain; flex: none; }
 
 	.logger {
 		margin-top: 12px;
@@ -2361,7 +2458,7 @@
 		color: var(--ink);
 		outline: none;
 	}
-	.logger :global(.logger-input:focus) { border-color: var(--teal); }
+	.logger :global(.logger-input:focus) { border-color: var(--gold-ink); }
 
 	.section-head {
 		display: flex;
@@ -2405,6 +2502,7 @@
 		flex-wrap: wrap;
 		row-gap: 6px;
 	}
+	.ing-row:not(.ing-short):focus-within { border-color: var(--gold-ink); }
 	.ing-short {
 		background: var(--rust-tint);
 		border-color: var(--rust-tint-border);
@@ -2430,7 +2528,7 @@
 		border-radius: 8px;
 		cursor: pointer;
 	}
-	.ing-link:hover .ing-name { color: var(--teal); }
+	.ing-link:hover .ing-name { color: var(--gold-ink); }
 	/* The chevron follows the name, not the count, so it reads as "open". */
 	.ing-link .ing-name { flex: 0 1 auto; }
 	.ing-chevron {
@@ -2439,7 +2537,7 @@
 		margin-right: auto;
 		color: var(--ink-faint);
 	}
-	.ing-link:hover .ing-chevron { color: var(--teal); }
+	.ing-link:hover .ing-chevron { color: var(--gold-ink); }
 	.ing-thumb {
 		display: block;
 		border: 1px solid var(--thumb-border);
@@ -2451,7 +2549,7 @@
 		padding: 3px;
 		overflow: hidden;
 	}
-	.ing-short .ing-thumb { background: #eed6cc; }
+	.ing-short .ing-thumb { background: var(--short-icon); }
 	.ing-name {
 		flex: 1;
 		min-width: 0;
@@ -2495,13 +2593,13 @@
 	.ing-count :global(.held-input:focus-visible),
 	.sec-input:focus-visible,
 	.q-qty :global(.qty-input:focus-visible) {
-		outline: 2px solid var(--teal);
+		outline: 2px solid var(--gold-ink);
 		outline-offset: 2px;
 		border-radius: 2px;
 	}
 	.ing-count :global(.held-short) { color: var(--rust-ink); }
 	.needed { font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace; color: var(--ink-faint); margin-left: 3px; }
-	.ing-short .needed { color: #a2604e; }
+	.ing-short .needed { color: var(--rust-ink); }
 
 	/* ── Alternatives line (docs/mockups/item-details): text only, no icons ── */
 	.ing-alts {
@@ -2515,7 +2613,7 @@
 	}
 	.alts-lead { color: var(--ink-faint); margin-right: 2px; }
 	/* A token moves to the next line whole; it breaks inside only when longer than the line. */
-	.alt { display: inline-block; max-width: 100%; white-space: normal; }
+	.alt { display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 	.alt-n {
 		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
@@ -2524,17 +2622,17 @@
 	.alt-need { color: var(--ink-faint); font-weight: var(--fw-meta); margin-left: 3px; }
 	.alt-cover { color: var(--ink); font-weight: var(--fw-body); }
 	.alt-cover .alts-lead { color: var(--ink-faint); font-weight: var(--fw-meta); }
-	.alt-cover .alt-n { font-weight: var(--fw-title); color: var(--ink); }
+	.alt-cover .alt-n { font-weight: var(--fw-title); color: var(--live-ink); }
 	.alt-check {
 		display: inline-block;
 		width: 10px;
 		height: 10px;
 		margin-right: 3px;
 		vertical-align: -0.5px;
-		color: var(--ink-mid);
+		color: var(--live-ink);
 	}
 	.alt-zero, .alt-zero .alt-n { color: var(--ink-faint); }
-	.ing-short .alt-short .alt-n { color: #a2604e; }
+	.ing-short .alt-short .alt-n { color: var(--rust-ink); }
 	.alt-sep { color: var(--ink-faint); margin: 0 1px 0 5px; font-weight: var(--fw-meta); }
 
 	.band {
@@ -2595,7 +2693,7 @@
 	}
 	.mastery-link {
 		background: none; border: none; padding: 0; cursor: pointer;
-		color: var(--teal);
+		color: var(--gold-ink);
 		text-decoration: underline; text-underline-offset: 2px;
 	}
 	.mastery-link:not(.mastery-value) { font: inherit; }
@@ -2612,16 +2710,15 @@
 	}
 	.mastery-fill {
 		height: 100%;
-		background: var(--teal);
+		background: var(--gold-ink);
 		border-radius: 4px;
 	}
 
 	.empty-card {
 		padding: 28px 15px;
-		background: var(--card-bg);
-		border: 1px solid var(--card-border);
-		border-radius: 16px;
-		box-shadow: var(--card-shadow);
+		border: 1px solid var(--gold-line);
+		border-radius: 10px;
+		box-shadow: none;
 		text-align: center;
 	}
 
@@ -2639,8 +2736,8 @@
 		padding: 13px 16px;
 		background: var(--card-bg);
 		border: 1px solid var(--card-border);
-		border-radius: 16px;
-		box-shadow: var(--card-shadow);
+		border-radius: 10px;
+		box-shadow: none;
 	}
 	.queue-empty {
 		margin-top: 10px;
@@ -2667,6 +2764,7 @@
 		border-top: 1px solid var(--divider);
 	}
 	.queue-row:first-child { border-top: none; }
+	.queue-row:focus-within { background: var(--gold-wash); }
 	.q-thumb {
 		border: 1px solid var(--thumb-border);
 		width: 36px;
@@ -2677,7 +2775,7 @@
 		padding: 3px;
 		overflow: hidden;
 	}
-	.q-thumb-short { background: #eed6cc; }
+	.q-thumb-short { background: var(--short-icon); }
 	.q-name {
 		flex: 1;
 		min-width: 0;
@@ -2725,7 +2823,7 @@
 		color: var(--ink-muted);
 		white-space: nowrap;
 	}
-	.q-eta-next { color: #0f544f; }
+	.q-eta-next { color: var(--selected-ink); }
 	.q-num-short {
 		color: var(--rust-deep);
 		font-family: 'IBM Plex Sans', sans-serif;
@@ -2761,15 +2859,15 @@
 		background: transparent;
 		font-size: var(--fs-body); line-height: var(--lh-body);
 		font-weight: var(--fw-title);
-		color: var(--teal);
+		color: var(--gold-ink);
 		cursor: pointer;
 		padding: 0;
 	}
 	.queue-run:hover { text-decoration: underline; }
 	.queue-add {
 		border: none;
-		background: var(--teal-tint);
-		color: #0f544f;
+		background: var(--gold-selected);
+		color: var(--selected-ink);
 		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		padding: 3px 10px;
 		border-radius: 999px;
@@ -2821,8 +2919,8 @@
 		cursor: pointer;
 	}
 	.fchip svg { flex: none; }
-	.fchip.on { background: var(--teal-tint); color: var(--teal); }
-	.fchip:has(.fchip-select:focus-visible) { outline: 2px solid var(--teal); outline-offset: 2px; }
+	.fchip.on { background: var(--gold-selected); color: var(--gold-ink); }
+	.fchip:has(.fchip-select:focus-visible) { outline: 2px solid var(--gold-ink); outline-offset: 2px; }
 	.fchip-select {
 		position: absolute;
 		inset: 0;
@@ -2835,7 +2933,7 @@
 	}
 	.text-action {
 		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
-		color: var(--teal);
+		color: var(--gold-ink);
 		background: none;
 		border: none;
 		padding: 0;
@@ -2886,11 +2984,11 @@
 		height: 64px;
 		flex: none;
 		border-radius: 13px;
-		background: #e4e0d6;
+		background: var(--overlay-chip);
 		padding: 4px;
 		overflow: hidden;
 	}
-	.tile.row-selected .tile-thumb { background: #d8d3c6; }
+	.tile.row-selected .tile-thumb { border-color: var(--gold-ink); }
 	.tile-name {
 		/* No line clamp: a long name runs to three lines or more, never cut. */
 		width: 100%;
@@ -3020,11 +3118,11 @@
 	.way-banner {
 		margin: -4px 0 12px;
 		padding: 7px 12px;
-		background: var(--teal-tint);
+		background: var(--gold-selected);
 		border-radius: 10px;
 		font-size: var(--fs-meta);
 		line-height: 1.45;
-		color: #35524e;
+		color: var(--selected-ink);
 		display: flex;
 		flex-wrap: wrap;
 		align-items: baseline;
@@ -3047,7 +3145,7 @@
 		cursor: pointer;
 	}
 	.way-row:hover { background: var(--row); }
-	.way-row.is-shown { background: var(--teal-tint); border-color: transparent; box-shadow: inset 3px 0 0 0 var(--teal); }
+	.way-row.is-shown { background: var(--gold-selected); border-color: transparent; box-shadow: inset 3px 0 0 0 var(--gold-ink); }
 	/* 36 is the locked way-row size (the same as the queue rows). */
 	.way-thumb {
 		display: block;
@@ -3105,7 +3203,9 @@
 			align-items: stretch;
 			gap: 8px;
 		}
+		.screen .page-head { padding: 7px 8px; }
 		.head-text {
+			flex: none;
 			display: flex;
 			flex-wrap: wrap;
 			align-items: baseline;
@@ -3114,10 +3214,12 @@
 		}
 		.page-stat { margin-top: 0; }
 		/* The head pills share the title's line while they fit, and wrap under it as a group. */
-		.head-pills { margin-top: 0; }
+		.head-pills { margin-top: 0; min-width: 0; }
 		/* Safety net only: if the tab row still cannot fit it scrolls inside
 		   itself instead of widening the page. */
 		.head-tabs { overflow-x: auto; padding: 3px; margin: -3px; }
+		/* Keep all six icons together inside the padded header at minimum width. */
+		.head-tabs :global(.subtabs-row.fit-tight .subtab) { padding-inline: 4px; }
 
 		/* Filter pills drop under the input, aligned with its text. */
 		.search-field { flex-wrap: wrap; row-gap: 8px; }

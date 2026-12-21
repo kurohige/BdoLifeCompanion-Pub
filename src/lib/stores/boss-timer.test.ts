@@ -1,10 +1,15 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { get } from "svelte/store";
+import { formatSpawnTime, nextBossSpawn, tickStore } from "./boss-timer";
+import { settingsStore } from "./settings";
 import {
 	BOSSES,
 	EU_SCHEDULE,
 	NA_SCHEDULE,
 	SEA_SCHEDULE,
 	SA_SCHEDULE,
+	MENA_SCHEDULE,
+	REGION_ZONES,
 	getSchedule,
 	DST_OVERRIDES,
 	type BossSpawn,
@@ -19,7 +24,15 @@ import {
 } from "$lib/utils/boss-schedule";
 import { LEGACY_UTC } from "$lib/utils/boss-legacy-utc.fixture";
 
-const REGIONS: Region[] = ["EU", "NA", "SEA", "SA"];
+vi.mock("./settings", async () => {
+	const { writable } = await import("svelte/store");
+	return { settingsStore: writable({ server_region: "SA", market_region: "MENA", hidden_bosses: [] }) };
+});
+vi.mock("$lib/i18n/locale.svelte", () => ({ getCurrentLocale: () => "en" }));
+
+/** The regions with an old UTC table (LEGACY_UTC). MENA came later and has its own tests below. */
+type LegacyRegion = keyof typeof LEGACY_UTC;
+const REGIONS: LegacyRegion[] = ["EU", "NA", "SEA", "SA"];
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -45,7 +58,7 @@ function newOccurrences(region: Region, ref: number): string[] {
 		.sort();
 }
 
-function legacyOccurrences(region: Region, ref: number, shiftMs: number): string[] {
+function legacyOccurrences(region: LegacyRegion, ref: number, shiftMs: number): string[] {
 	return LEGACY_UTC[region]
 		.map(([time, day, bosses]) => `${new Date(legacyNext(time, day, ref - shiftMs) + shiftMs).toISOString()}|${bosses.join(",")}`)
 		.sort();
@@ -60,7 +73,7 @@ const spawn = (time: string, day: number, extra: Partial<BossSpawn> = {}): BossS
 
 describe("converted schedule matches the old UTC tables", () => {
 	it("SEA and SA give the old UTC instants all year", () => {
-		for (const region of ["SEA", "SA"] as Region[]) {
+		for (const region of ["SEA", "SA"] as LegacyRegion[]) {
 			for (const ref of [Date.UTC(2026, 6, 6), Date.UTC(2027, 0, 11)]) {
 				expect(newOccurrences(region, ref)).toEqual(legacyOccurrences(region, ref, 0));
 			}
@@ -68,14 +81,14 @@ describe("converted schedule matches the old UTC tables", () => {
 	});
 
 	it("NA and EU give the old UTC instants in July (summer time)", () => {
-		for (const region of ["NA", "EU"] as Region[]) {
+		for (const region of ["NA", "EU"] as LegacyRegion[]) {
 			const ref = Date.UTC(2026, 6, 6);
 			expect(newOccurrences(region, ref)).toEqual(legacyOccurrences(region, ref, 0));
 		}
 	});
 
 	it("NA and EU give the old UTC instants + 1 h in January (winter time)", () => {
-		for (const region of ["NA", "EU"] as Region[]) {
+		for (const region of ["NA", "EU"] as LegacyRegion[]) {
 			const ref = Date.UTC(2027, 0, 11);
 			expect(newOccurrences(region, ref)).toEqual(legacyOccurrences(region, ref, HOUR));
 		}
@@ -102,10 +115,39 @@ describe("named examples", () => {
 		expect(t!.toISOString()).toBe("2026-12-14T17:00:00.000Z");
 	});
 
-	it("SEA Rawr-Rawr is 09:00Z and SA Rawr-Rawr is 09:00Z (06:00 local)", () => {
+	it("SEA Rawr-Rawr is 09:00Z", () => {
 		const ref = new Date("2026-12-14T00:00:00Z");
 		expect(getNextSpawnDate(rawr("SEA"), "SEA", ref)!.toISOString()).toBe("2026-12-14T09:00:00.000Z");
-		expect(getNextSpawnDate(rawr("SA"), "SA", ref)!.toISOString()).toBe("2026-12-14T09:00:00.000Z");
+	});
+
+	it("SA Rawr-Rawr is 22:30Z every day", () => {
+		const ref = new Date("2026-12-14T00:00:00Z");
+		const rows = SA_SCHEDULE.filter((s) => s.bosses.includes("rawrrawr"));
+		expect(rows.map((s) => getNextSpawnDate(s, "SA", ref)?.toISOString())).toEqual(
+			[14, 15, 16, 17, 18, 19, 20].map((day) => `2026-12-${day}T22:30:00.000Z`),
+		);
+	});
+
+	it("uses the same SA spawn instant and threshold for the strip and alert, including week rollover", () => {
+		const before = get(settingsStore);
+		const beforeTick = get(tickStore);
+		const hidden = Object.keys(BOSSES).filter((id) => id !== "rawrrawr");
+		try {
+			settingsStore.update((s) => ({ ...s, server_region: "SA", market_region: "MENA", hidden_bosses: hidden }));
+			tickStore.set(Date.parse("2026-12-20T22:25:00Z"));
+			const sunday = get(nextBossSpawn)!;
+			expect(sunday.spawn.bosses).toEqual(["rawrrawr"]);
+			expect(sunday.spawnDate.toISOString()).toBe("2026-12-20T22:30:00.000Z");
+			expect(sunday.remainingMs).toBe(5 * 60_000);
+			expect(formatSpawnTime(sunday.spawnDate)).toBe(
+				new Date("2026-12-20T22:30:00Z").toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit" }),
+			);
+			tickStore.set(Date.parse("2026-12-20T22:30:01Z"));
+			expect(get(nextBossSpawn)?.spawnDate.toISOString()).toBe("2026-12-21T22:30:00.000Z");
+		} finally {
+			settingsStore.set(before);
+			tickStore.set(beforeTick);
+		}
 	});
 
 	it("an NA row whose local weekday differs from its UTC weekday keeps the local weekday", () => {
@@ -244,8 +286,14 @@ describe("roster", () => {
 		expect(Object.keys(BOSSES)).not.toContain("blackshadow");
 	});
 
-	it("Rawr-Rawr spawns daily in all four regions", () => {
-		const tables: Record<Region, BossSpawn[]> = { EU: EU_SCHEDULE, NA: NA_SCHEDULE, SEA: SEA_SCHEDULE, SA: SA_SCHEDULE };
+	it("Rawr-Rawr spawns daily in all five regions", () => {
+		const tables: Record<Region, BossSpawn[]> = {
+			EU: EU_SCHEDULE,
+			NA: NA_SCHEDULE,
+			SEA: SEA_SCHEDULE,
+			SA: SA_SCHEDULE,
+			MENA: MENA_SCHEDULE,
+		};
 		for (const region of REGIONS) {
 			const days = tables[region].filter((s) => s.bosses.includes("rawrrawr")).map((s) => s.day).sort();
 			expect(days).toEqual([0, 1, 2, 3, 4, 5, 6]);
@@ -253,8 +301,9 @@ describe("roster", () => {
 		expect(BOSSES.rawrrawr.image).toBe("/bosses/rawrrawr.png");
 	});
 
-	it("each Rawr-Rawr row is one hour of the day per region", () => {
-		const hours: Record<Region, string> = { NA: "16:00", EU: "18:00", SEA: "17:00", SA: "06:00" };
+	it("each legacy region has a consistent local time for Rawr-Rawr", () => {
+		// MENA is not in REGIONS: its Sunday Rawr-Rawr is 15:00 (tested in the MENA block).
+		const hours: Record<LegacyRegion, string> = { NA: "16:00", EU: "18:00", SEA: "17:00", SA: "19:30" };
 		for (const region of REGIONS) {
 			for (const s of getSchedule(region).filter((r) => r.bosses.includes("rawrrawr"))) expect(s.time).toBe(hours[region]);
 		}
@@ -269,5 +318,66 @@ describe("roster", () => {
 				expect(t.getTime() - now.getTime()).toBeLessThanOrEqual(7 * DAY + HOUR);
 			}
 		}
+	});
+});
+
+describe("MENA (UTC+3, assumed zone)", () => {
+	/** The soonest spawn of the whole MENA table from `ref`, as "instant|bosses". */
+	function nextMena(ref: string, rows: BossSpawn[] = MENA_SCHEDULE): string {
+		const hits = rows
+			.map((s) => ({ s, t: getNextSpawnDate(s, "MENA", new Date(ref))! }))
+			.sort((a, b) => a.t.getTime() - b.t.getTime());
+		return `${hits[0].t.toISOString()}|${hits[0].s.bosses.join(",")}`;
+	}
+
+	it("is its own table, in Asia/Riyadh, with every row of the official page", () => {
+		expect(getSchedule("MENA")).toBe(MENA_SCHEDULE);
+		expect(REGION_ZONES.MENA).toBe("Asia/Riyadh");
+		expect(MENA_SCHEDULE).toHaveLength(57);
+		for (const s of MENA_SCHEDULE) for (const id of s.bosses) expect(BOSSES[id]).toBeDefined();
+	});
+
+	it("Monday 03:00 local: no 01:00 row on Monday, the next spawn is 11:00 Nouver + Uturi (08:00Z)", () => {
+		// 2026-12-14 is a Monday; 00:00Z = 03:00 in UTC+3.
+		expect(nextMena("2026-12-14T00:00:00Z")).toBe("2026-12-14T08:00:00.000Z|nouver,uturi");
+	});
+
+	it("Garmoth 14:00 local is 11:00Z every day, winter and summer alike", () => {
+		const row = MENA_SCHEDULE.find((s) => s.time === "14:00" && s.day === 2)!;
+		expect(getNextSpawnDate(row, "MENA", new Date("2026-12-14T00:00:00Z"))!.toISOString()).toBe("2026-12-16T11:00:00.000Z");
+		expect(getNextSpawnDate(row, "MENA", new Date("2027-07-05T00:00:00Z"))!.toISOString()).toBe("2027-07-07T11:00:00.000Z");
+	});
+
+	it("Saturday night has no 23:15 or 23:30 spawn: after 22:50 the next is Sunday 00:15 Garmoth", () => {
+		expect(MENA_SCHEDULE.some((s) => s.day === 5 && (s.time === "23:15" || s.time === "23:30"))).toBe(false);
+		// Saturday 2026-12-19 19:50Z = 22:50 local.
+		expect(nextMena("2026-12-19T19:50:00Z")).toBe("2026-12-19T21:15:00.000Z|garmoth");
+		// The next 23:30 row is Sunday's (Kzarka + Golden Pig King), 20:30Z.
+		const late = MENA_SCHEDULE.filter((s) => s.time === "23:30");
+		expect(nextMena("2026-12-19T19:50:00Z", late)).toBe("2026-12-20T20:30:00.000Z|kzarka,pigking");
+	});
+
+	it("every row yields a next spawn within 7 days", () => {
+		const now = new Date("2026-12-14T12:00:00Z");
+		for (const s of MENA_SCHEDULE) {
+			const t = getNextSpawnDate(s, "MENA", now)!;
+			expect(t.getTime() - now.getTime()).toBeGreaterThan(0);
+			expect(t.getTime() - now.getTime()).toBeLessThanOrEqual(7 * DAY);
+		}
+	});
+
+	it("Rawr-Rawr is 17:00 Monday to Saturday and 15:00 on Sunday, where Vell has 17:00", () => {
+		const rawr = MENA_SCHEDULE.filter((s) => s.bosses.includes("rawrrawr"));
+		expect(rawr.map((s) => s.day).sort()).toEqual([0, 1, 2, 3, 4, 5, 6]);
+		expect(rawr.filter((s) => s.day < 6).map((s) => s.time)).toEqual(Array(6).fill("17:00"));
+		expect(getNextSpawnDate(rawr.find((s) => s.day === 0)!, "MENA", new Date("2026-12-14T00:00:00Z"))!.toISOString()).toBe(
+			"2026-12-14T14:00:00.000Z",
+		);
+		expect(rawr.find((s) => s.day === 6)!.time).toBe("15:00");
+		expect(MENA_SCHEDULE.find((s) => s.day === 6 && s.time === "17:00")!.bosses).toEqual(["vell"]);
+		// Sunday 2026-12-20 15:00 local = 12:00Z.
+		expect(getNextSpawnDate(rawr.find((s) => s.day === 6)!, "MENA", new Date("2026-12-14T00:00:00Z"))!.toISOString()).toBe(
+			"2026-12-20T12:00:00.000Z",
+		);
 	});
 });

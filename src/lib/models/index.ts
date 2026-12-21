@@ -86,3 +86,28 @@ export {
 } from "./loot.js";
 
 export type { MarketPricesFile, RegionPrices } from "./market-prices.js";
+
+export type {
+	WorldTransform,
+	MapLevel,
+	MapBounds,
+	MapSource,
+	MapManifest,
+	BarterPosition,
+	BarterPositions,
+	PlacedIsland,
+	MapSpace,
+	LoadedMap,
+	ResolvedIslands,
+} from "./world-map.js";
+
+export type {
+	Camera as MapCamera,
+	MapMode,
+	RouteMode,
+	Scene as MapScene,
+	Snapshot as MapSnapshot,
+	OrderedMapAction,
+	MapAction,
+	MapReply,
+} from "./detached-map.js";

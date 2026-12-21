@@ -71,6 +71,40 @@ describe("loadMarketPrices", () => {
 });
 
 describe("refreshCategoryPrices", () => {
+	it("blocks a nonempty invalid market before sending or saving", async () => {
+		settingsStore.update((s) => ({ ...s, market_region: "invalid", server_region: "MENA" }));
+		expect(await refreshCategoryPrices("alchemy", products(1))).toMatchObject({ invalidRegion: true });
+		expect(invoke).not.toHaveBeenCalled();
+		expect(get(marketPricesRefreshingStore)).toBeNull();
+	});
+
+	it("keeps all batches, the timestamp and failure feedback with the starting market", async () => {
+		let release!: () => void;
+		const gate = new Promise<void>((resolve) => { release = resolve; });
+		invoke.mockImplementation(async (cmd: string, args?: { region?: string; itemIds?: string }) => {
+			if (cmd !== "fetch_market_prices") return;
+			if (args?.region === "MENA") return [{ id: 1, price: 90 }];
+			if (args?.itemIds?.startsWith("101,")) throw new Error("second batch failed");
+			await gate;
+			return [{ id: 1, price: 50 }];
+		});
+		settingsStore.update((s) => ({ ...s, market_region: "SA" }));
+		const run = refreshCategoryPrices("alchemy", products(150));
+		await vi.waitFor(() => expect(calls("fetch_market_prices")).toHaveLength(1));
+		settingsStore.update((s) => ({ ...s, market_region: "MENA" }));
+		release();
+		expect(await run).toEqual({ priced: 1, unpriced: 149, failedBatches: 1 });
+		expect(calls("fetch_market_prices").map(([, args]) => args?.region)).toEqual(["SA", "SA"]);
+		expect(showToast.mock.calls[0][0]).toContain("SA");
+		expect(lastSaved().regions.SA.fetchedAt).toEqual({});
+
+		await refreshCategoryPrices("alchemy", products(1));
+		const file = lastSaved();
+		expect(priceOf(file, "SA", 1)).toBe(50);
+		expect(priceOf(file, "MENA", 1)).toBe(90);
+		expect(file.regions.MENA.fetchedAt.alchemy).toBeGreaterThan(0);
+	});
+
 	it("prices an answer, saves it and stamps the category", async () => {
 		invoke.mockImplementation(async (cmd: string) => {
 			if (cmd === "fetch_market_prices") return [{ id: 1, price: 500 }];

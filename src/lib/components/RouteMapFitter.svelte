@@ -1,9 +1,6 @@
 <script lang="ts" module>
-	/** A move of the map asked by the island search (RoutesView). `seq` makes every request new. */
-	export type MapCommand =
-		| { seq: number; kind: "all" }
-		| { seq: number; kind: "region"; ids: string[] }
-		| { seq: number; kind: "island"; id: string; x: number; y: number; shiftPx: number };
+	/** The type lives in the models (the map seam); re-exported so existing imports keep working. */
+	export type { MapCommand } from "$lib/models/world-map";
 </script>
 
 <script lang="ts">
@@ -13,14 +10,16 @@
 	//
 	// After the user jumped to a region or an island, a resize no longer refits (it would throw
 	// the place away); picking "All" in the search, or a fresh page, brings the refit back.
+	import { untrack } from "svelte";
 	import { useSvelteFlow } from "@xyflow/svelte";
+	import type { MapCommand } from "$lib/models/world-map";
 
-	let { target, command = null }: { target: HTMLElement | undefined; command?: MapCommand | null } = $props();
+	let { target, command = null, onCommandHandled, keepView = false }: { target: HTMLElement | undefined; command?: MapCommand | null; onCommandHandled?: (sequence: number) => void; keepView?: boolean } = $props();
 
 	const { fitView, setCenter, getZoom, getInternalNode } = useSvelteFlow();
 
 	/** True from a jump to a region or an island until the next "All". Plain, not reactive. */
-	let jumped = false;
+	let jumped = untrack(() => keepView);
 	let lastSeq = 0;
 
 	$effect(() => {
@@ -43,6 +42,7 @@
 			const w = getInternalNode(c.id)?.measured.width ?? 0;
 			setCenter(c.x + w / 2 + c.shiftPx / zoom, c.y + 6, { zoom, duration: 300 });
 		}
+		onCommandHandled?.(c.seq);
 	});
 
 	// An effect, not onMount: the parent's bind:this lands after this child mounts,

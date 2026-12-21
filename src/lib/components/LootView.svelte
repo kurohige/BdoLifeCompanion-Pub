@@ -110,8 +110,8 @@
 		gap: 8px;
 		padding: 10px;
 		background: var(--surface-low);
-		border: 1px solid var(--card-border);
-		border-radius: 12px;
+		border: 1px solid var(--gold-line);
+		border-radius: 10px;
 		font-family: 'IBM Plex Sans', sans-serif;
 		color: var(--on-surface);
 		/* Fills the host's remaining height so the ledger can scroll inside it. */
@@ -125,19 +125,19 @@
 		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
 		letter-spacing: var(--ls-eyebrow);
 		text-transform: uppercase;
-		color: var(--outline-hud);
+		color: var(--gold-ink);
 	}
 
 	:global(.loot-btn-primary) {
 		padding: 8px 13px;
 		font: var(--fw-strong) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
-		color: #fff;
-		background: var(--teal);
+		color: var(--gold-action-ink);
+		background: var(--gold-action);
 		border: none;
 		border-radius: 9px;
 		cursor: pointer;
 	}
-	:global(.loot-btn-primary:hover) { background: #135f5a; }
+	:global(.loot-btn-primary:hover:not(:disabled)) { filter: brightness(1.08); }
 
 	:global(.loot-btn-ghost) {
 		padding: 8px 13px;
@@ -148,7 +148,7 @@
 		border-radius: 9px;
 		cursor: pointer;
 	}
-	:global(.loot-btn-ghost:hover) { background: #f4f2ed; border-color: #c2bcb0; }
+	:global(.loot-btn-ghost:hover) { background: var(--chip); border-color: var(--input-border); }
 
 	/* Slider. The spec draws track / fill / thumb as three divs; the app needs
 	   a real control, so the native range input is styled to the same measures
@@ -169,7 +169,7 @@
 		background: linear-gradient(
 			to right,
 			var(--teal) 0 var(--fill, 0%),
-			#efece5 var(--fill, 0%) 100%
+			var(--track) var(--fill, 0%) 100%
 		);
 	}
 	:global(.loot-slider::-webkit-slider-thumb) {
@@ -178,7 +178,7 @@
 		width: 14px;
 		height: 14px;
 		border-radius: 50%;
-		background: #fff;
+		background: var(--card-bg);
 		border: 2px solid var(--teal);
 		margin-top: -5px;
 	}
@@ -210,7 +210,7 @@
 		border-radius: 7px;
 		outline: none;
 	}
-	:global(.loot-input:focus) { border-color: var(--teal); }
+	:global(.loot-input:focus) { border-color: var(--gold-ink); }
 	/* Typed text reads one step heavier under Bold (meta 500 looks regular on a field), as in the note editor.
 	   Bold off keeps --fw-meta, so nothing changes there. */
 	:global(body.app-bold .loot-input) { font-weight: var(--fw-body); }
@@ -218,6 +218,7 @@
 	/* ========== The ledger — shared by TRACK and the LOGS detail view ========== */
 
 	:global(.loot-ledger) {
+		border-radius: 8px;
 		display: flex;
 		flex-direction: column;
 		flex: 1;
@@ -247,6 +248,7 @@
 	:global(.loot-ledger-readonly .loot-row-actions) { display: none; }
 
 	:global(.loot-ledger-header) {
+		background: var(--gold-wash);
 		padding: 7px 10px;
 		border-bottom: 1px solid var(--card-border);
 		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
@@ -268,7 +270,7 @@
 	}
 	:global(.loot-ledger-header-toggle:hover) {
 		color: var(--on-surface);
-		background: #f4f2ed;
+		background: var(--chip);
 	}
 	:global(.loot-ledger-header-toggle-active) {
 		color: var(--teal);
@@ -288,11 +290,12 @@
 	:global(.loot-ledger-row) {
 		padding: 7px 10px;
 		background: var(--surface-low);
-		box-shadow: inset 3px 0 0 var(--rail, #d5d0c6);
+		box-shadow: inset 3px 0 0 var(--rail, var(--divider-strong));
 	}
 	:global(.loot-ledger-row-alt) { background: var(--row-alt); }
 	:global(.loot-ledger-row:hover),
-	:global(.loot-ledger-row-alt:hover) { background: #f4f2ed; }
+	:global(.loot-ledger-row-alt:hover),
+	:global(.loot-ledger-row:focus-within) { background: var(--gold-wash); }
 
 	/* Match indicator. ✓ teal, ✎ amber (edited), ? quiet (unmatched). */
 	:global(.loot-row-ind) {
@@ -309,11 +312,14 @@
 		justify-content: center;
 		width: 24px;
 		height: 24px;
-		background: #e4e0d6;
+		background: var(--gold-well);
+		border-radius: 4px;
+		box-shadow: 0 0 0 1px var(--gold-trim);
 	}
 	/* An unmatched row has no art, so the cell is an empty dashed box rather
 	   than a coloured swatch standing in for one. */
 	:global(.loot-row-icon-empty) {
+		box-shadow: none;
 		box-sizing: border-box;
 		background: transparent;
 		border: 1px dashed var(--card-border);
@@ -345,7 +351,7 @@
 	   and not as a name. */
 	:global(.loot-row-name-primary-raw) {
 		font: var(--fw-meta) var(--fs-body)/var(--lh-body) 'IBM Plex Mono', monospace;
-		color: #3d3a34;
+		color: var(--ink-mid);
 	}
 	/* The primary line becomes a flex row when a badge sits beside the name. */
 	:global(.loot-row-name-line) {
@@ -362,13 +368,14 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	:global(.loot-row-name-connector) { color: #756f66; }
+	:global(.loot-row-name-connector) { color: var(--ink-muted); }
 
 	/* Wide: transparent, so the count and the actions are grid cells of the row. */
 	:global(.loot-row-foot) { display: contents; }
 
 	/* The count is the datum. Largest thing in the row. No × prefix. */
 	:global(.loot-row-count) {
+		overflow-wrap: anywhere;
 		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
@@ -400,8 +407,8 @@
 		padding: 1px 5px;
 		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
 		letter-spacing: var(--ls-eyebrow);
-		color: #8a5a10;
-		background: #f7edd9;
+		color: var(--warning-ink);
+		background: var(--warning-bg);
 		border-radius: 3px;
 	}
 
@@ -414,8 +421,8 @@
 	   count column, so the total aligns under the numbers above it. */
 	:global(.loot-ledger-footer) {
 		padding: 9px 10px;
-		background: var(--surface);
-		border-top: 1px solid #e9e4da;
+		background: var(--gold-wash);
+		border-top: 1px solid var(--gold-line);
 	}
 	:global(.loot-ledger-footer-label) {
 		font: var(--fw-strong) var(--fs-eyebrow)/var(--lh-eyebrow) 'IBM Plex Sans', sans-serif;
@@ -426,7 +433,8 @@
 	:global(.loot-ledger-footer-total) {
 		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
-		color: var(--on-surface);
+		color: var(--gold-ink);
+		overflow-wrap: anywhere;
 		text-align: right;
 	}
 
@@ -447,7 +455,7 @@
 		gap: 8px;
 		padding: 8px 10px;
 		background: var(--row-alt);
-		border-bottom: 1px solid #f1eee8;
+		border-bottom: 1px solid var(--hairline);
 	}
 
 	/* Source rail — the ONE place the palette lives. Each row/dot/log row takes
@@ -460,7 +468,7 @@
 	:global(.loot-rail-hunting)   { --rail: #2f7d63; }
 	:global(.loot-rail-barter)    { --rail: #2a6fa8; }
 	:global(.loot-rail-treasure)  { --rail: #8a5a2b; }
-	:global(.loot-rail-unmatched) { --rail: #d5d0c6; }
+	:global(.loot-rail-unmatched) { --rail: var(--divider-strong); }
 
 	/* Source dot. The unmatched dot is HOLLOW, not a grey fill — that is what
 	   carries the matched/unmatched distinction now. */
@@ -470,13 +478,13 @@
 		height: 7px;
 		margin-right: 6px;
 		border-radius: 50%;
-		background: var(--rail, #d5d0c6);
+		background: var(--rail, var(--divider-strong));
 		flex: none;
 	}
 	:global(.loot-source-dot-hollow) {
 		box-sizing: border-box;
 		background: transparent;
-		border: 1px solid #c2bcb0;
+		border: 1px solid var(--input-border);
 	}
 
 	:global(.font-mono) {
@@ -505,14 +513,14 @@
 	}
 	.loot-disclaimer-title {
 		font: var(--fw-strong) var(--fs-title)/var(--lh-title) 'IBM Plex Sans', sans-serif;
-		color: var(--on-surface);
+		color: var(--gold-ink);
 	}
 	.loot-disclaimer-body {
 		display: flex;
 		flex-direction: column;
 		gap: 6px;
 		font: var(--fw-meta) var(--fs-meta)/1.5 'IBM Plex Sans', sans-serif;
-		color: #3d3a34;
+		color: var(--ink-mid);
 	}
 	.loot-disclaimer-body p { margin: 0; }
 	/* A legal notice was the least readable text in the pane at #ffb4ab

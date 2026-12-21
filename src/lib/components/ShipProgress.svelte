@@ -128,7 +128,8 @@
 				{#each VARIANT_OPTIONS as opt}
 					<button
 						onclick={() => shipSelectedVariantStore.set(opt.value)}
-						class="px-2 py-1 text-fs-body font-bold rounded transition-colors border
+						aria-pressed={selectedVariant === opt.value}
+						class="ship-choice px-2 py-1 text-fs-body font-bold rounded transition-colors border
 							{selectedVariant === opt.value
 								? 'text-primary border-primary/40 bg-primary/10'
 								: 'text-muted-foreground hover:bg-white/[0.03]'}"
@@ -180,6 +181,7 @@
 				<!-- Stage Header -->
 				<button
 					onclick={() => toggleCollapse(stage.id, isCollapsed)}
+					aria-expanded={!isCollapsed && !isCompleted}
 					class="ship-stage-head w-full px-3 py-2 flex items-center gap-2 hover:bg-white/[0.02] transition-colors cursor-pointer"
 				>
 					<span class="text-fs-body {isCollapsed ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
@@ -228,7 +230,7 @@
 							{@const pct = Math.min(100, Math.round((have / mat.needed) * 100))}
 							{@const done = have >= mat.needed}
 							{@const badge = sourceBadge(mat.source)}
-							<div class="flex items-center gap-2 py-1">
+							<div class="material-row flex flex-wrap items-center gap-2 py-1">
 								<!-- Source badge -->
 								<span class="text-fs-body font-mono px-1 rounded {badge.chip}" title={badge.title()}>
 									{badge.code}
@@ -238,17 +240,20 @@
 									<img src={"/" + mat.image} alt="" class="w-9 h-9 rounded-md object-contain shrink-0 icon-frame" />
 								{/if}
 
-								<span class="text-fs-body text-foreground flex-1 min-w-0 break-words {done ? 'line-through' : ''}">{mat.name}</span>
+								<span class="text-fs-body text-foreground flex-1 min-w-[6rem] break-words {done ? 'line-through' : ''}">{mat.name}</span>
 
 								<!-- Quantity input -->
-								<QuantityInput
-									value={have}
-									oncommit={(digits) => handleMaterialChange(mat.id, digits)}
-									fit={[3, 14]}
-									class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center shrink-0"
-								/>
-								<span class="text-fs-meta text-muted-foreground">/</span>
-								<span class="text-fs-meta font-mono text-muted-foreground w-8 shrink-0">{mat.needed}</span>
+								<div class="flex items-center gap-2 ml-auto max-w-full">
+									<QuantityInput
+										aria-label={mat.name}
+										value={have}
+										oncommit={(digits) => handleMaterialChange(mat.id, digits)}
+										fit={[3, 14]}
+										class="paper-input box-content text-fs-body font-mono px-1 py-0.5 text-center min-w-0 shrink"
+									/>
+									<span class="text-fs-meta text-muted-foreground">/</span>
+									<span class="text-fs-meta font-mono text-muted-foreground min-w-8 text-right shrink-0">{mat.needed}</span>
+								</div>
 
 								<!-- Mini progress -->
 								<div class="ship-minibar w-10 h-1 shrink-0 bg-surface-lowest rounded-full overflow-hidden">
@@ -283,7 +288,7 @@
 						<tr class="border-b">
 							<th class="text-left text-muted-foreground py-1 pr-2">{m.bartering_ships_stat_col()}</th>
 							{#each $shipStatsStore.variants as v}
-								<th class="text-center py-1 px-1 {v.variant === selectedVariant ? 'text-primary font-bold' : 'text-muted-foreground'}">
+								<th class="text-center py-1 px-1 {v.variant === selectedVariant ? 'text-[var(--gold-ink)] font-bold' : 'text-muted-foreground'}">
 									{v.label.replace("Carrack ", "")}
 								</th>
 							{/each}
@@ -299,7 +304,7 @@
 									{@const val = values[i]}
 									<td class="text-center font-mono py-0.5 px-1
 										{val === maxVal ? 'text-foreground font-bold' : 'text-foreground'}
-										{v.variant === selectedVariant ? 'bg-primary/5' : ''}">
+										{v.variant === selectedVariant ? 'bg-[var(--gold-wash)]' : ''}">
 										{stat.format ? stat.format(val) : val}
 									</td>
 								{/each}
@@ -376,7 +381,13 @@
 		}
 		.ship-stat-variant { color: var(--ink-muted); font-weight: var(--fw-body); }
 		.ship-stat-value { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
-		.ship-stat-selected { background: var(--teal-tint); }
-		.ship-stat-selected .ship-stat-variant { color: var(--teal); font-weight: var(--fw-title); }
+		.ship-stat-selected { background: var(--gold-selected); }
+		.ship-stat-selected .ship-stat-variant { color: var(--gold-ink); font-weight: var(--fw-title); }
 	}
+
+	.ship-root > .paper-card:first-child { background: linear-gradient(110deg, var(--gold-wash), transparent), var(--card-bg); }
+	.ship-stage-head[aria-expanded="true"], .material-row:focus-within { background: var(--gold-wash); }
+	.ship-stage-head:hover, .ship-choice:hover { background: var(--gold-selected); }
+	.ship-stage-head:focus-visible { outline-offset: -3px; }
+	.material-row + .material-row { border-top: 1px solid var(--divider); }
 </style>

@@ -18,9 +18,9 @@
 	});
 </script>
 
-<div class="space-y-4 p-1">
+<div class="about space-y-4 p-1">
 	<!-- App Branding -->
-	<div class="paper-card rounded p-4 text-center space-y-3">
+	<div class="gold-header text-center space-y-3">
 		<div class="flex justify-center">
 			<img src="/logo.png" alt="BDO Life Companion" class="w-14 h-14 object-contain" />
 		</div>
@@ -97,7 +97,7 @@
 <style>
 	.sc-grid {
 		display: grid;
-		grid-template-columns: auto 1fr;
+		grid-template-columns: fit-content(48%) minmax(0, 1fr);
 		gap: 6px 12px;
 		align-items: center;
 	}
@@ -113,8 +113,16 @@
 		font-weight: 600;
 		padding: 0 5px;
 		border-radius: 4px;
-		background: var(--chip);
-		border: 1px solid var(--card-border);
+		background: var(--gold-wash);
+		border: 1px solid var(--gold-line);
 		color: var(--ink);
 	}
+
+	.about { overflow-wrap: anywhere; }
+	.gold-header p { color: var(--gold-caption); }
+	.gold-header p span { color: var(--gold-heading); }
+	.paper-card { border-color: var(--gold-line); }
+	h3 { color: var(--gold-ink); }
+	button:hover, button:focus-visible { background: var(--gold-selected); }
+	button span:last-child { color: var(--gold-ink); }
 </style>

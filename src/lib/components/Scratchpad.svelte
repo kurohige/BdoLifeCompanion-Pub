@@ -628,7 +628,7 @@
 				<span class="note-age">{ageOf(note.updated, $tickStore)}</span>
 				<span class="row-actions">
 					<button type="button" class="row-btn" onclick={() => void openNoteEditor(note.id)} title={m.notes_open_in_editor()} aria-label={m.notes_open_in_editor()}>⤤</button>
-					<button type="button" class="row-btn" onclick={() => togglePinNote(note.id)} title={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()} aria-label={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()}>{note.pinned ? "✦" : "✧"}</button>
+					<button type="button" class="row-btn" aria-pressed={note.pinned} onclick={() => togglePinNote(note.id)} title={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()} aria-label={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()}>{note.pinned ? "✦" : "✧"}</button>
 					<button type="button" class="row-btn" onclick={() => deleteNote(note.id)} title={m.scratchpad_delete()} aria-label={m.scratchpad_delete()}>✕</button>
 				</span>
 			</span>
@@ -638,7 +638,7 @@
 
 {#if visible}
 	<div
-		class="pad {detached ? 'pad-detached' : ''}"
+		class="pad modern-gold {detached ? 'pad-detached' : ''}"
 		class:pad-idle={detached && idle}
 		bind:this={panelEl}
 		bind:offsetWidth={padW}
@@ -703,16 +703,17 @@
 					bind:value={query}
 					onkeydown={handleSearchKeydown}
 					class="composer-input"
+					aria-label={m.notes_search_placeholder()}
 					placeholder={m.notes_search_placeholder()}
 				/>
 			</div>
 			{#if hasQuery && totalMatches > 0}
 				<div class="cat-chips">
-					<button type="button" class="cat-chip {catFilter === null ? 'cat-chip-on' : ''}" onclick={() => (catFilter = null)}>
+					<button type="button" aria-pressed={catFilter === null} class="cat-chip {catFilter === null ? 'cat-chip-on' : ''}" onclick={() => (catFilter = null)}>
 						{m.notes_search_all({ count: totalMatches })}
 					</button>
 					{#each $noteCategoriesStore.filter((c) => (catCounts.get(c.key) ?? 0) > 0) as cat (cat.key)}
-						<button type="button" class="cat-chip {catFilter === cat.key ? 'cat-chip-on' : ''}" onclick={() => (catFilter = cat.key)}>
+						<button type="button" aria-pressed={catFilter === cat.key} class="cat-chip {catFilter === cat.key ? 'cat-chip-on' : ''}" onclick={() => (catFilter = cat.key)}>
 							{cat.name} {catCounts.get(cat.key)}
 						</button>
 					{/each}
@@ -851,7 +852,7 @@
 		flex-direction: column;
 		overflow: hidden;
 		background: var(--pad-ground);
-		border: 1px solid #e0dace;
+		border: 1px solid var(--gold-line);
 		border-radius: 16px;
 		box-shadow: var(--shadow-float);
 		container: pad / inline-size;
@@ -862,14 +863,14 @@
 	   behind it; anything thinner drops under. The border carries the edge
 	   the shadow carries when docked. */
 	.pad-detached {
-		--pad-ground: rgb(255 255 255 / 0.9);
-		--pad-band: rgb(250 249 246 / 0.9);
-		--pad-tile: rgb(241 238 231 / 0.92);
+		--pad-ground: color-mix(in srgb, var(--card-bg) 90%, transparent);
+		--pad-band: color-mix(in srgb, var(--row) 90%, transparent);
+		--pad-tile: color-mix(in srgb, var(--chip) 92%, transparent);
 		inset: 0;
 		width: auto;
 		height: 100vh;
 		max-height: none;
-		border-color: var(--card-border);
+		border-color: var(--gold-line);
 		border-radius: 14px;
 		box-shadow: none;
 		/* Idle fade (step 6): slow out, fast back. */
@@ -887,11 +888,14 @@
 
 	/* ── Header ── */
 	.pad-head {
+		--focus-ring: var(--gold-heading);
+		background: var(--gold-header);
+		color: var(--gold-heading);
 		display: flex;
 		align-items: center;
 		gap: 7px;
 		padding: 11px 13px;
-		border-bottom: 1px solid var(--hairline);
+		border-bottom: 1px solid var(--gold-trim);
 		flex: none;
 	}
 	.drag-dots {
@@ -909,7 +913,7 @@
 	.dot {
 		width: 2px;
 		height: 2px;
-		background: #c8c2b6;
+		background: var(--gold-trim);
 		border-radius: 50%;
 	}
 	.pad-title {
@@ -921,7 +925,7 @@
 		text-overflow: ellipsis;
 	}
 	.pad-count {
-		color: var(--ink-faint);
+		color: var(--gold-caption);
 		white-space: nowrap;
 	}
 	.head-btn {
@@ -934,25 +938,24 @@
 		border: none;
 		border-radius: 6px;
 		background: transparent;
-		color: var(--eyebrow-ink);
+		color: var(--gold-heading);
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		cursor: pointer;
 	}
-	.head-btn-collapse {
-		background: var(--teal-tint);
-		color: var(--teal);
+	.head-btn-collapse, .head-btn[aria-pressed="true"], .head-btn:not(.head-btn-new):hover {
+		background: #ffffff20;
 	}
 	/* The + is the only filled control in the header (3.1). */
 	.head-btn-new {
 		width: 24px;
 		height: 24px;
 		border-radius: 6px;
-		background: var(--teal);
-		color: #fff;
+		background: var(--gold-action);
+		color: var(--gold-action-ink);
 		font-size: var(--fs-body);
 		line-height: 1;
 	}
-	.head-btn:hover { filter: brightness(0.95); }
+	.head-btn-new:hover { background: var(--gold-action); filter: brightness(1.1); }
 
 	/* ── Composer / search (one slot) ── */
 	.composer {
@@ -1013,9 +1016,9 @@
 		cursor: pointer;
 	}
 	.cat-chip-on {
-		background: var(--teal);
-		border-color: var(--teal);
-		color: #fff;
+		background: var(--gold-selected);
+		border-color: var(--gold-ink);
+		color: var(--gold-ink);
 	}
 
 	/* ── List ── */
@@ -1031,7 +1034,7 @@
 		align-self: flex-start;
 		margin: 3px 6px;
 		padding: 6px 10px;
-		border: 1px dashed #ded8cd;
+		border: 1px dashed var(--note-border, #ded8cd);
 		border-radius: 9px;
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--ink-faint);
@@ -1049,7 +1052,7 @@
 	.no-match {
 		margin: 0 6px;
 		padding: 12px;
-		border: 1px dashed #ded8cd;
+		border: 1px dashed var(--note-border, #ded8cd);
 		border-radius: 10px;
 		display: flex;
 		flex-direction: column;
@@ -1078,9 +1081,9 @@
 		overflow-wrap: anywhere;
 	}
 	.nm-chip-new {
-		background: var(--teal);
-		border-color: var(--teal);
-		color: #fff;
+		background: var(--gold-action);
+		border-color: var(--gold-trim);
+		color: var(--gold-action-ink);
 	}
 
 	/* ── A note (step 2) ──
@@ -1116,7 +1119,8 @@
 		opacity: 0;
 	}
 	.note-pinned {
-		box-shadow: inset 2px 0 0 var(--teal);
+		box-shadow: inset 2px 0 0 var(--gold-ink);
+		background: var(--gold-wash);
 		border-radius: 4px 10px 10px 4px;
 	}
 	/* 3.4 — the note the editor holds takes the pinned treatment's left rule. */
@@ -1170,12 +1174,12 @@
 		flex: none;
 		/* Centre the box on the first line of the item (--lh-body). */
 		margin-top: calc((var(--fs-body) * var(--lh-body) - 14px) / 2);
-		border: 1.5px solid #c2bcb0;
+		border: 1.5px solid var(--note-check-border, var(--input-border));
 		border-radius: 4px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		color: #fff;
+		color: hsl(var(--primary-foreground));
 		font-size: var(--fs-body);
 		line-height: 1;
 	}
@@ -1183,7 +1187,7 @@
 		outline: 2px solid var(--teal);
 		outline-offset: 2px;
 	}
-	.note-overdue .box { border-color: #d8a696; }
+	.note-overdue .box { border-color: var(--rust-tint-border); }
 	.box-done {
 		background: var(--teal);
 		border-color: var(--teal);
@@ -1204,7 +1208,7 @@
 	   through the highlight. */
 	.hl-struck {
 		text-decoration: none;
-		color: #5f5b53;
+		color: var(--note-match-ink, #5f5b53);
 	}
 
 	/* ── Meta row: chips, then the age / actions slot ── */
@@ -1231,7 +1235,7 @@
 	}
 	.pill-cat,
 	.pill-count { background: var(--hairline); color: var(--ink-muted); }
-	.pill-cat-overdue { background: #f6ece7; color: #a2705f; }
+	.pill-cat-overdue { background: var(--note-overdue-chip, var(--rust-tint)); color: var(--note-overdue-ink, #a2705f); }
 
 	.trail {
 		margin-left: auto;
@@ -1317,7 +1321,7 @@
 	.foot-done {
 		border: none;
 		background: transparent;
-		color: var(--teal);
+		color: var(--gold-ink);
 		cursor: pointer;
 		padding: 0;
 		white-space: nowrap;
@@ -1346,4 +1350,11 @@
 		.pad-list { padding: 6px 4px 8px; }
 		.pad-foot { padding: 8px 10px; }
 	}
+
+	.composer:focus-within { box-shadow: inset 3px 0 var(--gold-ink); }
+	.section-eyebrow, .row-btn[aria-pressed="true"] { color: var(--gold-ink); }
+	.cat-chip { overflow-wrap: anywhere; }
+	.cat-chips { max-height: 25vh; overflow-y: auto; }
+	.cat-chip:not(.cat-chip-on):hover, .nm-chip:not(.nm-chip-new):hover { background: var(--gold-wash); }
+	.pad-foot { border-color: var(--gold-line); }
 </style>

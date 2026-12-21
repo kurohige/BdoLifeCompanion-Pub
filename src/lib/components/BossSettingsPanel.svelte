@@ -124,7 +124,7 @@
 	});
 </script>
 
-<div class="space-y-3">
+<div class="boss-settings space-y-3">
 	<!-- Boss alert sound -->
 	<div class="paper-card rounded p-2 space-y-2">
 		<h3 class="text-fs-eyebrow font-bold text-muted-foreground uppercase tracking-eyebrow">{m.bosses_alerts_section()}</h3>
@@ -148,6 +148,7 @@
 				</div>
 				<input
 					type="number"
+					aria-label={m.bosses_alert_minutes()}
 					min="1"
 					max="30"
 					value={$settingsStore.boss_alert_minutes}
@@ -165,11 +166,11 @@
 					<p class="text-fs-body font-semibold text-foreground">{m.bosses_custom_sound()}</p>
 					<p class="text-fs-meta text-muted-foreground">{m.bosses_custom_sound_subtitle()}</p>
 				</div>
-				<div class="flex items-center justify-between gap-2">
+				<div class="flex flex-wrap items-center justify-between gap-2">
 					<span class="text-fs-meta text-muted-foreground truncate" title={$settingsStore.boss_sound_custom_name || m.bosses_custom_sound_default()}>
 						{$settingsStore.boss_sound_custom_name || m.bosses_custom_sound_default()}
 					</span>
-					<div class="flex gap-1.5 shrink-0">
+					<div class="flex flex-wrap gap-1.5">
 						<Button
 							type="button"
 							variant={previewing ? "primary" : "secondary"}
@@ -225,7 +226,7 @@
 				{m.bosses_visibility_subtitle()}
 			</p>
 		</div>
-		<div class="flex gap-1.5">
+		<div class="flex flex-wrap gap-1.5">
 			<Button variant="secondary" size="sm" onclick={showAll}>
 				{m.bosses_show_all()}
 			</Button>
@@ -243,7 +244,8 @@
 					{@const hidden = isHidden(id)}
 					<button
 						onclick={() => toggleBossHidden(id)}
-						class="flex items-center gap-2 p-1.5 rounded border transition-all text-left
+						aria-pressed={!hidden}
+						class="boss-choice flex items-center gap-2 p-1.5 rounded border transition-all text-left
 							{hidden
 								? 'bg-secondary/20 opacity-50'
 								: 'border-l-2 border-l-primary bg-secondary/40 hover:border-outline-hud'}"
@@ -251,7 +253,7 @@
 					>
 						<img
 							src={boss.image}
-							alt={boss.name}
+							alt=""
 							class="w-7 h-7 rounded-full border object-cover {hidden ? 'grayscale' : ''}"
 						/>
 						<span class="flex-1 text-fs-body font-semibold text-foreground truncate">{boss.name}</span>
@@ -282,7 +284,8 @@
 					{@const hidden = isHidden(id)}
 					<button
 						onclick={() => toggleBossHidden(id)}
-						class="flex items-center gap-2 p-1.5 rounded border transition-all text-left
+						aria-pressed={!hidden}
+						class="boss-choice flex items-center gap-2 p-1.5 rounded border transition-all text-left
 							{hidden
 								? 'bg-secondary/20 opacity-50'
 								: 'border-l-2 border-l-primary bg-secondary/40 hover:border-outline-hud'}"
@@ -290,7 +293,7 @@
 					>
 						<img
 							src={boss.image}
-							alt={boss.name}
+							alt=""
 							class="w-7 h-7 rounded-full border object-cover {hidden ? 'grayscale' : 'opacity-70'}"
 						/>
 						<span class="flex-1 text-fs-body font-semibold text-foreground/80 truncate">{boss.name}</span>
@@ -313,3 +316,22 @@
 		</div>
 	</div>
 </div>
+
+<style>
+	.boss-settings { container: bosses / inline-size; }
+	.boss-settings h2, .boss-settings h3 { color: var(--gold-ink); }
+	.boss-settings .paper-card, .boss-settings input { border-color: var(--gold-line); }
+	.boss-settings :global(.btn) { white-space: normal; max-width: 100%; }
+	.boss-choice { min-width: 0; }
+	.boss-choice .truncate { white-space: normal; overflow-wrap: anywhere; }
+	.boss-choice img { flex: none; }
+	.boss-choice[aria-pressed="true"] {
+		background: var(--gold-wash);
+		border-color: var(--gold-line);
+		border-left-color: var(--gold-ink);
+	}
+	.boss-choice[aria-pressed="false"] { opacity: 1; background: var(--row); color: var(--ink-muted); }
+	.boss-choice[aria-pressed="false"] .truncate { color: var(--ink-muted); }
+	.boss-choice:hover { background: var(--gold-selected); }
+	@container bosses (max-width: 500px) { .grid-cols-2 { grid-template-columns: 1fr; } }
+</style>

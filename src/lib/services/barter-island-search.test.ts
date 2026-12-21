@@ -3,6 +3,7 @@ import type { BarterTier, IslandNode, IslandRegion, RouteLog, Trade } from "$lib
 import {
 	foldName,
 	islandListRows,
+	mapCommandForRow,
 	popoverShiftPx,
 	regionCounts,
 	startingQty,
@@ -94,5 +95,37 @@ describe("startingQty", () => {
 		const logs = [log(40, []), log(30, [trade(1, 3)]), log(20, [trade(4, 15)])];
 		expect(startingQty(4, [], logs)).toBe(15);
 		expect(startingQty(5, [], logs)).toBe(1);
+	});
+});
+
+describe("no map position (world space)", () => {
+	const unplaced = new Set(["b"]);
+	const placed = NODES.filter((n) => !unplaced.has(n.id)).map((n, i) => ({ ...n, x: 10 * i, y: 5 * i }));
+	const typed = (q: string) => islandListRows(NODES, q, ORDER, (r) => LABEL[r], 12, unplaced);
+
+	it("flags only the unplaced island, and nothing on the sketch map", () => {
+		const hit = typed("pila").find((r) => r.kind === "island" && r.node.id === "b");
+		expect(hit).toEqual({ kind: "island", node: NODES[1], noPosition: true });
+		const other = typed("pila").find((r) => r.kind === "island" && r.node.id === "c");
+		expect(other).toEqual({ kind: "island", node: NODES[2] });
+		expect(islandListRows(NODES, "pila", ORDER, (r) => LABEL[r]).some((r) => r.kind === "island" && r.noPosition)).toBe(false);
+	});
+
+	it("an island without a position gives no map move; a placed one moves the map", () => {
+		const row = typed("pila").find((r) => r.kind === "island" && r.node.id === "b")!;
+		expect(mapCommandForRow(row, placed, 1, 0)).toBeNull();
+		// RoutesView lists placed nodes (real x/y) plus the unplaced ones.
+		const all = [...placed, NODES[1]];
+		const ok = islandListRows(all, "grandiha", ORDER, (r) => LABEL[r], 12, unplaced)[0];
+		const e = placed.find((n) => n.id === "e")!;
+		expect(mapCommandForRow(ok, placed, 7, 90)).toEqual({ seq: 7, kind: "island", id: "e", x: e.x, y: e.y, shiftPx: 90 });
+	});
+
+	it("all and region rows still move; a region fits only placed islands, or nothing", () => {
+		expect(mapCommandForRow({ kind: "all" }, placed, 2, 0)).toEqual({ seq: 2, kind: "all" });
+		expect(mapCommandForRow({ kind: "region", region: "inner", count: 3 }, placed, 3, 0)).toEqual({
+			seq: 3, kind: "region", ids: ["c", "d"],
+		});
+		expect(mapCommandForRow({ kind: "region", region: "morningLight", count: 1 }, [], 4, 0)).toBeNull();
 	});
 });

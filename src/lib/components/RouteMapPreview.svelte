@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { islandsDataStore, barterMapLayoutStore } from "$lib/stores";
+	import { mapDataStore } from "$lib/stores/barter-map";
 	import type { IslandNode } from "$lib/models/bartering";
+	import { resolveIslandPositions } from "$lib/services/world-map";
 	import { m } from "$lib/paraglide/messages";
 	import { routeMapAria } from "$lib/utils/count-labels";
 
@@ -14,17 +16,11 @@
 	let { visitedNodeIds, width = 96, height = 56, showLabels = false }: Props = $props();
 
 	// Build effective node lookup
+	// Only placed islands can be drawn; `minSpan` is the smallest span a thumbnail fits to.
+	let resolved = $derived(resolveIslandPositions($islandsDataStore, $barterMapLayoutStore, $mapDataStore));
 	let nodeById = $derived.by(() => {
 		const m = new Map<string, IslandNode>();
-		const data = $islandsDataStore;
-		const layout = $barterMapLayoutStore;
-		if (data) {
-			for (const n of data.nodes) {
-				const o = layout.positionOverrides[n.id];
-				m.set(n.id, o ? { ...n, x: o.x, y: o.y } : n);
-			}
-		}
-		for (const c of layout.customNodes) m.set(c.id, c);
+		for (const n of resolved.nodes) m.set(n.id, n);
 		return m;
 	});
 
@@ -49,7 +45,7 @@
 			if (n.y > maxY) maxY = n.y;
 		}
 		// Pad by 10% of the larger axis (or fixed minimum for single-node sets)
-		const span = Math.max(maxX - minX, maxY - minY, 200);
+		const span = Math.max(maxX - minX, maxY - minY, resolved.minSpan);
 		const pad = span * 0.15;
 		const cx = (minX + maxX) / 2;
 		const cy = (minY + maxY) / 2;
@@ -68,7 +64,13 @@
 
 	let polyPoints = $derived(visitedNodes.map((n) => `${n.x},${n.y}`).join(" "));
 
-	let dotRadius = $derived(Math.max(3, Math.min(viewBox.w, viewBox.h) * 0.012));
+	// On the world map (thousands of map px across) the same units come out under a pixel, so
+	// the dot has a floor in screen px there; the sketch map keeps its old size.
+	let dotRadius = $derived.by(() => {
+		const base = Math.max(3, Math.min(viewBox.w, viewBox.h) * 0.012);
+		if (resolved.space !== "world") return base;
+		return Math.max(base, 3.5 / Math.min(width / viewBox.w, height / viewBox.h));
+	});
 	// Map labels are never smaller than 11 screen px: the viewBox scales SVG units, so
 	// the floor is converted back into units.
 	let labelSize = $derived(Math.max(dotRadius * 2.2, 11 / Math.min(width / viewBox.w, height / viewBox.h)));
@@ -85,7 +87,7 @@
 			<polyline
 				points={polyPoints}
 				fill="none"
-				stroke="var(--secondary)"
+				stroke="var(--tertiary)"
 				stroke-width={dotRadius * 0.4}
 				stroke-dasharray="{dotRadius * 1.2} {dotRadius * 1.2}"
 				stroke-linejoin="round"

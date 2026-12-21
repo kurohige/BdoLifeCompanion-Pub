@@ -155,16 +155,17 @@
 		</div>
 
 		<!-- Treasure Cards -->
-		<div class="space-y-2 flex-1 min-h-0 overflow-auto">
+		<div class="treasure-list space-y-2 flex-1 overflow-auto">
 			{#each $treasureDataStore.treasures as treasure (treasure.id)}
 				{@const stats = getTreasureStats(treasure)}
 				{@const isExpanded = expandedTreasures.has(treasure.id)}
 				{@const isComplete = stats.obtained === stats.total}
 
-				<div class="paper-card rounded-lg overflow-hidden {isComplete ? 'border-l-2 border-l-primary' : ''}">
+				<div class="treasure-card paper-card rounded-lg overflow-hidden" class:complete={isComplete}>
 					<!-- Card Header -->
 					<button
 						onclick={() => toggleExpand(treasure.id)}
+						aria-expanded={isExpanded}
 						class="treasure-head w-full flex items-center gap-3 px-3 py-2 hover:bg-secondary/30 transition-colors text-left"
 					>
 						<!-- Expand/Collapse Icon -->
@@ -173,13 +174,13 @@
 						</span>
 
 						<!-- Treasure Name -->
-						<span class="text-fs-body font-bold flex-1 truncate text-foreground" title={treasure.name}>
+						<span class="treasure-title text-fs-body font-bold flex-1 text-foreground" title={treasure.name}>
 							{treasure.name}
 						</span>
 
 						<!-- Complete Badge -->
 						{#if isComplete}
-							<span class="px-1.5 py-0.5 text-fs-body font-bold bg-primary/20 text-primary rounded">
+							<span class="complete-label px-1.5 py-0.5 text-fs-meta font-bold rounded">
 								{m.treasure_complete_badge()}
 							</span>
 						{/if}
@@ -188,7 +189,7 @@
 						<div class="treasure-progress flex items-center gap-2 shrink-0">
 							<div class="w-20 h-1.5 bg-secondary rounded-full overflow-hidden">
 								<div
-									class="h-full rounded-full transition-all bg-primary"
+									class="treasure-fill h-full rounded-full transition-all"
 									style="width: {stats.pct}%"
 								></div>
 							</div>
@@ -205,7 +206,7 @@
 								{@const prog = getPieceProgress(piece.id)}
 								{@const badge = typeBadge(piece.type)}
 
-								<div class="treasure-row flex items-center gap-2 px-3 py-1.5 border-b border-border/50 last:border-b-0 {prog.obtained ? 'opacity-60' : ''}">
+								<div class="treasure-row flex items-center gap-2 px-3 py-1.5 border-b border-border/50 last:border-b-0">
 									<!-- Checkbox -->
 									<button
 										onclick={() => handleToggleObtained(piece.id, treasure.id)}
@@ -245,6 +246,7 @@
 											step="0.5"
 											min="0"
 											value={prog.hoursSpent || ""}
+											aria-label={`${m.treasure_stat_total_hours()} · ${piece.name}`}
 											placeholder="0"
 											oninput={(e) => handleHoursChange(piece.id, treasure.id, e.currentTarget.value)}
 											class="w-14 bg-secondary text-foreground border border-border rounded px-1 py-0.5 text-fs-body font-mono text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner shrink-0"
@@ -262,7 +264,7 @@
 
 									<!-- Obtained Date -->
 									{#if prog.obtained && prog.obtainedDate}
-										<span class="text-fs-meta text-muted-foreground shrink-0 w-16 text-right">
+										<span class="text-fs-meta text-muted-foreground shrink-0 min-w-16 whitespace-nowrap ml-auto text-right">
 											{prog.obtainedDate}
 										</span>
 									{:else}
@@ -272,7 +274,7 @@
 							{/each}
 
 							<!-- Card Footer Stats -->
-							<div class="flex items-center justify-center gap-4 px-3 py-1.5 bg-secondary/30 text-fs-meta text-muted-foreground">
+							<div class="treasure-footer flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-3 py-1.5 text-fs-meta text-muted-foreground">
 								<span>{m.treasure_footer_total({ hours: stats.totalHours.toFixed(1) })}</span>
 								<span class="text-[color:var(--ink-faint)]">|</span>
 								<span>{m.treasure_footer_avg({ hours: stats.avgHours.toFixed(1) })}</span>
@@ -299,15 +301,46 @@
 <style>
 	/* Narrow pane (378 CSS px): stats 2x2, header's progress on its own line, piece rows
 	   wrap to two lines (name, then zone / hours / type / date). Shared breakpoint 460. */
-	.treasure-root { container-type: inline-size; }
+	.treasure-root { container-type: inline-size; font-variant-numeric: tabular-nums; }
+	.treasure-stats .paper-stats {
+		background: linear-gradient(120deg, var(--gold-wash), transparent), var(--card-bg);
+		border: 1px solid var(--gold-line);
+		border-radius: 8px;
+		overflow-wrap: anywhere;
+	}
+	.treasure-stats .font-mono { color: var(--gold-ink); }
+	.treasure-list { min-height: 100px; }
+	.treasure-card { box-shadow: none; }
+	.treasure-title { overflow-wrap: anywhere; min-width: 8ch; }
+	.treasure-card.complete { border-color: var(--live-ink); }
+	.complete-label {
+		color: var(--live-ink);
+		background: color-mix(in srgb, var(--live-ink) 8%, var(--card-bg));
+	}
+	.treasure-head:focus-visible { outline-offset: -3px; }
+	.treasure-head[aria-expanded="true"], .treasure-head:hover,
+	.treasure-row:focus-within, .treasure-footer { background: var(--gold-wash); }
+	.treasure-fill { background: var(--gold-ink); }
+	.complete .treasure-fill { background: var(--live-ink); }
+	.treasure-row .icon-frame {
+		background: var(--gold-well);
+		border-color: var(--gold-trim);
+		border-radius: 4px;
+	}
+	.treasure-row input:focus { border-color: var(--gold-ink); }
+	@container (max-width: 620px) {
+		.treasure-row { flex-wrap: wrap; row-gap: 4px; }
+		.treasure-name { flex: 1 1 calc(100% - 4rem); }
+		.treasure-name, .treasure-zone { white-space: normal; overflow-wrap: anywhere; }
+		.treasure-zone { flex: 1 1 4rem; width: auto; text-align: left; }
+		.treasure-spacer { display: none; }
+	}
 	@container (max-width: 460px) {
 		.treasure-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 		.treasure-head { flex-wrap: wrap; row-gap: 4px; }
 		.treasure-progress { flex: 1 1 100%; }
 		.treasure-progress > div:first-child { flex: 1 1 auto; width: auto; }
-		.treasure-row { flex-wrap: wrap; row-gap: 2px; }
-		.treasure-name { flex: 1 1 calc(100% - 4rem); }
-		.treasure-zone { flex: 1 1 4rem; width: auto; text-align: left; }
-		.treasure-spacer { display: none; }
+		.treasure-stats .paper-stats { padding: 4px; }
+		.treasure-stats .font-mono { font-size: var(--fs-title); }
 	}
 </style>

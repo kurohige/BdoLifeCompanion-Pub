@@ -63,6 +63,7 @@
 	pattern="[0-9]*"
 	autocomplete="off"
 	{...rest}
+	data-quantity-input
 	value={display}
 	style="{width}{style ?? ''}"
 	onfocus={(e) => {

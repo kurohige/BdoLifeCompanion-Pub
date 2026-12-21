@@ -4,20 +4,21 @@
 	// The bars and the two layouts are for the eye; a screen reader gets one sentence per row.
 	import DashCard from "./DashCard.svelte";
 	import { earningsMetric, type ActivityType, type DashboardTab, type EarningRow } from "$lib/services/dashboard-data";
-	import { ACTIVITY_COLORS, ACTIVITY_LABELS, formatSilverShort } from "$lib/constants/chart-theme";
+	import { type ChartPalette, ACTIVITY_LABELS, formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatHoursMinutes, formatNumber } from "$lib/utils/format";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { sessionsText, craftsWithoutSilverText } from "./labels";
 	import { m } from "$lib/paraglide/messages";
 
 	interface Props {
+		palette: ChartPalette;
 		rows: EarningRow[];
 		tab: DashboardTab;
 		/** Some routes of the range have silver but no trades, so no tier. */
 		hasUntiered: boolean;
 		onPick: (activity: ActivityType) => void;
 	}
-	let { rows, tab, hasUntiered, onPick }: Props = $props();
+	let { palette, rows, tab, hasUntiered, onPick }: Props = $props();
 
 	const ROWS_SHOWN = 6;
 	let showAll = $state(false);
@@ -108,7 +109,7 @@
 	{@const main = cells[cells.length - 1]}
 	{@const uses = usesOf(row)}
 	<span class="name">
-		{#if tab === "all"}<i style:background={ACTIVITY_COLORS[row.activity]}></i>{/if}
+		{#if tab === "all"}<i style:background={palette.activities[row.activity]}></i>{/if}
 		<span class="label" title={nameOf(row)}>{nameOf(row)}</span>
 		{#if uses}<span class="meta only-wide">{uses}</span>{/if}
 	</span>
@@ -120,7 +121,7 @@
 		{#if uses}{uses}{" · "}{/if}{#each lineOf(row) as part, i (i)}{#if i > 0}{" · "}{/if}<span class:text-destructive={part.loss}>{part.text}</span>{/each}
 	</span>
 	{#if row.bar !== null}
-		<span class="bar"><b style:width="{row.bar * 100}%" style:background={ACTIVITY_COLORS[row.activity]}></b></span>
+		<span class="bar"><b style:width="{row.bar * 100}%" style:background={palette.activities[row.activity]}></b></span>
 	{/if}
 {/snippet}
 
@@ -192,8 +193,8 @@
 	button.row {
 		cursor: pointer;
 	}
-	button.row:hover {
-		background: var(--row);
+	button.row:is(:hover, :focus-visible) {
+		background: var(--gold-wash);
 	}
 	button.row:focus-visible {
 		border-radius: 6px;
@@ -230,6 +231,7 @@
 	.bar b {
 		display: block;
 		height: 100%;
+		border-radius: inherit;
 	}
 	.marked .line,
 	.marked .bar {
@@ -264,6 +266,7 @@
 			border-top: none;
 			font-weight: var(--fw-meta);
 			color: var(--ink-muted);
+			font-variant-numeric: tabular-nums;
 		}
 		.cell {
 			text-align: right;

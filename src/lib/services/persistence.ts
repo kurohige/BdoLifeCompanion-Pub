@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { loadFile } from "$lib/services/disk-wait";
+import type { ThemePreference } from "./theme";
 
 // ============== Types ==============
 
@@ -18,6 +19,14 @@ export type Locale = "en" | "es";
 export type StripSlot = "top" | "bottom" | "hidden";
 export type CraftingLead = "list" | "detail";
 export type CraftingDensity = "comfortable" | "compact";
+
+/** Regions supported by the Central Market price fetch. */
+export const MARKET_REGIONS = ["NA", "EU", "SEA", "SA", "MENA"] as const;
+export type MarketRegion = (typeof MARKET_REGIONS)[number];
+
+export function isMarketRegion(value: unknown): value is MarketRegion {
+	return MARKET_REGIONS.some((region) => region === value);
+}
 
 /** UI scale steps (%) — applied as webview zoom on the full window only. */
 export const UI_SCALE_STEPS = [90, 100, 110, 125] as const;
@@ -44,6 +53,7 @@ export interface AppSettings {
 	boss_sound_custom_name: string;
 	font_family: FontFamily;
 	font_bold: boolean;
+	theme: ThemePreference;
 	font_size: FontSize;
 	barter_level: string;
 	has_value_pack: boolean;
@@ -90,6 +100,11 @@ export interface AppSettings {
 	 * `setMyWorkshopLevel` (settings.ts), never a bare store update.
 	 */
 	my_workshops: Record<string, number>;
+	/**
+	 * Bartering → Routes: height of the trade ledger under the map, CSS px; null = the default.
+	 * Clamped on load (services/barter-ledger-split.ts) and again to the window by the view.
+	 */
+	barter_ledger_px: number | null;
 }
 
 // ============== Inventory ==============
@@ -146,6 +161,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	boss_sound_custom_name: "",
 	font_family: "system",
 	font_bold: false,
+	theme: "parchment",
 	font_size: "default",
 	barter_level: "",
 	has_value_pack: false,
@@ -169,6 +185,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	ui_scale: 100,
 	full_window_size: null,
 	my_workshops: {},
+	barter_ledger_px: null,
 };
 
 /**
@@ -178,7 +195,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export async function loadSettingsSynced(onLate?: () => void): Promise<{ settings: AppSettings; revision: number }> {
 	try {
 		const res = await loadFile<{ settings: AppSettings; revision: number }>("settings", "load_settings_synced", onLate);
-		return { settings: { ...DEFAULT_SETTINGS, ...res.settings }, revision: res.revision };
+		return { settings: { ...DEFAULT_SETTINGS, ...res.settings, market_region: res.settings.market_region ?? "" }, revision: res.revision };
 	} catch (error) {
 		console.error("Failed to load settings:", error);
 		return { settings: { ...DEFAULT_SETTINGS }, revision: -1 };

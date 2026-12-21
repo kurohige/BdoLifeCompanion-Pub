@@ -14,6 +14,7 @@
 	import HuntingTracker from "$lib/components/HuntingTracker.svelte";
 	import LootView from "$lib/components/LootView.svelte";
 	import BarteringView from "$lib/components/BarteringView.svelte";
+	import FishingView from "$lib/components/FishingView.svelte";
 	import WeeklyTasksView from "$lib/components/WeeklyTasksView.svelte";
 	import AboutView from "$lib/components/AboutView.svelte";
 	import DashboardView from "$lib/components/DashboardView.svelte";
@@ -22,6 +23,8 @@
 	import Scratchpad from "$lib/components/Scratchpad.svelte";
 	import ItemPanel from "$lib/components/ItemPanel.svelte";
 	import ToastContainer from "$lib/components/ToastContainer.svelte";
+	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
+	import { detachedMap, syncDetachedMapStores } from "$lib/services/detached-map-main";
 	import ErrorGuard from "$lib/components/ErrorGuard.svelte";
 	import StartupWait from "$lib/components/StartupWait.svelte";
 	import SubTabs from "$lib/components/ui/SubTabs.svelte";
@@ -87,6 +90,7 @@
 	import { closeItemPanel, navigateToSpotStore } from "$lib/stores/item-info";
 	import { loadCraftQueue } from "$lib/stores/craft-queue";
 	import { applyFontSettings } from "$lib/services/font-settings";
+	import { createThemeListener, type ResolvedTheme } from "$lib/services/theme";
 	import { initLoot, type LootInitHandle } from "$lib/services/loot-init";
 	import {
 		openScratchpadWindow,
@@ -112,6 +116,19 @@
 	const appWindow = getCurrentWindow();
 
 	let loading = $state(true);
+	let resolvedTheme = $state<ResolvedTheme>("parchment");
+	let themeReady = $state(false);
+	const themeListener = createThemeListener((theme) => {
+		resolvedTheme = theme;
+		document.documentElement.dataset.theme = theme;
+	});
+
+	// All three modes share the same root. Never save a media-query result.
+	$effect.pre(() => {
+		if (!themeReady) return;
+		themeListener.setPreference($settingsStore.theme);
+		detachedMap.setTheme($settingsStore.theme);
+	});
 	let error = $state<string | null>(null);
 	/** A data file does not answer: the loading screen says so (StartupWait). */
 	const diskWaits = $derived(loading && $lateFilesStore.length > 0);
@@ -123,11 +140,12 @@
 	// The rail scrolls on short windows: keep the active button in view.
 	let railEl = $state<HTMLElement | null>(null);
 
-	// Rail tabs in their visible order (Ctrl+1..8 follows this order).
+	// Rail tabs in their visible order (Ctrl+1..9 follows this order).
 	const railTabs = $derived([
 		{ id: "crafting", label: m.nav_crafting(), img: "/icons/crafting.png", bottom: false },
 		{ id: "timer", label: m.nav_grinding(), img: "/icons/grinding.png", bottom: false },
 		{ id: "bartering", label: m.nav_bartering(), img: "/icons/bartering.png", bottom: false },
+		{ id: "fishing", label: m.nav_fishing(), img: "/icons/fishing.png", bottom: false },
 		{ id: "inventory", label: m.nav_inventory(), img: "/icons/inventory.png", bottom: false },
 		{ id: "weekly", label: m.nav_weekly(), img: "/icons/weekly.png", bottom: false },
 		{ id: "log", label: m.nav_dashboard(), img: "/icons/dashboard.png", bottom: false },
@@ -145,7 +163,7 @@
 		railTip = null;
 	}
 
-	// In-app shortcuts: Ctrl+1..8 (rail tabs), "/" (focus the screen's search field)
+	// In-app shortcuts: Ctrl+1..9 (rail tabs), "/" (focus the screen's search field)
 	// and, in the mini and medium widgets, Ctrl+N (the scratchpad's own window).
 	function findSearchField(): HTMLInputElement | null {
 		const fields = document.querySelectorAll<HTMLInputElement>("main [data-app-search]");
@@ -242,7 +260,13 @@
 		}
 	}
 
+	onMount(syncDetachedMapStores);
+	$effect(() => {
+		getCurrentLocale();
+		detachedMap.refreshLocale();
+	});
 	onMount(async () => {
+		document.documentElement.dataset.theme = "boot";
 		try {
 			// The recipe catalogues are the slow part and show no message of
 			// their own: start them first. Settings come next and alone,
@@ -254,6 +278,7 @@
 			const catalogsLoading = recipeRepository.loadAll();
 			catalogsLoading.catch(() => {}); // reported by the Promise.all below; this only avoids a stray unhandled rejection while settings load
 			await initSettings();
+			themeReady = true;
 			// Load all data in parallel
 			const [catalogs] = await Promise.all([
 				catalogsLoading,
@@ -375,7 +400,7 @@
 				await persistWindowState();
 			};
 			setShutdownTask(() =>
-				exitTask({ windowState: persistWindowStateNow, loot: async () => lootHandle?.flush() }),
+				exitTask({ windowState: persistWindowStateNow, loot: async () => lootHandle?.flush(), map: detachedMap.shutdown }),
 			);
 
 			// OS close: Tauri's onCloseRequested would destroy only this window
@@ -394,12 +419,15 @@
 
 			loading = false;
 		} catch (e) {
+			themeReady = true;
 			error = e instanceof Error ? e.message : "Failed to load data";
 			loading = false;
 		}
 	});
 
 	onDestroy(() => {
+		themeListener.dispose();
+		if (typeof document !== "undefined") delete document.documentElement.dataset.theme;
 		stopBossTimer();
 		stopReminderTick();
 		cleanupGrindingTimer();
@@ -575,8 +603,8 @@
 		{#if diskWaits}<StartupWait shape="medium" />{:else}<ErrorGuard shape="medium"><MediumMode /></ErrorGuard>{/if}
 	</div>
 {:else}
-	<!-- Full Mode — Obsidian HUD layout -->
-	<div class="flex flex-col h-screen overflow-hidden relative z-[1]">
+	<!-- Keep Modern Gold local to full mode, including during widget transitions. -->
+	<div class="modern-gold flex flex-col h-screen overflow-hidden relative z-[1]">
 		<!-- Title Bar -->
 		<div class="shrink-0">
 			<TitleBar starting={loading} />
@@ -626,7 +654,7 @@
 				<!-- Scrollable content — top row is the status strip (boss row), per spec 5a -->
 				<div class="flex-1 overflow-auto flex flex-col min-h-0 min-w-0">
 					{#if loading}
-						<div class="text-center py-8">
+						<div class="shell-loading text-center py-8" role="status">
 							<p class="timer-accent text-fs-body">{m.chrome_loading()}</p>
 							{#if diskWaits}
 								<StartupWait />
@@ -635,7 +663,7 @@
 							{/if}
 						</div>
 					{:else if error}
-						<div class="text-center py-8">
+						<div class="shell-error text-center py-8" role="alert">
 							<p class="text-destructive text-fs-body">{m.chrome_error()}</p>
 							<p class="text-[var(--ink-faint)] text-fs-meta mt-1">{error}</p>
 						</div>
@@ -654,7 +682,7 @@
 							<!-- Dashboard -->
 							{:else if activeTab === "log"}
 								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
-									<DashboardView />
+									<DashboardView {resolvedTheme} />
 								</div>
 
 							<!-- Grinding -->
@@ -695,6 +723,12 @@
 									<BarteringView />
 								</div>
 
+							<!-- Fishing -->
+							{:else if activeTab === "fishing"}
+								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
+									<FishingView />
+								</div>
+
 							<!-- Weekly Tasks -->
 							{:else if activeTab === "weekly"}
 								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
@@ -704,7 +738,7 @@
 							<!-- Settings -->
 							{:else if activeTab === "settings"}
 								<div class="paper-card card-frame p-3 flex-1 flex flex-col min-h-0">
-									<SettingsView />
+									<SettingsView {resolvedTheme} />
 								</div>
 
 							<!-- About -->

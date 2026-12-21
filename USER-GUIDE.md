@@ -6,11 +6,13 @@
 
 1. **Download** the latest portable release from [GitHub Releases](https://github.com/kurohige/BdoLifeCompanion-Pub/releases)
 2. **Extract** the `.zip` to wherever you want (Desktop, a Games folder, wherever)
-3. **Run** `BDO Life Companion.exe`
+3. **Run** `lifeskill-companion-by-jhidal.exe`
 
 That's it. No installer, no admin rights, no registry changes.
 
-> **Windows SmartScreen**: On first launch, Windows may show a "Windows protected your PC" popup. Click **More info** → **Run anyway**. This happens with any unsigned app — it's not a security issue. You can check the [source code](https://github.com/kurohige/BdoLifeCompanion-Pub) yourself if you want to verify.
+The Windows build is unsigned. Download it from the project's release page and check the archive against the published checksum when available.
+
+**Upgrading?** Back up your existing `data/` folder and close the app. Extract the new ZIP to a fresh folder. Replace the sample `data/` folder with your saved copy and keep the new `map/` folder.
 
 ---
 
@@ -20,7 +22,8 @@ All your data is saved in a `data/` folder right next to the executable:
 
 ```
 BDO Life Companion/
-├── BDO Life Companion.exe
+├── lifeskill-companion-by-jhidal.exe
+├── map/                         — World map and fishing zones supplied with the release
 └── data/
     ├── settings.json             — Your preferences (mastery, region, layout, etc.)
     ├── inventory.csv             — Your item quantities
@@ -61,7 +64,7 @@ BDO Life Companion/
 When you open the app for the first time:
 
 1. You'll see the **Full mode** with icon-based side navigation
-2. The interface uses the **Parchment** light theme — there is no theme picker
+2. **Parchment** is the default. Choose **Dark** or **Follow Windows** under **Settings → General → Display**.
 3. Sample dashboard data is included so the charts aren't empty on day one
 4. The app starts **always on top** — you can toggle this off in Settings > Display
 
@@ -69,8 +72,8 @@ When you open the app for the first time:
 
 Head to **Settings** (gear icon in the side nav) and configure:
 
-- **Server Region** — NA, EU, SEA or SA (affects boss timer and war schedules)
-- **Market Region** — NA, EU or SEA (which Central Market your price lookups use)
+- **Server Region** — Choose NA, EU, SEA, SA or MENA for boss alerts. The MENA schedule currently assumes UTC+3.
+- **Market Region** — Choose NA, EU, SEA, SA or MENA independently for Central Market prices. If an earlier version saved NA, select your region again and refresh prices. Switching markets keeps manual prices and clears fetched tracker prices.
 - **Mastery** — Your cooking and alchemy mastery values (0–3000)
 - **Barter Level** — Your bartering rank
 - **Value Pack** — Toggle if you have an active Value Pack
@@ -183,6 +186,8 @@ Four sub-tabs:
 Six sub-tabs:
 
 **Routes** — Plan and run a barter route on the island map:
+- Switch between **2D** and **3D**. Expand the map or open it in a separate window.
+- Turn on **Plan route** and select islands in order to number the stops for this run. Leave planning mode to enter trades.
 - Type an island in the search box above the map and press Enter to center it and open its trade box (the empty box lists the regions). Clicking an island works too
 - Add a trade with the keyboard alone: item, Enter, amount, Enter. The amount starts at the last one you used for that tier. The trade ledger lists every stop and its − and + change an amount
 - A route timer with pause and reset, and a Parley counter with a **+ Refill** button
@@ -199,6 +204,14 @@ Six sub-tabs:
 **Sailors** — Manage your ship's crew with speed projections at level 10.
 
 <!-- screenshot: barter-tracker.png -->
+
+### Fishing Tab
+
+1. Extract the entire portable ZIP. Keep the `map/` folder beside the executable, including its `fishing/` subfolder.
+2. Search for a fish to highlight its zones in 2D or 3D. You can also select a zone directly to see what lives there.
+3. Check the fishing method before comparing rates. A share within a rod catch group covers only that group. A harpoon share covers only harpoon catches.
+
+FishyStuff's data is incomplete. A sighting without a rate means someone recorded the fish there but the odds are unknown.
 
 ### Weekly Tasks Tab
 
@@ -286,7 +299,7 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 - Try running as administrator once
 
 **Boss times seem wrong**
-- Check your server region in Settings (EU vs NA)
+- Check **Settings → Game → Server Region**. Market Region only affects prices.
 - Boss schedules account for DST automatically
 
 **Data seems lost**

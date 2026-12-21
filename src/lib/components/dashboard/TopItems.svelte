@@ -1,11 +1,11 @@
 <script lang="ts">
 	import DashCard from "./DashCard.svelte";
 	import type { TopItem } from "$lib/services/dashboard-data";
-	import { GRADE_COLORS } from "$lib/constants/chart-theme";
+	import type { ChartPalette } from "$lib/constants/chart-theme";
 	import { formatNumber } from "$lib/utils/format";
 	import { m } from "$lib/paraglide/messages";
 
-	let { items }: { items: TopItem[] } = $props();
+	let { items, palette }: { palette: ChartPalette; items: TopItem[] } = $props();
 </script>
 
 <DashCard title={m.dashboard_top_items()}>
@@ -13,7 +13,7 @@
 		{#each items as item (item.name)}
 			<li>
 				<span class="name" title={item.name}>{item.name}</span>
-				<span class="bar" aria-hidden="true"><b style:width="{item.bar * 100}%" style:background={GRADE_COLORS.common}></b></span>
+				<span class="bar" aria-hidden="true"><b style:width="{item.bar * 100}%" style:background={palette.itemBar}></b></span>
 				<span class="count">{formatNumber(item.count)}</span>
 			</li>
 		{/each}
@@ -47,7 +47,7 @@
 	.bar {
 		height: 8px;
 		overflow: hidden;
-		background: var(--chip);
+		background: var(--track);
 		border-radius: 4px;
 	}
 	.bar b {
@@ -57,6 +57,7 @@
 		border-radius: 4px;
 	}
 	.count {
+		color: var(--ink);
 		text-align: right;
 		font-family: "IBM Plex Mono", monospace;
 		font-size: var(--fs-meta);
@@ -64,7 +65,7 @@
 	}
 	@container dash (min-width: 720px) {
 		ul {
-			grid-template-columns: minmax(0, 1fr) 130px auto;
+			grid-template-columns: minmax(0, 1fr) min(30%, 130px) auto;
 		}
 	}
 </style>

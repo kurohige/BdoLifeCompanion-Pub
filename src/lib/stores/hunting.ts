@@ -15,7 +15,7 @@ import {
 	sessionLoggedMessage,
 } from "./grinding";
 import { showToast } from "./toast";
-import { settingsStore } from "./settings";
+import { createTrackerMarketPrices } from "./tracker-market-prices";
 import { m } from "$lib/paraglide/messages";
 import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import { createOwedWrite } from "$lib/services/owed-write";
@@ -135,19 +135,20 @@ export function selectHuntingSpot(spot: HuntingSpot): void {
 	huntingSelectedSpotStore.set(spot);
 	huntingSearchStore.set("");
 	huntingLootCountsStore.set(new Map());
-	huntingLootValuesStore.set(new Map());
+	lootMarket.resetValues();
 }
 
 export function clearHuntingSpot(): void {
 	huntingSelectedSpotStore.set(null);
 	huntingLootCountsStore.set(new Map());
-	huntingLootValuesStore.set(new Map());
+	lootMarket.resetValues();
 }
 
 // ============== Loot Tracking ==============
 
 export const huntingLootCountsStore = writable<Map<string, number>>(new Map());
 export const huntingLootValuesStore = writable<Map<string, number>>(new Map());
+const lootMarket = createTrackerMarketPrices(huntingLootValuesStore, huntingSelectedSpotStore);
 
 export function setHuntingLootCount(itemId: string, count: number): void {
 	count = clampSavedInt(count);
@@ -163,21 +164,12 @@ export function setHuntingLootCount(itemId: string, count: number): void {
 }
 
 export function setHuntingLootValue(itemId: string, value: number): void {
-	value = clampSavedInt(value);
-	huntingLootValuesStore.update((m) => {
-		const newMap = new Map(m);
-		if (value <= 0) {
-			newMap.delete(itemId);
-		} else {
-			newMap.set(itemId, value);
-		}
-		return newMap;
-	});
+	lootMarket.setManualValue(itemId, value);
 }
 
 export function resetHuntingLootCounts(): void {
 	huntingLootCountsStore.set(new Map());
-	huntingLootValuesStore.set(new Map());
+	lootMarket.resetValues();
 }
 
 export const huntingTotalLootCount = derived(huntingLootCountsStore, ($counts) => {
@@ -202,7 +194,8 @@ export const huntingTotalLootValue = derived(
 
 // ============== Market Prices ==============
 
-export const huntingMarketPricesLoadingStore = writable<boolean>(false);
+export const huntingMarketPricesLoadingStore = lootMarket.loading;
+export const huntingMarketFeedbackStore = lootMarket.feedback;
 
 export async function fetchHuntingMarketPrices(): Promise<void> {
 	const data = get(huntingDataStore);
@@ -213,36 +206,7 @@ export async function fetchHuntingMarketPrices(): Promise<void> {
 		.map((itemId) => data.items[itemId])
 		.filter((item): item is HuntingItem & { source_id: number } => !!item && (item.source_id ?? 0) > 0);
 
-	if (items.length === 0) return;
-
-	const itemIds = items.map((i) => i.source_id).join(",");
-	const s = get(settingsStore);
-	const region = s.market_region || s.server_region || "NA";
-
-	huntingMarketPricesLoadingStore.set(true);
-	try {
-		const result = await invoke<Array<{ id: number; price: number }>>(
-			"fetch_market_prices",
-			{ region, itemIds }
-		);
-
-		const priceMap = new Map<number, number>();
-		for (const entry of result) {
-			priceMap.set(entry.id, entry.price);
-		}
-
-		for (const item of items) {
-			const price = priceMap.get(item.source_id);
-			if (price != null && price > 0) {
-				setHuntingLootValue(item.id, price);
-			}
-		}
-	} catch (error) {
-		console.error("Failed to fetch hunting market prices:", error);
-		throw error;
-	} finally {
-		huntingMarketPricesLoadingStore.set(false);
-	}
+	await lootMarket.refresh(items);
 }
 
 // ============== Hunting Log ==============

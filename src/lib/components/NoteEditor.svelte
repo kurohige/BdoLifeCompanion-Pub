@@ -501,7 +501,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="editor" role="region" aria-label={m.note_editor_title()}>
+<div class="editor modern-gold" role="region" aria-label={m.note_editor_title()}>
 	<!-- Header. There also without a note (deleted, but the window is held open
 	     because that is not saved), so the window always has its ✕. -->
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -516,6 +516,7 @@
 				type="button"
 				class="head-btn {note.pinned ? 'head-btn-on' : ''}"
 				onclick={() => togglePinNote(note.id)}
+				aria-label={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()}
 				title={note.pinned ? m.scratchpad_unpin() : m.scratchpad_pin()}
 				aria-pressed={note.pinned}
 			>{note.pinned ? "✦" : "✧"}</button>
@@ -540,7 +541,7 @@
 			onblur={flushFields}
 			maxlength={MAX_TITLE_LEN}
 			class="ed-title-input"
-			placeholder={m.note_title_placeholder()}
+			aria-label={m.note_title_placeholder()} placeholder={m.note_title_placeholder()}
 		/>
 
 		<!-- Meta row -->
@@ -572,7 +573,7 @@
 									onkeydown={onNewCategoryKeydown}
 									onblur={commitNewCategory}
 									class="new-cat-input"
-									placeholder={m.note_new_category_prompt()}
+									aria-label={m.note_new_category_prompt()} placeholder={m.note_new_category_prompt()}
 								/>
 							</div>
 						{:else}
@@ -591,7 +592,7 @@
 					oninput={scheduleFieldFlush}
 					onblur={flushFields}
 					class="tag-input"
-					placeholder={m.note_tag_placeholder()}
+					aria-label={m.note_tag_placeholder()} placeholder={m.note_tag_placeholder()}
 					style="width:{Math.min(Math.max(tagDraft.length, 4), 14)}ch"
 				/>
 			</span>
@@ -609,7 +610,7 @@
 				maxlength={MAX_BODY_LEN}
 				rows="2"
 				class="ed-body-input"
-				placeholder={m.note_body_placeholder()}
+				aria-label={m.note_body_placeholder()} placeholder={m.note_body_placeholder()}
 			></textarea>
 
 			{#each orderedSections as section (section)}
@@ -654,6 +655,7 @@
 										type="button"
 										class="box {item.d ? 'box-done' : ''}"
 										onclick={() => toggleTodoItem(note.id, idx)}
+										aria-label={item.t || m.note_item_placeholder()}
 										aria-pressed={item.d}
 									>{item.d ? "✓" : ""}</button>
 									<input
@@ -662,7 +664,7 @@
 										oninput={(e) => setTodoItemText(note.id, idx, (e.target as HTMLInputElement).value)}
 										onkeydown={(e) => onItemKeydown(e, idx)}
 										class="item-input {item.d ? 'item-struck' : ''}"
-										placeholder={m.note_item_placeholder()}
+										aria-label={m.note_item_placeholder()} placeholder={m.note_item_placeholder()}
 									/>
 									<button
 										type="button"
@@ -767,7 +769,7 @@
 		flex-direction: column;
 		overflow: hidden;
 		background: var(--card-bg);
-		border: 1px solid #e0dace;
+		border: 1px solid var(--gold-line);
 		border-radius: 14px;
 		color: var(--ink);
 	}
@@ -778,8 +780,10 @@
 		align-items: center;
 		gap: 9px;
 		padding: 11px 13px;
-		background: var(--overlay-paper);
-		border-bottom: 1px solid var(--hairline);
+		background: var(--gold-header);
+		color: var(--gold-heading);
+		--focus-ring: var(--gold-heading);
+		border-bottom: 1px solid var(--gold-trim);
 		flex: none;
 		cursor: move;
 		user-select: none;
@@ -792,7 +796,7 @@
 	.dot {
 		width: 2px;
 		height: 2px;
-		background: #c8c2b6;
+		background: var(--gold-trim);
 		border-radius: 50%;
 	}
 	.ed-title {
@@ -801,7 +805,7 @@
 	}
 	.ed-stamp {
 		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Mono', monospace;
-		color: var(--ink-faint);
+		color: var(--gold-caption);
 	}
 	.head-btn {
 		display: flex;
@@ -812,12 +816,14 @@
 		border: none;
 		border-radius: 6px;
 		background: transparent;
-		color: var(--eyebrow-ink);
+		color: var(--gold-heading);
+		flex: none;
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		cursor: pointer;
 	}
-	.head-btn-on { color: var(--teal); }
-	.head-btn:hover { background: var(--chip); }
+	.head-btn:hover { background: #ffffff20; }
+	.head-btn-on { background: var(--gold-action); color: var(--gold-action-ink); }
+	.head-btn-on:hover { background: var(--gold-action); filter: brightness(1.1); }
 
 	/* ── Title ── */
 	.ed-title-input {
@@ -889,8 +895,8 @@
 		text-align: left;
 		cursor: pointer;
 	}
-	.cat-opt:hover { background: var(--row); }
-	.cat-opt-on { color: var(--teal); }
+	.cat-opt:hover { background: var(--gold-wash); }
+	.cat-opt-on, .cat-opt-on:hover { background: var(--gold-selected); color: var(--gold-ink); font-weight: var(--fw-title); }
 	.cat-opt-new {
 		color: var(--teal);
 		border-top: 1px solid var(--hairline);
@@ -1027,7 +1033,7 @@
 	}
 	.item-dragging { opacity: 0.45; }
 	.item-handle {
-		color: #c8c2b6;
+		color: var(--note-grip, #c8c2b6);
 		font-size: var(--fs-body);
 		cursor: grab;
 		flex: none;
@@ -1039,13 +1045,13 @@
 		height: 14px;
 		flex: none;
 		padding: 0;
-		border: 1.5px solid #c2bcb0;
+		border: 1.5px solid var(--note-check-border, #c2bcb0);
 		border-radius: 4px;
 		display: flex;
 		align-items: center;
 		justify-content: center;
 		background: transparent;
-		color: #fff;
+		color: hsl(var(--primary-foreground));
 		font-size: var(--fs-body); line-height: var(--lh-body);
 		cursor: pointer;
 	}
@@ -1068,7 +1074,7 @@
 		text-decoration: line-through;
 	}
 	.item-x { opacity: 0; transition: opacity 0.15s; }
-	.item-row:hover .item-x { opacity: 1; }
+	.item-row:is(:hover, :focus-within) .item-x { opacity: 1; }
 	.item-add {
 		align-self: flex-start;
 		margin-left: 22px;
@@ -1119,7 +1125,6 @@
 		color: var(--ink-mid);
 		cursor: pointer;
 	}
-	.preset:hover { background: var(--teal-tint); color: var(--teal); }
 	.preset-clear { color: var(--ink-faint); }
 
 	.pill {
@@ -1159,7 +1164,7 @@
 		color: var(--ink-mid);
 		cursor: pointer;
 	}
-	.add-chip:hover { border-color: var(--teal); color: var(--teal); }
+	.add-chip:hover { border-color: var(--gold-ink); }
 	.add-nothing {
 		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-faint);
@@ -1181,5 +1186,29 @@
 		flex: none;
 	}
 	.del-btn:hover { background: var(--rust-tint); }
-	.del-btn-armed { background: var(--rust); color: #fff; }
+	.del-btn-armed, .del-btn-armed:hover { background: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); }
+
+	.ed-title-input:focus { box-shadow: inset 3px 0 var(--gold-ink); }
+	.ed-body-input:focus { box-shadow: -3px 0 var(--gold-ink); }
+	.ed-body-input { flex-shrink: 0; }
+	.ed-meta, .ed-add, .sec-head, .time-row { flex-wrap: wrap; row-gap: 4px; }
+	.ed-meta, .ed-add, .ed-section, .cat-menu { border-color: var(--gold-line); }
+	.cat-wrap, .tag-chip { min-width: 0; max-width: 100%; }
+	.meta-chip { max-width: 100%; }
+	.meta-chip span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+	.meta-chip[aria-expanded="true"], .preset:hover, .add-chip:hover {
+		background: var(--gold-selected);
+		color: var(--gold-ink);
+		box-shadow: inset 0 0 0 1px var(--gold-line);
+	}
+	.cat-menu { width: min(230px, calc(100vw - 32px)); max-height: min(220px, 42vh); }
+	.editor:has(:global(.unsaved)) .cat-menu { max-height: min(140px, 22vh); }
+	.cat-opt, .confirm-text { overflow-wrap: anywhere; }
+	.new-cat-input { min-width: 0; }
+	.tag-chip:focus-within, .cat-opt:focus-within, .item-row:focus-within { box-shadow: inset 0 -2px var(--gold-ink); }
+	.sec-eyebrow, .add-label, .item-add { color: var(--gold-ink); }
+	.confirm-yes { background: var(--rust-tint); }
+	.confirm-yes:hover { box-shadow: inset 0 0 0 1px var(--rust-ink); }
+	.del-confirm { flex-shrink: 1; }
+	.ed-saved, .ed-stamp, .sec-count { font-variant-numeric: tabular-nums; }
 </style>

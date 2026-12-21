@@ -3,10 +3,9 @@
 	// and follows the app's font settings.
 	import { Chart, LineController, LineElement, PointElement, LinearScale, CategoryScale, Filler, Tooltip } from "chart.js";
 	import {
-		ACTIVITY_COLORS,
+		type ChartPalette,
 		ACTIVITY_DASH,
 		ACTIVITY_LABELS,
-		CHART_COLORS,
 		CHART_FONT,
 		createGradient,
 		dateTicks,
@@ -20,6 +19,7 @@
 	Chart.register(LineController, LineElement, PointElement, LinearScale, CategoryScale, Filler, Tooltip);
 
 	interface Props {
+		palette: ChartPalette;
 		data: DailySilver;
 		mode: DashboardChartMode;
 		/** 7 days: the axis names weekdays. */
@@ -28,7 +28,7 @@
 		legend: boolean;
 		label: string;
 	}
-	let { data, mode, weekdays, legend, label }: Props = $props();
+	let { palette, data, mode, weekdays, legend, label }: Props = $props();
 
 	let canvas: HTMLCanvasElement | undefined = $state();
 
@@ -47,15 +47,17 @@
 				datasets: data.series.map(({ activity, perDay, total }) => ({
 					label: ACTIVITY_LABELS[activity],
 					data: mode === "day" ? perDay : total,
-					borderColor: ACTIVITY_COLORS[activity],
-					backgroundColor: legend ? "transparent" : createGradient(ctx, ACTIVITY_COLORS[activity], height),
+					borderColor: palette.activities[activity],
+					backgroundColor: legend ? "transparent" : createGradient(ctx, palette.activities[activity], height),
 					borderWidth: 2,
 					borderDash: ACTIVITY_DASH[activity],
 					// A long All time has a dot on every pixel otherwise.
 					pointRadius: days.length > 60 ? 0 : 2.5,
 					pointHoverRadius: 4,
-					pointBackgroundColor: ACTIVITY_COLORS[activity],
-					pointBorderColor: ACTIVITY_COLORS[activity],
+					pointHoverBackgroundColor: palette.activities[activity],
+					pointHoverBorderColor: palette.tooltipText,
+					pointBackgroundColor: palette.activities[activity],
+					pointBorderColor: palette.activities[activity],
 					fill: !legend,
 				})),
 			},
@@ -66,11 +68,11 @@
 				interaction: { mode: "index", intersect: false },
 				plugins: {
 					tooltip: {
-						backgroundColor: CHART_COLORS.tooltipBg,
-						borderColor: CHART_COLORS.tooltipBorder,
+						backgroundColor: palette.tooltipBg,
+						borderColor: palette.tooltipBorder,
 						borderWidth: 1,
-						titleColor: CHART_COLORS.tooltipText,
-						bodyColor: CHART_COLORS.tooltipText,
+						titleColor: palette.tooltipText,
+						bodyColor: palette.tooltipText,
 						titleFont: { size: 12.5 },
 						bodyFont: { size: 12.5 },
 						callbacks: {
@@ -86,20 +88,20 @@
 						grid: { display: false },
 						ticks: weekdays
 							? {
-									...dateTicks(),
+									...dateTicks(palette),
 									autoSkipPadding: 4,
 									// Eight days start and end on the same weekday: the first one gets its date, without
 									// a year: one long label makes the chart skip most of the weekdays.
 									callback: (_value, i) => (i === 0 && days.length > 7 ? formatChartDate(days[i]) : formatChartWeekday(days[i])),
 								}
-							: dateTicks(withYear),
+							: dateTicks(palette, withYear),
 					},
 					y: {
 						beginAtZero: true,
 						border: { display: false },
-						grid: { color: CHART_COLORS.gridLines },
+						grid: { color: palette.gridLines },
 						ticks: {
-							color: CHART_COLORS.tickLabels,
+							color: palette.tickLabels,
 							font: CHART_FONT,
 							maxTicksLimit: 5,
 							callback: (value) => formatSilverShort(Number(value)),
@@ -115,7 +117,7 @@
 {#if legend}
 	<ul class="legend">
 		{#each data.series as { activity } (activity)}
-			<li><i style:background={ACTIVITY_COLORS[activity]}></i>{ACTIVITY_LABELS[activity]}</li>
+			<li><i style:background={palette.activities[activity]}></i>{ACTIVITY_LABELS[activity]}</li>
 		{/each}
 	</ul>
 {/if}
@@ -127,9 +129,11 @@
 	.legend {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 2px 12px;
-		margin: 0 0 4px;
-		padding: 0;
+		gap: 4px 12px;
+		margin: 0 0 8px;
+		padding: 6px 0 0;
+		border-top: 1px solid var(--hairline);
+		color: var(--ink-muted);
 		list-style: none;
 		font-size: var(--fs-meta);
 		line-height: 1.5;
@@ -141,6 +145,7 @@
 		gap: 7px;
 	}
 	.legend i {
+		flex: none;
 		width: 9px;
 		height: 9px;
 		border-radius: 3px;

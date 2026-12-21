@@ -11,7 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { loadFile } from "$lib/services/disk-wait";
 import type { MarketPricesFile } from "$lib/models/market-prices";
 import { idBatches, mergeBatch, productGameId } from "$lib/services/market-prices";
-import { settingsStore } from "./settings";
+import { currentMarketRegion } from "./market-region";
 import { itemIndexStore, ensureItemIndex } from "./item-info";
 import { showToast } from "$lib/stores/toast";
 import { m } from "$lib/paraglide/messages";
@@ -36,11 +36,7 @@ export async function loadMarketPrices(): Promise<void> {
 	}
 }
 
-/** Same rule as the grinding tracker's price fetch. */
-export function currentMarketRegion(): string {
-	const s = get(settingsStore);
-	return s.market_region || s.server_region || "NA";
-}
+export { currentMarketRegion } from "./market-region";
 
 /** Bumped by every refresh start and every cancel; a run that sees a changed value is cancelled. */
 let runId = 0;
@@ -85,6 +81,7 @@ export interface RefreshResult {
 	failedBatches: number;
 	/** True when Clear All Data stopped the run: nothing was reported or marked complete. */
 	cancelled?: boolean;
+	invalidRegion?: boolean;
 }
 
 /**
@@ -97,12 +94,16 @@ export async function refreshCategoryPrices(
 	products: readonly { name: string; bdolyticsId?: number }[],
 ): Promise<RefreshResult> {
 	if (paused || get(marketPricesRefreshingStore) !== null) return { priced: 0, unpriced: 0, failedBatches: 0 };
+	// All requests, cache updates and reporting belong to this starting market.
+	const region = currentMarketRegion();
+	if (!region) {
+		showToast(m.toast_prices_none(), "error", 8000);
+		return { priced: 0, unpriced: products.length, failedBatches: 0, invalidRegion: true };
+	}
 	marketPricesRefreshingStore.set(category);
 	const myRun = ++runId;
 	const cancelled = () => runId !== myRun;
 	const cancelledResult: RefreshResult = { priced: 0, unpriced: 0, failedBatches: 0, cancelled: true };
-	// The region is read once: switching it mid-run must not mix the two.
-	const region = currentMarketRegion();
 	let failedBatches = 0;
 	try {
 		await ensureItemIndex();
@@ -155,7 +156,8 @@ export async function refreshCategoryPrices(
 		if (cancelled()) return cancelledResult;
 		if (failedBatches > 0) {
 			// Every request failed: "the others were saved" would be false.
-			showToast(failedBatches === batches.length ? m.toast_prices_none() : m.toast_prices_partial(), "error", 8000);
+			const message = failedBatches === batches.length ? m.toast_prices_none() : m.toast_prices_partial();
+			showToast(`[${region}] ${message}`, "error", 8000);
 		}
 
 		const prices = get(marketPricesStore).regions[region]?.prices ?? {};

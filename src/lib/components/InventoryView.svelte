@@ -64,7 +64,7 @@
 	const allItems = $derived(collectInventoryItems($catalogsStore.values()));
 
 	// Filter items based on search
-	const filteredItems = $derived(() => {
+	const filteredItems = $derived.by(() => {
 		const items = Array.from($inventoryStore.entries())
 			.map(([itemId, quantity]) => ({ itemId, quantity }))
 			.sort((a, b) => a.itemId.localeCompare(b.itemId));
@@ -143,13 +143,21 @@
 	}
 </script>
 
-<div class="inventory-root flex flex-col h-full min-h-0 gap-4">
+<div class="inventory-root flex flex-col h-full min-h-0 gap-3 overflow-y-auto">
 	<!-- Header with controls. The buttons take a second line when they do not fit beside the
 	     title: on one fixed line the "..." button was pushed past the right edge. -->
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h2 class="screen-title">{m.inventory_title()}</h2>
-		<div class="flex gap-1 items-center justify-end ml-auto">
-				<Button variant="primary" size="sm" onclick={() => (showAddForm = !showAddForm)}>
+	<header class="inv-header gold-header flex flex-wrap items-center justify-between gap-2">
+		<div class="flex items-center gap-2">
+			<img src="/icons/inventory.png" alt="" class="inv-emblem w-9 h-9" />
+			<div>
+				<h2 class="screen-title">{m.inventory_title()}</h2>
+				<div class="gold-subtitle text-fs-meta">
+					{m.inventory_total_items()} {$inventoryStore.size}
+				</div>
+			</div>
+		</div>
+		<div class="flex flex-wrap gap-1 items-center justify-end ml-auto">
+				<Button variant="primary" size="sm" aria-expanded={showAddForm} onclick={() => (showAddForm = !showAddForm)}>
 					{showAddForm ? m.inventory_btn_cancel() : m.inventory_btn_add()}
 				</Button>
 				<span class="import-visible">
@@ -159,7 +167,7 @@
 				</span>
 				<OverflowMenu items={menuItems} label={m.inventory_menu_more()} />
 			</div>
-		</div>
+	</header>
 
 		{#if pendingBulk}
 			<ConfirmPanel
@@ -175,13 +183,20 @@
 	{#if showAddForm}
 		<div class="paper-card rounded-lg p-3 space-y-2 border-l-2 border-l-primary">
 			<h3 class="text-fs-title font-bold text-foreground">{m.inventory_add_new_item()}</h3>
-			<div class="relative">
+			<div
+				class="relative"
+				onfocusout={(event) => {
+					if (!event.currentTarget.contains(event.relatedTarget as Node | null)) showSuggestions = false;
+				}}
+			>
 				<input
 					type="text"
 					bind:value={newItemDisplay}
+					aria-label={m.inventory_item_name_placeholder()}
 					placeholder={m.inventory_item_name_placeholder()}
 					onfocus={() => { showSuggestions = true; newItemId = ""; }}
 					oninput={() => { showSuggestions = true; newItemId = ""; }}
+					onkeydown={(event) => { if (event.key === "Escape") showSuggestions = false; }}
 					class="w-full bg-input text-foreground border border-border rounded px-2 py-1.5 text-fs-body focus:outline-hidden focus:ring-2 focus:ring-primary"
 				/>
 				{#if suggestions().length > 0}
@@ -191,7 +206,7 @@
 						{#each suggestions() as suggestion (suggestion.id)}
 							<button
 								type="button"
-								onmousedown={() => handleSelectSuggestion(suggestion.id, suggestion.name)}
+								onclick={() => handleSelectSuggestion(suggestion.id, suggestion.name)}
 								class="w-full text-left px-2 py-1.5 text-fs-body hover:bg-secondary transition-colors"
 							>
 								{suggestion.name}
@@ -222,29 +237,24 @@
 	{/if}
 
 	<!-- Search -->
-	<div>
+	<div class="inv-search-wrap relative">
+		<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+			<circle cx="10" cy="10" r="7" />
+			<path d="m15 15 6 6" />
+		</svg>
 		<input
 			type="text"
 			bind:value={searchText}
 			data-app-search
+			aria-label={m.inventory_search_placeholder()}
 			placeholder={m.inventory_search_placeholder()}
 			class="inventory-search w-full paper-input text-foreground rounded-lg px-3 py-1.5 text-fs-body focus:outline-hidden focus:ring-2 focus:ring-primary"
 		/>
 	</div>
 
-	<!-- Inventory Stats -->
-	<div class="flex gap-4 text-fs-body">
-		<span class="text-muted-foreground">
-			{m.inventory_total_items()} <span class="font-bold text-foreground">{$inventoryStore.size}</span>
-		</span>
-		<span class="text-muted-foreground">
-			{m.inventory_showing()} <span class="font-bold text-foreground">{filteredItems().length}</span>
-		</span>
-	</div>
-
 	<!-- Inventory List -->
-	<div class="space-y-2 flex-1 min-h-0 overflow-auto">
-		{#if filteredItems().length === 0}
+	<div class="inv-list flex-1 overflow-auto">
+		{#if filteredItems.length === 0}
 			<div class="text-center py-6 text-muted-foreground text-fs-meta">
 				{#if $inventoryStore.size === 0}
 					<img src="/icons/inventory.png" alt={m.inventory_alt_image()} class="h-11 w-auto mx-auto mb-1 opacity-90" />
@@ -255,16 +265,16 @@
 				{/if}
 			</div>
 		{:else}
-			{#each filteredItems() as item (item.itemId)}
+			{#each filteredItems as item (item.itemId)}
 				{@const displayName = getItemDisplayName(item.itemId)}
 				{@const fruitHint = exchangesForFruitOfNature(displayName)}
 				<div
-					class="inv-row flex flex-wrap items-center gap-2 p-2 paper-card rounded-lg hover:border-primary transition-colors"
+					class="inv-row gold-row flex flex-wrap items-center gap-x-2 gap-y-1"
 				>
 					<!-- Item Image -->
 					<button
 						type="button"
-						class="item-trigger w-8 h-8 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(displayName) ? 'is-open' : ''}"
+						class="item-trigger gold-frame w-8 h-8 border rounded overflow-hidden shrink-0 flex items-center justify-center {$itemPanelStore?.originKey === inventoryKey(displayName) ? 'is-open' : ''}"
 						onclick={(e) => openItemPanel(displayName, e.currentTarget)}
 						aria-label={m.item_panel_open({ name: displayName })}
 						aria-expanded={$itemPanelStore?.originKey === inventoryKey(displayName) ? "true" : undefined}
@@ -274,25 +284,31 @@
 
 					<!-- Item Name -->
 					<div class="inv-name flex-1 min-w-0">
-						<p class="font-medium text-fs-body truncate" title={displayName}>{displayName}</p>
+						<p class="font-semibold text-fs-body" title={displayName}>{displayName}</p>
 					</div>
 
 					<!-- Quantity Input -->
-					<QuantityInput
-						value={item.quantity}
-						oncommit={(digits) => handleUpdateQuantity(item.itemId, digits)}
-						fit={[4, 16]}
-						class="inv-qty box-content tabular-nums shrink-0 bg-input text-foreground border border-border rounded px-2 py-1 text-fs-body text-center focus:outline-hidden focus:ring-2 focus:ring-primary"
-					/>
+					<div class="inv-actions flex items-center gap-2 ml-auto min-w-0">
+						<QuantityInput
+							aria-label={`${m.inventory_quantity_label()} ${displayName}`}
+							value={item.quantity}
+							oncommit={(digits) => handleUpdateQuantity(item.itemId, digits)}
+							fit={[4, 16]}
+							class="inv-qty box-content tabular-nums shrink-0 text-foreground border rounded px-2 py-1 text-fs-body text-right font-semibold"
+						/>
 
-					<!-- Delete Button -->
-					<button
-						onclick={() => handleDeleteItem(item.itemId)}
-						class="inv-del w-6 h-6 flex items-center justify-center text-destructive hover:bg-destructive hover:text-destructive-foreground rounded transition-colors text-fs-body"
-						title={m.inventory_delete_title()}
-					>
-						✕
-					</button>
+						<!-- Delete Button -->
+						<button
+							onclick={() => handleDeleteItem(item.itemId)}
+							class="inv-del w-6 h-6 flex items-center justify-center text-muted-foreground hover:text-destructive rounded transition-colors"
+							aria-label={`${m.inventory_delete_title()} ${displayName}`}
+							title={m.inventory_delete_title()}
+						>
+							<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+								<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
+							</svg>
+						</button>
+					</div>
 
 					{#if fruitHint}
 						<!-- Its own line: beside the quantity box it took four at the minimum width. -->
@@ -302,43 +318,69 @@
 			{/each}
 		{/if}
 	</div>
+	<div class="inv-footer text-fs-meta" role="status">{m.inventory_showing()} {filteredItems.length}</div>
 </div>
 
 <style>
 	.inventory-root {
 		container-type: inline-size;
 	}
+	.inv-search-wrap svg {
+		position: absolute;
+		top: calc(50% - 8px);
+		left: 10px;
+		color: var(--gold-ink);
+		pointer-events: none;
+	}
+	.inventory-search {
+		padding-left: 34px;
+	}
 	.inventory-search::placeholder {
 		color: var(--ink-faint);
 	}
-	/* Narrow window: the name gets the whole line next to the icon, and the amount
-	   box and the delete button sit on a second line under it. Beside the
-	   box the name was left 28 to 53 px of the 95 to 147 it needs. */
+	/* Keep at least one row reachable when an expanded form fills a short window. */
+	.inv-list {
+		min-height: 5rem;
+		padding: 0 4px;
+	}
+	.inv-name {
+		flex-basis: 10ch;
+		overflow-wrap: anywhere;
+	}
+	.inv-actions {
+		max-width: 100%;
+	}
+	.inv-row :global(.inv-qty) {
+		max-width: calc(100% - 52px);
+		background: transparent;
+		border-color: transparent;
+	}
+	.inv-row:hover :global(.inv-qty),
+	.inv-row :global(.inv-qty:focus) {
+		background: hsl(var(--input));
+		border-color: var(--gold-ink);
+	}
+	.inv-footer {
+		color: var(--ink-muted);
+		border-top: 1px solid hsl(var(--border));
+		padding-top: 6px;
+	}
+	/* Keep the amount and delete action together. They wrap as a unit when
+	   a large amount would leave less than ten characters for the name. */
 	@container (max-width: 470px) {
-		.inv-name {
-			order: 1;
-			/* the row minus the icon and its gap: the box cannot fit beside it */
-			flex: 1 1 calc(100% - 2.5rem - 2px);
+		.inventory-root .inv-header {
+			padding: 8px;
 		}
-		:global(.inv-qty) {
-			order: 2;
-			margin-left: 2.5rem; /* 32 px icon + the 8 px gap: under the name */
+		.inv-emblem {
+			display: none;
 		}
-		.inv-del {
-			order: 3;
-			margin-left: auto;
-		}
-		.inv-hint {
-			order: 4;
+		.inventory-root .inv-row {
+			padding-block: 6px;
 		}
 	}
 	@container (max-width: 330px) {
 		.import-visible {
 			display: none;
-		}
-		/* No room to indent: box and delete button must share the second line. */
-		:global(.inv-qty) {
-			margin-left: 0;
 		}
 	}
 </style>

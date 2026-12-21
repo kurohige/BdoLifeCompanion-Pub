@@ -4,6 +4,43 @@
 
 ## Unreleased
 
+## v2.10.0 — 2026-12-21
+
+### Maps and Fishing
+
+- Plot a barter run on the 2D or 3D world map. **Plan route** numbers the islands you select for this run. Expand Routes or Fishing in place, or move the map into its own window.
+- Search for a fish to highlight its zones, or select a zone to see catches by method. The portable ZIP includes the fishing data.
+- Fixed an error when leaving a 2D map during a zoom.
+
+### Regional markets and boss alerts
+
+- SA and MENA prices are available in Crafting, Grinding and Hunting. If the app previously saved NA, select your market once under **Settings → Game → Market Region** and refresh prices.
+- Changing markets clears fetched tracker prices. Manual prices, loot counts, elapsed time and completed logs stay intact. Unpriced drops are excluded from totals.
+- MENA joins the boss schedules. SA Rawr-Rawr (Laurau) now appears daily at 19:30 São Paulo time (22:30 UTC).
+
+### Crafting and appearance
+
+- The Floor Carpet recipe now lists both possible results.
+- Choose Parchment, Dark or Follow Windows. Modern Gold updates the main window, widgets, notes and maps. Grinding and Hunting show elapsed time alongside the countdown.
+
+### Known Issues
+
+- **Fishing:** Some zones have no catch data, and most individual fish rates are player estimates. A missing rate means the odds are unknown.
+- **MENA boss alerts:** The schedule currently assumes UTC+3. Alert times may be off until we confirm the offset.
+- **Furniture:** Floor Carpet shows two possible results because the available recipe data doesn't identify which one you'll get.
+
+### What's Next
+
+We're exploring these improvements as data and testing allow.
+
+- Expand fishing coverage and add hotspots and bite times where reliable sources are available.
+- Check recipe quantities, ingredient substitutions and item descriptions against game data.
+- Refine map navigation and test detached maps across monitors with different display scales.
+- Verify regional Central Market prices and boss alerts, especially MENA spawn times.
+- Improve dark mode contrast and keep compact widgets readable at different interface scales.
+
+Thanks to [FishyStuff](https://fishystuff.fish/) for map tiles, barter locations, fishing zones and catch data, and [BDO Workshop](https://bdoworkshop.com/) for map coverage and Margoria ship positions. See the [full credits](README.md#credits-and-thanks).
+
 ---
 
 ## v2.9.0 — 2026-12-18

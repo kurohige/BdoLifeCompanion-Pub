@@ -88,10 +88,11 @@
 		cursor: pointer;
 		transition: color 0.15s, background 0.15s;
 	}
-	.seg:hover { color: var(--ink); }
+	.seg:hover { background: var(--gold-wash); color: var(--ink); }
 	.seg-on,
 	.seg-on:hover {
-		color: var(--teal);
+		color: var(--gold-ink);
+		box-shadow: inset 0 0 0 1px var(--gold-ink);
 		background: var(--card-bg);
 		font-weight: var(--fw-title);
 	}

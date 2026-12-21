@@ -725,8 +725,9 @@
 		gap: 14px;
 		align-items: center;
 		padding: 11px 12px;
-		background: var(--surface);
-		box-shadow: inset 0 0 0 1px var(--card-border);
+		background: linear-gradient(110deg, var(--gold-wash), transparent), var(--surface);
+		box-shadow: inset 0 0 0 1px var(--gold-line);
+		border-radius: 9px;
 		flex-shrink: 0;
 	}
 	/* The pulse dot and ring are unchanged per the brief's rule 5.2; only the
@@ -770,7 +771,8 @@
 	.loot-hero-total {
 		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
-		color: var(--on-surface);
+		color: var(--gold-ink);
+		overflow-wrap: anywhere;
 	}
 	.loot-hero-totlabel {
 		font: var(--fw-meta) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
@@ -793,6 +795,7 @@
 		font-variant-numeric: tabular-nums;
 		color: var(--on-surface);
 	}
+	.loot-hero-stat:last-child .loot-hero-stat-value { color: var(--gold-ink); }
 	/* The "/ 7" denominator — smaller and quieter than its numerator. */
 	.loot-hero-stat-of {
 		font-weight: var(--fw-meta);
@@ -806,7 +809,7 @@
 		flex-wrap: wrap;
 		gap: 4px;
 		padding: 6px 10px;
-		border-bottom: 1px solid #f1eee8;
+		border-bottom: 1px solid var(--hairline);
 	}
 	.loot-source-legend-chip {
 		display: inline-flex;
@@ -814,7 +817,7 @@
 		gap: 5px;
 		padding: 3px 8px;
 		font: var(--fw-body) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
-		color: #3d3a34;
+		color: var(--ink-mid);
 		background: transparent;
 		border: 1px solid var(--card-border);
 		border-radius: 999px;
@@ -822,8 +825,8 @@
 		transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
 	}
 	.loot-source-legend-chip:hover {
-		background: #f4f2ed;
-		border-color: #c2bcb0;
+		background: var(--chip);
+		border-color: var(--input-border);
 	}
 	.loot-source-legend-chip-active {
 		font-weight: var(--fw-title);
@@ -843,7 +846,7 @@
 		gap: 8px;
 		padding: 7px 10px;
 		background: var(--surface);
-		border-bottom: 1px solid #e9e4da;
+		border-bottom: 1px solid var(--outline-variant);
 	}
 	.loot-scanlog-title {
 		flex: 1;
@@ -888,7 +891,7 @@
 		border-radius: 999px;
 		cursor: pointer;
 	}
-	.loot-scanlog-clear:hover { border-color: #c2bcb0; color: var(--on-surface); }
+	.loot-scanlog-clear:hover { border-color: var(--input-border); color: var(--on-surface); }
 
 	.loot-scanlog-body {
 		max-height: 240px;
@@ -903,7 +906,7 @@
 		gap: 8px;
 		align-items: center;
 		padding: 5px 10px;
-		border-bottom: 1px solid #f4f2ed;
+		border-bottom: 1px solid var(--chip);
 	}
 	.loot-scanlog-row:nth-child(odd) { background: var(--row-alt); }
 	.loot-scanlog-row:last-child { border-bottom: none; }
@@ -921,10 +924,10 @@
 		font-family: 'IBM Plex Mono', monospace;
 		background: var(--row-alt);
 		border: none;
-		border-bottom: 1px solid #f4f2ed;
+		border-bottom: 1px solid var(--chip);
 		cursor: pointer;
 	}
-	.loot-scanlog-group:hover { background: #f4f2ed; }
+	.loot-scanlog-group:hover { background: var(--chip); }
 	.loot-scanlog-caret {
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--on-surface-variant);
@@ -988,7 +991,7 @@
 		font-size: var(--fs-body); line-height: var(--lh-body);
 		text-align: left;
 	}
-	.loot-link-result:hover { background: #f4f2ed; }
+	.loot-link-result:hover { background: var(--chip); }
 	/* Never cut: "[Party] X" and "X" differ in a few letters. A name that does not fit
 	   beside the source badge takes the whole line, and the badge goes under it. */
 	.loot-link-name {

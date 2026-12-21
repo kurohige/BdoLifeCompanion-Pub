@@ -1,5 +1,5 @@
 /**
- * In-app keyboard shortcuts (design pass 2, item 5): Ctrl+1..8 picks a rail tab,
+ * In-app keyboard shortcuts (design pass 2, item 5): Ctrl+1..9 picks a rail tab,
  * "/" focuses the current screen's search field, and Ctrl+N opens the scratchpad
  * from the mini and medium widgets (in full mode the docked pad, which only
  * exists there, answers Ctrl+N itself). A window keydown listener only, never a
@@ -22,7 +22,7 @@ export interface ShortcutEvent {
 	repeat?: boolean;
 }
 
-export const RAIL_SHORTCUT_COUNT = 8;
+export const RAIL_SHORTCUT_COUNT = 9;
 
 /** True when the user is typing into something that owns the keyboard. */
 export function isTypingTarget(el: EventTarget | null): boolean {

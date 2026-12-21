@@ -386,13 +386,13 @@
 	/* Rail takes the dominant source. */
 	.loot-log-row {
 		display: grid;
-		grid-template-columns: 1fr 92px 62px 92px;
+		grid-template-columns: minmax(0, 1fr) minmax(92px, max-content) minmax(62px, max-content) minmax(92px, max-content);
 		gap: 12px;
 		align-items: center;
 		padding: 11px 12px;
 		background: var(--surface-low);
 		border: 1px solid var(--card-border);
-		border-left: 3px solid var(--rail, #d5d0c6);
+		border-left: 3px solid var(--rail, var(--divider-strong));
 		border-radius: 8px;
 		text-align: left;
 		color: inherit;
@@ -405,9 +405,9 @@
 	   as a border wraps the row in a near-black box. */
 	.loot-log-row:hover,
 	.loot-log-row-alt:hover {
-		background: #f4f2ed;
-		border-color: #c2bcb0;
-		border-left-color: var(--rail, #d5d0c6);
+		background: var(--gold-wash);
+		border-color: var(--input-border);
+		border-left-color: var(--rail, var(--divider-strong));
 	}
 
 	.loot-log-name { min-width: 0; }
@@ -428,7 +428,8 @@
 
 	/* The stat stack, inverted: figure above, unit below. Three tracked 11px
 	   caps per row × 14 rows was 42 shouted labels on one screen. */
-	.loot-log-stat { text-align: right; }
+	.loot-log-stat { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+	.loot-log-name + .loot-log-stat .loot-log-stat-value { color: var(--gold-ink); }
 	.loot-log-stat-value {
 		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
@@ -448,8 +449,8 @@
 		gap: 12px;
 		align-items: center;
 		padding: 7px 10px;
-		background: var(--surface);
-		border: 1px solid var(--card-border);
+		background: linear-gradient(110deg, var(--gold-wash), transparent), var(--surface);
+		border: 1px solid var(--gold-line);
 		border-radius: 8px;
 		flex-shrink: 0;
 	}
@@ -464,7 +465,7 @@
 		border-radius: 999px;
 		cursor: pointer;
 	}
-	.loot-detail-back:hover { background: #f4f2ed; border-color: #c2bcb0; }
+	.loot-detail-back:hover { background: var(--chip); border-color: var(--input-border); }
 	.loot-detail-title-text { min-width: 0; }
 	/* Back, Re-merge, Export and Delete: they wrap to a second line when the card is
 	   too narrow for all of them, instead of running out of it. */
@@ -486,7 +487,7 @@
 	}
 	/* Narrow pane. Declared last: the base rules above have the same specificity, so a
 	   container query placed before them silently loses. */
-	@container (max-width: 460px) {
+	@container (max-width: 540px) {
 		/* The title takes its own full-width row; the three figures sit under it. */
 		.loot-log-row {
 			display: flex;

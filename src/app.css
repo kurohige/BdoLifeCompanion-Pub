@@ -90,7 +90,7 @@
   ::after,
   ::backdrop,
   ::file-selector-button {
-    border-color: #e5e7eb; /* a border utility without a colour: currentColor in Tailwind 4 */
+    border-color: var(--default-border, #e5e7eb); /* a border utility without a colour: currentColor in Tailwind 4 */
     outline-color: var(--focus-ring); /* `transition` now animates it: no fade from ink */
   }
   button,
@@ -140,7 +140,7 @@
 }
 
 /* ============================================
-   Theme: Parchment (single theme, light)
+   Theme: Parchment (default)
    IBM Plex Sans (UI) + IBM Plex Mono (all numerals).
    ONE ACCENT:
      teal   -> primary action, active nav, live figures, countdowns
@@ -177,8 +177,8 @@
   --paper: #f4f1eb;
   --card-bg: #ffffff;
   --card-border: #cdc5b6; /* readability 1: 1.43 -> 1.8:1 (was #ddd7cb) */
-  --input-border: #8c8579; /* text inputs / selects: 3.65:1 on white (was --border #e9e4da, 1.28) */
-  --switch-off: #9a9387; /* off toggle track: 3.04:1 (was #e4e0d6, 1.32) */
+  --input-border: #847d72; /* At least 3:1 on the segmented track. */
+  --switch-off: var(--input-border);
   --card-shadow: 0 1px 2px rgba(32, 33, 31, 0.05), 0 3px 10px rgba(32, 33, 31, 0.06);
   --thumb-border: rgba(32, 33, 31, 0.25); /* dark edge so item icons read against any ground */
   --row: #faf9f6;
@@ -188,12 +188,17 @@
   --divider: #e6e1d6;
   --divider-strong: #ddd7cb;
   --ink: #20211f;
+  --marker-ink: #20211f; /* Counts sit on the same illustrated marker in both themes. */
   /* Legibility pass 2026-08-30: compressed ink ramp — all ≥4.5:1 on white.
      mid 10.4:1 · muted 6.7:1 · faint 5.0:1 · eyebrow 5.7:1 */
   --ink-mid: #3d3a34;
   --ink-muted: #57534b;
   --ink-faint: #67625a; /* readability 1: >= 4.5:1 on every surface incl. chip and track (was #756f66) */
   --eyebrow-ink: var(--ink-faint);
+  --selected-ink: #0f544f;
+  --short-icon: #eed6cc;
+  --warning-ink: #80500f;
+  --warning-bg: #f7edd9;
   --teal: #16706a;
   --teal-rgb: 22 112 106;
   --teal-tint: #e7f0ee;
@@ -283,6 +288,111 @@
   --t6-ink: #9a4a62;
   --t7-ink: #a84a1f;
   --tsp-ink: #80621e;
+}
+
+/* Use a neutral loading shell until the main window has read settings.
+   The loot picker keeps its own appearance. */
+:root[data-theme="parchment"] { color-scheme: light; }
+:root[data-theme="boot"],
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: 30 7.4% 10.6%;
+  --foreground: 43.2 55.6% 91.2%;
+  --card: 30 8.1% 14.5%;
+  --card-foreground: var(--foreground);
+  --primary: 40.6 54.1% 64.1%;
+  --primary-foreground: var(--background);
+  --secondary: 33 8% 18%;
+  --secondary-foreground: var(--foreground);
+  --muted: 33.3 8.9% 19.8%;
+  --muted-foreground: 39 17% 71%;
+  --accent: var(--primary);
+  --accent-foreground: var(--background);
+  --destructive: 8 82% 74%;
+  --destructive-foreground: var(--background);
+  --border: 34 11% 29%;
+  --input: var(--background);
+  --ring: var(--primary);
+  --cyan: var(--primary);
+
+  --paper: #1d1b19;
+  --card-bg: #282522;
+  --card-border: #504940;
+  --input-border: #938979;
+  --default-border: var(--input-border);
+  --switch-off: var(--input-border);
+  --card-shadow: 0 2px 8px rgb(0 0 0 / 0.22);
+  --thumb-border: rgb(245 238 220 / 0.27);
+  --row: #302c27;
+  --chip: #332f2a;
+  --track: #37332e;
+  --hairline: #403b34;
+  --divider: #49433b;
+  --divider-strong: #746b5f;
+  --ink: #f5eedc;
+  --ink-mid: #dfd6c6;
+  --ink-muted: #c1b8a7;
+  --ink-faint: #b6ad9e;
+  /* The existing teal tokens represent the primary action in both palettes. */
+  --selected-ink: var(--teal-tint-ink);
+  --short-icon: #583831;
+  --sketch-route: #d8b7a3;
+  --sketch-plan: #79e4f3;
+  --warning-ink: var(--amber-ink);
+  --warning-bg: #483721;
+  --teal: #d5b572;
+  --teal-rgb: 213 181 114;
+  --teal-tint: #40372b;
+  --teal-tint-ink: #ebcf97;
+  --orange: #f7a868;
+  --amber: #ffb668;
+  --amber-ink: #ffbf78;
+  --rust: #f39788;
+  --rust-tint: #452c28;
+  --rust-tint-border: #a76e63;
+  --rust-deep: #ffb2a1;
+  --rust-ink: #f8a495;
+  --live-dot: #85ceae;
+  --live-ink: #85ceae;
+  --overlay-paper: var(--card-bg);
+  --overlay-row: var(--row);
+  --overlay-chip: var(--track);
+  --match-tint: #57482d;
+  --shadow-float: 0 14px 36px rgb(0 0 0 / 0.46);
+  --surface-lowest: var(--paper);
+  --surface-low: var(--card-bg);
+  --surface: var(--row);
+  --surface-container: var(--row);
+  --surface-high: var(--chip);
+  --surface-highest: var(--track);
+  --row-alt: var(--row);
+  --outline-hud: var(--ink-faint);
+  --outline-variant: var(--divider);
+  --on-surface: var(--ink);
+  --on-surface-variant: var(--ink-muted);
+  --tertiary: var(--amber-ink);
+  --t1-ink: #c8b9cf;
+  --t2-ink: var(--live-ink);
+  --t3-ink: #8bc6f7;
+  --t4-ink: #c8a9ee;
+  --t5-ink: #e8c86b;
+  --t6-ink: #f5a7bd;
+  --t7-ink: #ffad86;
+  --tsp-ink: #ead091;
+  --slider-hover: #efd39a;
+  --item-hover: #524737;
+  --widget-idle-bg: rgb(40 37 34 / 0.55);
+  --widget-alert-bg: var(--rust-tint);
+  --widget-alert-flash: #824d42;
+  --note-button-border: #86704a;
+  --note-border: var(--card-border);
+  --note-grip: var(--input-border);
+  --note-check-border: var(--input-border);
+  --note-match-ink: var(--ink);
+  --note-overdue-chip: var(--rust-tint);
+  --note-overdue-ink: var(--rust-ink);
+  --danger-border: var(--rust-tint-border);
+  --rail-key: var(--paper);
 }
 
 /* Bold = one step heavier, not everything at 700 (400->500, 500->600, 600->700, 700 stays). */
@@ -549,7 +659,7 @@ body.widget-mode {
    ============================================ */
 ::selection {
   background-color: var(--selection-bg);
-  color: #ffffff;
+  color: hsl(var(--primary-foreground));
 }
 
 *:focus-visible {
@@ -599,7 +709,7 @@ select:focus-visible,
   cursor: pointer;
 }
 .settings-slider::-webkit-slider-thumb:hover {
-  background: #0f544f;
+  background: var(--slider-hover, #0f544f);
 }
 
 /* ============================================
@@ -712,7 +822,7 @@ select:focus-visible,
   padding: 3px 8px;
   border-radius: 6px;
   background: var(--ink);
-  color: #fff;
+  color: hsl(var(--primary-foreground));
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -722,7 +832,7 @@ select:focus-visible,
   font-family: 'IBM Plex Mono', monospace;
   font-size: 11.5px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--rail-key, rgba(255, 255, 255, 0.75));
 }
 
 /* "Rare" mark on a rare boss portrait (replaces the 50 % dimming). The wrapper
@@ -736,7 +846,7 @@ select:focus-visible,
   padding: 0 4px;
   border-radius: 6px;
   background: var(--teal);
-  color: #fff;
+  color: hsl(var(--primary-foreground));
   font-size: var(--fs-eyebrow);
   font-weight: 700;
   line-height: 14px;
@@ -763,7 +873,7 @@ button.item-trigger {
 }
 button.item-trigger.item-trigger:hover,
 button.item-trigger.item-trigger.is-open {
-  background: #d8d3c6;
+  background: var(--item-hover, #d8d3c6);
 }
 
 /* Crafting sub-tab icon buttons — flat chip hover, teal-tint active */
@@ -793,3 +903,200 @@ button.item-trigger.item-trigger.is-open {
   color: var(--teal);
   font-variant-numeric: tabular-nums;
 }
+
+/* Modern Gold. Full mode owns its palette. ToastContainer is a sibling of
+   the mode switch, so it opts in using its existing full-mode marker. */
+.modern-gold,
+.toast-stack.in-full {
+  --gold-ink: #885c20;
+  --gold-rail: #eae5da;
+  --gold-trim: #cda86a;
+  --gold-header: radial-gradient(ellipse at 42% 140%, #c59a542b, transparent 70%),
+    linear-gradient(115deg, #182324, #252b28 50%, #182324);
+  --gold-heading: #f3dfb2;
+  --gold-caption: #d2c19e;
+  --gold-well: radial-gradient(#524738, #201e19);
+  --gold-action: linear-gradient(#ebcd93, #d9b677);
+  --gold-action-ink: #292012;
+  --gold-wash: color-mix(in srgb, var(--gold-ink) 8%, transparent);
+  --gold-selected: color-mix(in srgb, var(--gold-ink) 13%, var(--card-bg));
+  --gold-line: color-mix(in srgb, var(--gold-ink) 32%, var(--card-border));
+}
+:root:is([data-theme="dark"], [data-theme="boot"]) :is(.modern-gold, .toast-stack.in-full) {
+  --gold-ink: #e2ba74;
+  --gold-rail: #171715;
+}
+
+/* Reusable screen pieces. Rows and frames opt in explicitly so that
+   material grades, map markers and other meaningful colors stay intact. */
+.modern-gold .gold-header {
+  position: relative;
+  padding: 12px 14px;
+  background: var(--gold-header);
+  border-radius: 9px 9px 0 0;
+  border-bottom: 3px double #ad8b54;
+}
+.modern-gold .gold-header::after {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5px);
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--gold-trim);
+  border: 1px solid #554327;
+  pointer-events: none;
+}
+.modern-gold .gold-header .screen-title { color: var(--gold-heading); }
+.modern-gold .gold-header .gold-subtitle { color: var(--gold-caption); }
+.modern-gold .gold-row {
+  padding: 9px 2px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.modern-gold .gold-row:is(:hover, :focus-within) { background: var(--gold-wash); }
+.modern-gold :is(.ip-icon, .item-trigger).gold-frame {
+  border-color: var(--gold-trim);
+  background: var(--gold-well);
+  box-shadow: 0 0 0 1px #322b20, 0 0 0 2px var(--gold-trim);
+}
+.modern-gold button.gold-frame.item-trigger:is(:hover, .is-open, :focus-visible) {
+  border-color: #ffe2a6;
+  background: var(--gold-well);
+  box-shadow: 0 0 0 2px var(--gold-ink);
+}
+
+/* The window chrome keeps fixed heights and all original drag targets.
+   The dark header needs light controls even on Parchment. */
+.modern-gold header.titlebar {
+  --teal: var(--gold-heading);
+  --teal-tint: #e2ba741a;
+  --teal-tint-ink: var(--gold-caption);
+  --note-button-border: #b49b6a;
+  --chip: #ffffff10;
+  --ink-mid: var(--gold-heading);
+  --rust: #ffb096;
+  --rust-tint: #8c392b;
+  --focus-ring: #ffe6ad;
+  background: var(--gold-header);
+  border-bottom-color: #ad8b54;
+}
+.modern-gold .titlebar .titlebar-name { color: var(--gold-heading); }
+.modern-gold .titlebar .titlebar-version { color: var(--gold-caption); }
+.modern-gold .titlebar .pad-pill:is(:hover, [aria-pressed="true"]),
+.modern-gold .titlebar .wc-btn:not(.wc-close):hover {
+  background: #e2ba7433;
+}
+.modern-gold .nav-rail {
+  background: var(--gold-rail);
+  border-color: var(--gold-line);
+  box-shadow: none;
+}
+.modern-gold .rail-btn:hover { background: var(--gold-wash); }
+.modern-gold .rail-btn.rail-active {
+  background: var(--gold-selected);
+  box-shadow: inset 0 0 0 1px var(--gold-ink), inset 3px 0 var(--gold-ink);
+}
+.modern-gold .rail-tip { box-shadow: 0 0 0 1px var(--gold-line), var(--shadow-float); }
+.modern-gold .strip-host .strip {
+  background: linear-gradient(110deg, var(--gold-wash), transparent 50%), var(--card-bg);
+  border-color: var(--gold-line);
+  border-radius: 10px;
+  box-shadow: none;
+}
+.modern-gold .strip .boss-circle { border-color: var(--gold-ink); }
+.modern-gold .strip .boss-countdown:not(.state-amber, .state-rust),
+.modern-gold .strip .session-rate { color: var(--gold-ink); }
+/* The normal gold and amber digits are close in Parchment. Mark the two
+   warning windows without moving the timer, boss name or session actions. */
+.modern-gold .strip:has(.boss-countdown.state-amber) {
+  box-shadow: inset 3px 0 var(--amber-ink);
+}
+.modern-gold .strip:has(.boss-countdown.state-rust) {
+  box-shadow: inset 6px 0 var(--rust-ink);
+}
+
+/* Shared controls. Preserve the existing semantic, tier and danger variants. */
+.modern-gold .btn.btn-primary:not(:disabled) {
+  background: var(--gold-action);
+  color: var(--gold-action-ink);
+  border-color: #b28a4f;
+  border-radius: 6px;
+}
+.modern-gold .btn.btn-secondary:not(:disabled),
+.modern-gold .overflow-root .overflow-trigger {
+  border-radius: 6px;
+  border-color: var(--gold-line);
+}
+.modern-gold .btn:is(.btn-secondary, .btn-ghost):hover:not(:disabled),
+.modern-gold .overflow-root .overflow-trigger:is(:hover, [aria-expanded="true"]),
+.modern-gold .overflow-menu .overflow-item:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--gold-selected);
+}
+.modern-gold .gold-header .btn-primary:not(:disabled) { border-color: #f5daa3; }
+.modern-gold .gold-header .btn:disabled {
+  color: var(--gold-caption);
+  border-color: #aa9267;
+  background: transparent;
+}
+.modern-gold .gold-header :is(.btn, .overflow-trigger) { --focus-ring: #ffe6ad; }
+.modern-gold .gold-header :is(.btn-secondary, .overflow-trigger) {
+  color: var(--gold-heading);
+  background: #ffffff0a;
+  border-color: #aa9267;
+}
+.modern-gold .gold-header button:is(.btn-secondary, .overflow-trigger):is(:hover, [aria-expanded="true"]):not(:disabled) {
+  background: #ffffff20;
+  color: var(--gold-heading);
+}
+.modern-gold .gold-header .btn-primary:hover:not(:disabled) { filter: brightness(1.12); }
+.modern-gold .card.ui-card,
+.modern-gold .paper-card:not(.card-frame) { border-radius: 10px; }
+.modern-gold .paper-card[role="alertdialog"] {
+  border-color: var(--rust-tint-border);
+  box-shadow: inset 3px 0 var(--rust-ink);
+}
+.modern-gold input:is(.ui-input, .paper-input, [data-quantity-input]):focus {
+  border-color: var(--gold-ink);
+  box-shadow: 0 0 0 1px var(--gold-ink);
+}
+.modern-gold .chip-group .chip.chip-on,
+.modern-gold .subtabs-row .subtab.subtab-active,
+.modern-gold .badge.tone-primary {
+  color: var(--gold-ink);
+  background: var(--gold-selected);
+  box-shadow: inset 0 0 0 1px var(--gold-line);
+}
+.modern-gold .subtabs-row .subtab.subtab-active {
+  box-shadow: inset 0 -2px var(--gold-ink);
+}
+.modern-gold button[role="switch"][aria-checked="true"] {
+  background-color: var(--gold-ink);
+}
+.modern-gold button[role="switch"]:hover { box-shadow: 0 0 0 1px var(--gold-line); }
+.modern-gold .overflow-root .overflow-menu { border-color: var(--gold-line); }
+
+/* Item detail sheet and drawer share their structure. Keep body text and
+   tags on the normal card ground while giving the header a quiet divider. */
+.modern-gold .ip .ip-head {
+  background: linear-gradient(105deg, var(--gold-wash), transparent);
+  border-bottom-color: var(--gold-line);
+}
+.modern-gold .ip :is(.ip-back, .ip-label) { color: var(--gold-ink); }
+.modern-gold .ip button.ip-row:is(:hover, :focus-visible) { background: var(--gold-wash); }
+.modern-gold .shell-loading .timer-accent,
+.modern-gold .wait-page .wait-title { color: var(--gold-ink); }
+.modern-gold :is(.shell-loading, .shell-error, .guard-page) {
+  border-radius: 10px;
+  background: linear-gradient(to bottom, var(--gold-wash), transparent);
+  box-shadow: inset 0 2px var(--gold-line);
+}
+.modern-gold :is(.shell-error, .guard-page) { box-shadow: inset 0 2px var(--rust-ink); }
+.toast-stack.in-full .toast {
+  border-radius: 9px;
+  box-shadow: var(--shadow-float), inset 3px 0 var(--gold-ink);
+}
+.toast-stack.in-full .toast.tone-error { box-shadow: var(--shadow-float), inset 3px 0 var(--rust-ink); }
+.toast-stack.in-full .toast.tone-success { box-shadow: var(--shadow-float), inset 3px 0 var(--live-dot); }
+.toast-stack.in-full .toast-action { color: var(--gold-ink); }
+.toast-stack.in-full .toast-bar i { background: var(--gold-ink); }

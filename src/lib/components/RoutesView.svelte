@@ -2,17 +2,6 @@
 	import { onMount, onDestroy } from "svelte";
 	import { fade } from "svelte/transition";
 	import {
-		SvelteFlow,
-		SvelteFlowProvider,
-		Background,
-		ViewportPortal,
-		type Node,
-		type Edge,
-		type NodeTypes,
-	} from "@xyflow/svelte";
-	import "@xyflow/svelte/dist/style.css";
-
-	import {
 		islandsDataStore,
 		barterMapLayoutStore,
 		currentRouteStore,
@@ -31,118 +20,82 @@
 		finalizeRoute,
 		routeOpenNodeStore,
 		showToast,
+		settingsStore,
+		setBarterLedgerPx,
 	} from "$lib/stores";
-	import IslandNode, { type IslandNodeData } from "./IslandNode.svelte";
+	import ExpandableMap from "./ExpandableMap.svelte";
+	import { mapDataStore, loadMapData, terrain3dFailedStore, failTerrain3d } from "$lib/stores/barter-map";
+	import { barterMapViewStore, type BarterMapView } from "$lib/stores/ui-state";
+	import { BARTER_LEDGER_DEFAULT_PX, BARTER_LEDGER_MIN_PX, BARTER_MAP_MIN_PX } from "$lib/services/barter-ledger-split";
 	import RouteTradePopover from "./RouteTradePopover.svelte";
-	import RouteMapFitter, { type MapCommand } from "./RouteMapFitter.svelte";
 	import TierBadge from "./ui/TierBadge.svelte";
 	import QuantityInput from "./ui/QuantityInput.svelte";
-	import { Button, ConfirmPanel } from "./ui";
+	import { Button, ChipGroup, ConfirmPanel } from "./ui";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatNumber } from "$lib/utils/format";
 	import { REGION_LABELS, type IslandNode as IslandNodeType, type IslandRegion } from "$lib/models/bartering";
-	import { islandListRows, popoverShiftPx, type IslandListRow } from "$lib/services/barter-island-search";
+	import { islandListRows, mapCommandForRow, popoverShiftPx, type IslandListRow } from "$lib/services/barter-island-search";
+	import { resolveIslandPositions } from "$lib/services/world-map";
+	import { routesMapData } from "$lib/services/routes-map-data";
+	import { detachedMap, routesClickMode, selectRoutesIsland, plannedRoute, setRoutesClickMode, undoPlannedStop, clearPlannedStops } from "$lib/services/detached-map-main";
+	import { routesMapCommand, issueRoutesMapCommand, acknowledgeRoutesMapCommand } from "$lib/stores/routes-map-command";
 	import { goalListKey, goalListTyped } from "$lib/services/goal-search";
 	import { m } from "$lib/paraglide/messages";
 	import { islandsText } from "$lib/utils/count-labels";
 
+	import RoutesMapCanvas from "./RoutesMapCanvas.svelte";
+	import RoutePlanControls from "./RoutePlanControls.svelte";
+	import { plannedMapMarkers } from "$lib/utils/route-draft";
+
 	// ==================== Map state ====================
 
-	let nodes = $state<Node[]>([]);
-	let edges = $state<Edge[]>([]);
+	// The real map when valid map data loaded, the sketch map otherwise. `mapChecked` holds the
+	// first paint back until the one-time load has answered, so the sketch never flashes first.
+	let mapChecked = $state(false);
+	let resolved = $derived(resolveIslandPositions($islandsDataStore, $barterMapLayoutStore, $mapDataStore));
+	/** The 2D | 3D switch shows when the map folder has a valid heights block and 3D has not failed this session. */
+	let can3d = $derived(!!$mapDataStore?.manifest.terrain && !$terrain3dFailedStore);
+	let show3d = $derived(can3d && $barterMapViewStore === "3d");
+	let canvas = $state<RoutesMapCanvas>();
+	const mapSession = detachedMap.session;
+	const inlineReleased = detachedMap.released;
+	const isDetached = $derived($inlineReleased === "routes");
 
-	const nodeTypes: NodeTypes = { island: IslandNode as never };
+	function openMapWindow() {
+		void detachedMap.open("routes", show3d ? "3d" : "2d", canvas?.getCamera() ?? null);
+	}
 
-	let effectiveNodes = $derived.by(() => {
-		const data = $islandsDataStore;
-		const layout = $barterMapLayoutStore;
-		if (!data) return [];
-		const shipped = data.nodes.map((n) => {
-			const o = layout.positionOverrides[n.id];
-			return o ? { ...n, x: o.x, y: o.y } : n;
-		});
-		const custom = layout.customNodes.map((c) => ({ ...c }));
-		return [...shipped, ...custom];
-	});
+	function setMapView(v: BarterMapView) {
+		const camera = canvas?.getCamera();
+		if (camera) detachedMap.rememberInlineCamera("routes", camera);
+		barterMapViewStore.set(v);
+	}
+
+	function on3dFail(reason: string) {
+		barterMapViewStore.set("2d");
+		failTerrain3d(reason);
+	}
+
+	/** Islands drawn on the map. */
+	let effectiveNodes = $derived(resolved.nodes);
+	/** Every island the search can open, drawn or not (unplaced ones only exist in the world space). */
+	let allNodes = $derived<IslandNodeType[]>([...resolved.nodes, ...resolved.unplaced]);
+	let unplacedIds = $derived(new Set(resolved.unplaced.map((n) => n.id)));
 
 	let nodeById = $derived.by(() => {
 		const m = new Map<string, IslandNodeType>();
-		for (const n of effectiveNodes) m.set(n.id, n);
+		for (const n of allNodes) m.set(n.id, n);
 		return m;
 	});
 
-	let counts = $derived.by(() => {
-		const c: Record<string, number> = {};
-		const session = $currentRouteStore;
-		if (!session) return c;
-		for (const t of session.trades) c[t.nodeId] = (c[t.nodeId] ?? 0) + t.qty;
-		return c;
-	});
-
-	let visitOrder = $derived.by(() => {
-		const out: string[] = [];
-		const session = $currentRouteStore;
-		if (!session) return out;
-		for (const t of session.trades) {
-			if (out.at(-1) !== t.nodeId) out.push(t.nodeId);
-		}
-		return out;
-	});
-
-	let lastNodeId = $derived(visitOrder.at(-1) ?? null);
-
-	// Sync the derived data into the SvelteFlow nodes/edges arrays.
-	// zIndex tier — labels live below the dot, so nodes with visible labels need to win
-	// the cross-node stacking battle (xyflow renders nodes as DOM siblings; default
-	// z-index draws them in DOM order, which is why visited labels were randomly
-	// landing under adjacent dots).
-	$effect(() => {
-		nodes = effectiveNodes.map((n) => {
-			const count = counts[n.id] ?? 0;
-			const isOpen = $routeOpenNodeStore === n.id;
-			const isLast = lastNodeId === n.id;
-			const data: IslandNodeData = {
-				name: n.name,
-				tier: n.tier,
-				region: n.region,
-				count,
-				isLast,
-				isOpen,
-				isCustom: "custom" in n && (n as { custom?: boolean }).custom === true,
-				onSelect: () => routeOpenNodeStore.set(n.id),
-			};
-			return {
-				id: n.id,
-				type: "island",
-				position: { x: n.x, y: n.y },
-				data: data as unknown as Record<string, unknown>,
-				draggable: false,
-				selectable: false,
-				connectable: false,
-				zIndex: isOpen ? 200 : isLast ? 150 : count > 0 ? 100 : 1,
-			};
-		});
-
-		const newEdges: Edge[] = [];
-		for (let i = 1; i < visitOrder.length; i++) {
-			const a = visitOrder[i - 1];
-			const b = visitOrder[i];
-			newEdges.push({
-				id: `${a}->${b}`,
-				source: a,
-				target: b,
-				animated: false,
-				style: "stroke: var(--secondary-container); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.7;",
-				type: "straight",
-			});
-		}
-		edges = newEdges;
-	});
-
+	let mapData = $derived(routesMapData(effectiveNodes, $currentRouteStore, $routeOpenNodeStore));
+	let markers = $derived(mapData.markers);
+	let visitOrder = $derived(mapData.route);
 	// ==================== Timer ====================
 
 	onMount(() => {
 		startRouteTicker();
+		void loadMapData().then(() => (mapChecked = true));
 	});
 	onDestroy(() => {
 		stopRouteTicker();
@@ -152,7 +105,7 @@
 		$currentRouteStore ? elapsedSeconds($currentRouteStore, $routeTickStore) : 0
 	);
 	let isRunning = $derived(!!$currentRouteStore && $currentRouteStore.pausedAt === null);
-	let mapShell: HTMLDivElement | undefined = $state();
+	let mapShell: HTMLDialogElement | undefined = $state();
 
 	function fmtTime(s: number): string {
 		const h = Math.floor(s / 3600);
@@ -243,7 +196,9 @@
 
 	// Close popover on Esc
 	function onWindowKeyDown(e: KeyboardEvent) {
-		if (e.key === "Escape" && $routeOpenNodeStore) closePopover();
+		if (e.key !== "Escape" || e.defaultPrevented || !$routeOpenNodeStore) return;
+		e.preventDefault();
+		closePopover();
 	}
 	onMount(() => {
 		window.addEventListener("keydown", onWindowKeyDown);
@@ -260,13 +215,11 @@
 	let listIndex = $state(0);
 	let searchEl = $state<HTMLInputElement | null>(null);
 	let listEl = $state<HTMLDivElement | null>(null);
-	let mapCommand = $state<MapCommand | null>(null);
-	let cmdSeq = 0;
 	let popoverFocusSeq = $state(0);
 	let blurTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let searchRows = $derived(
-		islandListRows(effectiveNodes, searchText, REGION_ORDER, (r) => REGION_LABELS[r])
+		islandListRows(allNodes, searchText, REGION_ORDER, (r) => REGION_LABELS[r], 12, unplacedIds)
 	);
 	let activeIdx = $derived(Math.min(listIndex, Math.max(searchRows.length - 1, 0)));
 
@@ -280,20 +233,9 @@
 	});
 
 	function pickRow(row: IslandListRow) {
-		if (row.kind === "all") {
-			mapCommand = { seq: ++cmdSeq, kind: "all" };
-		} else if (row.kind === "region") {
-			const ids = effectiveNodes.filter((n) => n.region === row.region).map((n) => n.id);
-			mapCommand = { seq: ++cmdSeq, kind: "region", ids };
-		} else {
-			mapCommand = {
-				seq: ++cmdSeq,
-				kind: "island",
-				id: row.node.id,
-				x: row.node.x,
-				y: row.node.y,
-				shiftPx: popoverShiftPx(mapShell?.clientWidth ?? 0),
-			};
+		// An island with no map position gives no command: the map stays put, the trade box opens.
+		issueRoutesMapCommand((seq) => mapCommandForRow(row, effectiveNodes, seq, popoverShiftPx(isDetached ? 0 : (mapShell?.clientWidth ?? 0))));
+		if (row.kind === "island") {
 			// Same island already open: the keyed popover is not rebuilt, so ask it for focus.
 			if ($routeOpenNodeStore === row.node.id) popoverFocusSeq++;
 			routeOpenNodeStore.set(row.node.id);
@@ -332,6 +274,57 @@
 		searchEl?.focus();
 	}
 
+	// ==================== Map | ledger split ====================
+
+	// The ledger's height is the saved setting (null = the default); the map takes the rest. The map's
+	// own ResizeObserver (Leaflet invalidateSize, 3D resize, the sketch fitter) follows the box, so
+	// nothing to call here. A drag moves `dragPx` only and saves once, on release: a settings write per
+	// pointer move would wake every settings subscriber on each frame.
+	let mapBoxH = $state(0);
+	let ledgerBoxH = $state(0);
+	/** The ledger can grow until the map is down to its minimum. */
+	let splitMax = $derived(Math.max(BARTER_LEDGER_MIN_PX, ledgerBoxH + mapBoxH - BARTER_MAP_MIN_PX));
+	let ledgerShown = $derived(Math.round(Math.min(Math.max(ledgerBoxH, BARTER_LEDGER_MIN_PX), splitMax)));
+	let dragging = $state(false);
+	let dragStartY = 0;
+	let dragStartH = 0;
+	let dragPx = $state<number | null>(null);
+	let ledgerPx = $derived(dragPx ?? $settingsStore.barter_ledger_px ?? BARTER_LEDGER_DEFAULT_PX);
+
+	function clampLedger(h: number): number {
+		return Math.round(Math.min(Math.max(h, BARTER_LEDGER_MIN_PX), splitMax));
+	}
+	function setLedgerHeight(h: number) {
+		setBarterLedgerPx(clampLedger(h));
+	}
+	function onSplitDown(e: PointerEvent) {
+		if (e.button !== 0) return;
+		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+		dragging = true;
+		dragStartY = e.clientY;
+		dragStartH = ledgerBoxH;
+		e.preventDefault();
+	}
+	function onSplitMove(e: PointerEvent) {
+		if (!dragging) return;
+		// Dragging up grows the ledger.
+		dragPx = clampLedger(dragStartH + (dragStartY - e.clientY));
+	}
+	function onSplitUp() {
+		dragging = false;
+		if (dragPx !== null) setBarterLedgerPx(dragPx);
+		dragPx = null;
+	}
+	function onSplitKey(e: KeyboardEvent) {
+		const step = e.shiftKey ? 48 : 16;
+		if (e.key === "ArrowUp") setLedgerHeight(ledgerBoxH + step);
+		else if (e.key === "ArrowDown") setLedgerHeight(ledgerBoxH - step);
+		else if (e.key === "Home") setLedgerHeight(BARTER_LEDGER_MIN_PX);
+		else if (e.key === "End") setLedgerHeight(splitMax);
+		else return;
+		e.preventDefault();
+	}
+
 	// ==================== Ledger ====================
 
 	let trades = $derived($currentRouteStore?.trades ?? []);
@@ -344,7 +337,7 @@
 
 <div class="routes-view">
 	<!-- Timer strip -->
-	<div class="timer-strip paper-card">
+	<div class="timer-strip paper-card gold-header">
 		<button
 			type="button"
 			class="play-btn"
@@ -443,7 +436,7 @@
 						{#if row.kind === "island"}
 							<TierBadge tier={row.node.tier} size={16} />
 							<span class="opt-name">{row.node.name}</span>
-							<span class="opt-meta">{REGION_LABELS[row.node.region]}</span>
+							<span class="opt-meta">{row.noPosition ? m.bartering_map_no_position() : REGION_LABELS[row.node.region]}</span>
 						{:else if row.kind === "region"}
 							<span class="opt-name">{REGION_LABELS[row.region]}</span>
 							<span class="opt-meta">{islandsText(row.count)}</span>
@@ -460,55 +453,84 @@
 	</div>
 
 	<!-- Map -->
-	<div class="map-shell" bind:this={mapShell}>
-		<!-- Islands and lines are no Tab stops (there are 90): the search box above is the keyboard way in. -->
-		<SvelteFlowProvider>
-			<SvelteFlow
-				bind:nodes
-				bind:edges
-				{nodeTypes}
-				fitView
-				minZoom={0.12}
-				maxZoom={4}
-				panOnDrag
-				zoomOnScroll
-				nodesDraggable={false}
-				nodesConnectable={false}
-				nodesFocusable={false}
-				edgesFocusable={false}
-				selectionOnDrag={false}
-				proOptions={{ hideAttribution: true }}
-				onpaneclick={closePopover}
-			>
-				<Background gap={40} />
-				<RouteMapFitter target={mapShell} command={mapCommand} />
-				<!-- Source map underlay: 2560×2134 source image scaled by 0.52 to canvas units,
-				     translated so Iliya's source pixel (1486.63, 1283.40) lands at canvas (700, 525).
-				     Positioned via a wrapping div with transform: translate (xyflow-recommended pattern,
-				     since putting position:absolute directly on the img doesn't anchor reliably to the
-				     portal target). -->
-				<ViewportPortal target="back">
-					<div class="map-underlay-wrap" style:transform="translate(-73px, -142px)">
-						<img
-							src="/bartering/sailing-map.png"
-							alt=""
-							class="map-underlay"
-							draggable="false"
+	<div class="map-shell" class:detached={isDetached} bind:clientHeight={mapBoxH}>
+		<ExpandableMap bind:element={mapShell} detached={isDetached}
+			popOut={mapChecked ? openMapWindow : undefined} showMap={detachedMap.focus} dockMap={detachedMap.dock}>
+			{#snippet controls()}
+				{#if can3d}
+					<div class="view-switch">
+						<ChipGroup
+							look="track"
+							label={m.bartering_map_view_label()}
+							items={[
+								{ id: "2d", label: m.bartering_map_view_2d() },
+								{ id: "3d", label: m.bartering_map_view_3d() },
+							]}
+							value={show3d ? "3d" : "2d"}
+							onSelect={(id) => setMapView(id as BarterMapView)}
 						/>
 					</div>
-				</ViewportPortal>
-			</SvelteFlow>
-		</SvelteFlowProvider>
+				{/if}
+			{/snippet}
+			{#if mapChecked && !isDetached}
+				<RoutesMapCanvas bind:this={canvas}
+					mode={show3d ? "3d" : "2d"}
+					cameras={$mapSession.cameras.routes}
+					markers={plannedMapMarkers(markers, $plannedRoute)}
+					route={visitOrder}
+					planned={$plannedRoute}
+					command={$routesMapCommand}
+					onCommandHandled={acknowledgeRoutesMapCommand}
+					onSelect={(id) => selectRoutesIsland(id, $routesClickMode)}
+					onPaneClick={() => { if ($routesClickMode === "trade") closePopover(); }}
+					onCamera={(camera) => detachedMap.rememberInlineCamera("routes", camera)}
+					onFail={on3dFail}
+				/>
+			{/if}
 
-		{#if openNode}
-			<div class="popover-anchor">
-				<!-- Keyed: jumping from the search to another island starts a fresh popover. -->
-				{#key openNode.id}
-					<RouteTradePopover node={openNode} onClose={closePopover} onAdded={onTradeAdded} focusSeq={popoverFocusSeq} />
-				{/key}
-			</div>
-		{/if}
+			{#if !isDetached}
+				<div class="route-plan-panel">
+					<RoutePlanControls mode={$routesClickMode} draft={$plannedRoute} {markers} setMode={setRoutesClickMode}
+						undo={undoPlannedStop} clear={() => clearPlannedStops(true)} />
+				</div>
+			{/if}
+			{#if openNode}
+				<div class="popover-anchor">
+					<!-- Keyed: jumping from the search to another island starts a fresh popover. -->
+					{#key openNode.id}
+						<RouteTradePopover node={openNode} onClose={closePopover} onAdded={onTradeAdded} focusSeq={popoverFocusSeq} />
+					{/key}
+				</div>
+			{/if}
+		</ExpandableMap>
 	</div>
+
+
+	{#if !isDetached}
+	<!-- Split handle: drag, arrow keys, double-click resets. Dragging up grows the ledger. -->
+	<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<div
+		class="split-handle"
+		class:dragging
+		role="separator"
+		aria-orientation="horizontal"
+		aria-label={m.bartering_routes_split_label()}
+		aria-valuemin={BARTER_LEDGER_MIN_PX}
+		aria-valuemax={splitMax}
+		aria-valuenow={ledgerShown}
+		tabindex="0"
+		onpointerdown={onSplitDown}
+		onpointermove={onSplitMove}
+		onpointerup={onSplitUp}
+		onpointercancel={onSplitUp}
+		onkeydown={onSplitKey}
+		ondblclick={() => setBarterLedgerPx(null)}
+	>
+		<span class="split-grip"></span>
+	</div>
+
+	{/if}
 
 	<!-- Parley bar -->
 	<div class="parley-strip paper-card">
@@ -554,7 +576,12 @@
 	</div>
 
 	<!-- Ledger -->
-	<div class="ledger paper-card">
+	<div
+		class="ledger paper-card"
+		class:fill={isDetached}
+		bind:clientHeight={ledgerBoxH}
+		style:flex-basis={isDetached ? "0px" : `${ledgerPx}px`}
+	>
 		<div class="ledger-head">
 			<span class="ledger-title">{m.bartering_routes_ledger_title({ count: trades.length })}</span>
 			{#if trades.length > 0}
@@ -571,7 +598,7 @@
 				<div
 					class="ledger-row"
 					in:fade={{ duration: rowFadeMs }}
-					style:--row-color={node ? `var(--t${node.tier})` : "var(--outline-hud)"}
+					style:--row-color={node ? `var(--t${node.tier}-ink)` : "var(--outline-hud)"}
 				>
 					<span class="row-dot"></span>
 					<span class="row-node">{node ? node.name : trade.nodeId}</span>
@@ -723,7 +750,8 @@
 		font-size: var(--fs-body); line-height: var(--lh-body);
 	}
 	.search-opt.active {
-		background: var(--surface-container);
+		background: var(--gold-selected);
+		box-shadow: inset 3px 0 var(--gold-ink);
 	}
 	.opt-name {
 		flex: 1 1 auto;
@@ -757,45 +785,31 @@
 		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--outline-variant) 25%, transparent);
 		overflow: hidden;
 	}
-	.map-shell :global(.svelte-flow) {
-		background: transparent;
+	.map-shell.detached {
+		flex: none;
+		min-height: 0;
 	}
-	.map-shell :global(.svelte-flow__edge-path) {
-		stroke: var(--secondary);
-		stroke-width: 1.5;
+	.detached .popover-anchor {
+		position: static;
+		max-height: min(45vh, 360px);
 	}
-	/* Elevate hovered node above its neighbors so the hover label is never clipped
-	   by an adjacent dot. Per-node zIndex (set in the $effect above) handles the
-	   visited / open / last cases; this catches hover on unvisited nodes. */
-	.map-shell :global(.svelte-flow__node:hover) {
-		z-index: 300 !important;
+	.ledger.fill { flex-grow: 1; }
+	.route-plan-panel {
+		position: absolute; bottom: 24px; left: 8px; z-index: 9;
+		max-width: calc(100% - 16px); max-height: calc(100% - 72px); overflow: auto; padding: 5px; border-radius: 6px;
+		background: var(--surface-lowest);
 	}
-	.map-underlay-wrap {
-		position: absolute;
-		top: 0;
-		left: 0;
-		width: 1331px;
-		height: 1110px;
-		pointer-events: none;
-		user-select: none;
-	}
-	.map-underlay {
-		display: block;
-		width: 100%;
-		height: 100%;
-		opacity: 0.85;
-		-webkit-user-drag: none;
-	}
-	/* Light theme: source map is dark-themed, dim it more so dots stay readable */
-	:global(.theme-light) .map-underlay {
-		opacity: 0.55;
+	/* Top left: the trade box opens top right, the map credit sits bottom left. */
+	.view-switch {
+		border-radius: 10px;
+		box-shadow: 0 1px 3px color-mix(in oklab, var(--outline-variant) 60%, transparent);
 	}
 	.popover-anchor {
 		position: absolute;
-		top: 8px;
+		top: 48px;
 		right: 8px;
 		z-index: 10;
-		max-height: calc(100% - 16px);
+		max-height: calc(100% - 56px);
 		overflow-y: auto;
 	}
 
@@ -821,11 +835,11 @@
 		color: var(--on-surface);
 	}
 	.parley-amount.low {
-		color: var(--destructive);
+		color: hsl(var(--destructive));
 	}
 	.parley-refilled {
 		font-size: var(--fs-body); line-height: var(--lh-body);
-		color: var(--t2);
+		color: var(--t2-ink);
 	}
 	.refill-btn {
 		margin-left: auto;
@@ -849,7 +863,7 @@
 		transition: width 0.25s ease-out;
 	}
 	.parley-fill.low {
-		background: var(--destructive);
+		background: hsl(var(--destructive));
 	}
 	.refill-pop {
 		position: absolute;
@@ -896,8 +910,7 @@
 	.refill-confirm {
 		padding: 6px 0;
 		background: var(--primary-container);
-		/* White on solid teal — near-black measured ~1.5:1 here. */
-		color: #ffffff;
+		color: hsl(var(--primary-foreground));
 		border: 0;
 		font-family: 'IBM Plex Sans', system-ui, sans-serif;
 		font-size: var(--fs-body); line-height: var(--lh-body);
@@ -907,12 +920,38 @@
 
 	/* Ledger */
 	.ledger {
-		flex: 0 1 180px;
+		flex: 0 1 180px; /* basis comes from the split store */
 		display: flex;
 		flex-direction: column;
 		min-height: 80px;
-		max-height: 240px;
 		padding: 6px 10px;
+	}
+	/* Split handle: a thin bar between the map and the rest; the gap on each side is the parent's. */
+	.split-handle {
+		flex: none;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		height: 10px;
+		margin: -4px 0;
+		cursor: row-resize;
+		touch-action: none;
+		position: relative;
+		z-index: 2;
+	}
+	.split-grip {
+		width: 40px;
+		height: 3px;
+		border-radius: 2px;
+		background: var(--outline-variant);
+	}
+	.split-handle:hover .split-grip,
+	.split-handle.dragging .split-grip {
+		background: var(--gold-ink);
+	}
+	.split-handle:focus-visible {
+		outline: 2px solid hsl(var(--primary));
+		outline-offset: 1px;
 	}
 	.ledger-head {
 		display: flex;
@@ -1095,13 +1134,12 @@
 	}
 	@container (max-width: 330px) {
 		.ledger-row {
-			grid-template-columns: minmax(40px, 0.4fr) minmax(40px, 1fr) auto;
+			grid-template-columns: minmax(40px, 0.55fr) auto minmax(40px, 1fr) auto;
 			grid-template-areas:
-				"node name rm"
-				"foot foot foot";
+				"node badge name rm"
+				"foot foot foot foot";
 		}
-		.ledger-row .row-dot,
-		.ledger-row :global(.tier-badge) {
+		.ledger-row .row-dot {
 			display: none;
 		}
 		.refill-pop {
@@ -1109,4 +1147,27 @@
 			width: min(200px, calc(100% - 8px));
 		}
 	}
+
+	.routes-view .timer-strip.gold-header {
+		padding: 6px 10px;
+		border: 1px solid var(--gold-trim);
+		box-shadow: inset 0 -2px #ad8b54;
+	}
+	.timer-strip .timer-clock { color: var(--gold-heading); }
+	.timer-strip .timer-label, .timer-strip .timer-rate { color: var(--gold-caption); }
+	.timer-strip .play-btn:not(:disabled), .refill-confirm {
+		background: var(--gold-action);
+		color: var(--gold-action-ink);
+	}
+	.timer-strip .play-btn.running { background: var(--secondary-container); color: var(--teal); }
+	.timer-strip .play-btn:disabled { border-color: var(--gold-caption); color: var(--gold-caption); }
+	.timer-strip .play-btn:focus-visible { outline-color: var(--gold-heading); }
+	.timer-strip :global(.btn-ghost:not(:disabled)) { color: var(--gold-heading); }
+	.routes-view .timer-strip.gold-header :global(.btn-ghost:hover:not(:disabled)) { background: #ffffff20; color: var(--gold-heading); }
+	.search-input, .search-list { border-color: var(--gold-line); }
+	.search-input:focus-visible { outline-color: var(--gold-ink); }
+	.route-plan-panel { box-shadow: inset 0 0 0 1px var(--gold-line), var(--shadow-float); }
+	.refill-btn, .refill-preset { color: var(--gold-ink); box-shadow: inset 0 0 0 1px var(--gold-line); }
+	.refill-btn:hover, .refill-preset:hover, .row-step:hover:not(:disabled) { background: var(--gold-selected); }
+	.refill-confirm:hover, .play-btn:hover:not(:disabled) { filter: brightness(1.08); }
 </style>

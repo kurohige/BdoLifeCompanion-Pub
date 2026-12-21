@@ -141,7 +141,7 @@
 	   missing window, so the user can never have no pad at all. */
 	.pad-pill-detached {
 		background: transparent;
-		border: 1px solid #9cc4bf;
+		border: 1px solid var(--note-button-border, #9cc4bf);
 		padding: 2px 8px 2px 6px;
 	}
 	.pill-detach-glyph {
@@ -179,7 +179,7 @@
 	}
 	.pill-kbd {
 		padding-left: 6px;
-		border-left: 1px solid #9cc4bf;
+		border-left: 1px solid var(--note-button-border, #9cc4bf);
 		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		color: var(--teal-tint-ink);
 		white-space: nowrap;

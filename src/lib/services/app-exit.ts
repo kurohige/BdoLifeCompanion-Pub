@@ -123,7 +123,7 @@ export function setShutdownTask(task: (() => Promise<void>) | null): void {
  * Each step has its own try/catch: one failure costs that step only, the later
  * flushes still run.
  */
-export async function exitTask(own: { windowState?: () => Promise<unknown>; loot?: () => Promise<unknown> } = {}): Promise<void> {
+export async function exitTask(own: { windowState?: () => Promise<unknown>; loot?: () => Promise<unknown>; map?: () => Promise<void> } = {}): Promise<void> {
 	const step = async (what: string, fn: (() => Promise<unknown>) | undefined) => {
 		try {
 			await fn?.();
@@ -147,6 +147,7 @@ export async function exitTask(own: { windowState?: () => Promise<unknown>; loot
 	await step("loot session", own.loot);
 	// Take the children down with the main window so the app doesn't linger as
 	// an orphaned always-on-top pad.
+	await step("teardown map", own.map);
 	await step("teardown pad", teardownScratchpadWindowForExit);
 	await step("teardown editor", teardownNoteEditorForExit);
 }

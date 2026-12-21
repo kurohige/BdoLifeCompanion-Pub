@@ -5,6 +5,13 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Tauri + SvelteKit + Typescript App</title>
+    <script>
+      // Apply the loading palette before the first paint, while settings are still unavailable.
+      // Only theme companion windows. The loot picker needs a transparent document.
+      if (["/", "/index.html", "/map", "/map.html", "/note", "/note.html", "/scratchpad", "/scratchpad.html"].includes(location.pathname)) {
+        document.documentElement.dataset.theme = "boot";
+      }
+    </script>
     %sveltekit.head%
     <script>
       // Disable browser-remembered value suggestions on every input/textarea

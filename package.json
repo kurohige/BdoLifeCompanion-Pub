@@ -1,6 +1,6 @@
 {
   "name": "bdo-life-companion",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "BDO Life Companion - Cross-platform crafting calculator and timer",
   "type": "module",
   "scripts": {
@@ -25,7 +25,9 @@
     "@tauri-apps/plugin-os": "^2.3.2",
     "@tauri-apps/plugin-process": "^2",
     "@xyflow/svelte": "^1.5.2",
-    "chart.js": "^4.5.1"
+    "chart.js": "^4.5.1",
+    "leaflet": "1.9.4",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@inlang/paraglide-js": "^2.18.0",
@@ -34,6 +36,8 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2",
+    "@types/leaflet": "^1.9.23",
+    "@types/three": "0.187.0",
     "clsx": "^2.1.1",
     "png-to-ico": "^3.0.1",
     "sharp": "^0.35.4",

@@ -102,7 +102,7 @@
 	role="banner"
 	onmousedown={startDrag}
 	use:idleFade
-	class="mini-shell state-{spawnState}"
+	class="mini-shell modern-gold state-{spawnState}"
 >
 	<div class="mini-row">
 		<!-- Boss portrait: badge parent stays unclipped, image clips inside -->
@@ -184,8 +184,8 @@
 
 <style>
 	.mini-shell {
-		--spawn-color: var(--teal);
-		--spawn-ink: var(--teal);
+		--spawn-color: var(--gold-ink);
+		--spawn-ink: var(--gold-ink);
 		box-sizing: border-box;
 		position: relative;
 		width: 100%;
@@ -194,7 +194,7 @@
 		flex-direction: column;
 		background: var(--overlay-paper);
 		border-radius: 8px;
-		box-shadow: var(--shadow-overlay);
+		box-shadow: inset 0 0 0 1px var(--gold-line), var(--shadow-overlay);
 		color: var(--ink);
 		overflow: hidden;
 		container: mini / inline-size;
@@ -217,14 +217,22 @@
 		transition: opacity 0.4s;
 	}
 	.mini-shell:global(.widget-idle) {
-		background-color: rgb(239 236 229 / 0.55); /* --overlay-paper at 55 % */
+		background-color: var(--widget-idle-bg, rgb(239 236 229 / 0.55));
 		box-shadow: 0 10px 26px rgba(0, 0, 0, 0.25);
 	}
 	.mini-shell:global(.widget-idle) .mini-row > *,
 	.mini-shell:global(.widget-idle) .spawn-hairline { opacity: 0.55; }
+	/* Keep the 85% countdown legible over both light and dark desktops.
+	   The backing follows each cluster without moving or resizing its text. */
+	.mini-shell:global(.widget-idle) .mini-row > :is(.count-block, .session-cluster, .clock-stack) {
+		background: var(--overlay-paper);
+		box-shadow: 0 0 0 3px var(--overlay-paper);
+		border-radius: 3px;
+		opacity: 0.95;
+	}
 	.mini-shell:global(.widget-idle) .mini-row > .count-block,
 	.mini-shell:global(.widget-idle) .alert-line { opacity: 0.85; }
-	.mini-shell:global(.widget-idle) .mini-row > .wc-wrap { opacity: 0; pointer-events: none; }
+	.mini-shell:global(.widget-idle) .mini-row > .wc-wrap:not(:focus-within) { opacity: 0; pointer-events: none; }
 	.wc-wrap { transition: opacity 0.25s; flex: none; }
 	@media (prefers-reduced-motion: reduce) {
 		.mini-shell,
@@ -270,7 +278,7 @@
 		padding: 0 3px;
 		border-radius: 8px;
 		background: var(--spawn-color);
-		color: #fff;
+		color: hsl(var(--primary-foreground));
 		font: var(--fw-strong) 11px 'IBM Plex Sans', sans-serif;
 		display: flex;
 		align-items: center;
@@ -310,7 +318,7 @@
 	.v-divider {
 		width: 1px;
 		height: 30px;
-		background: var(--divider-strong);
+		background: var(--gold-line);
 		flex: none;
 	}
 
@@ -373,11 +381,11 @@
 		align-items: center;
 		gap: 8px;
 		padding: 0 10px;
-		background: #f7e7e0;
+		background: var(--widget-alert-bg, #f7e7e0);
 	}
 	.quit-line { animation: quit-line-flash 1s ease-out; }
 	@keyframes quit-line-flash {
-		from { background: #e2a590; }
+		from { background: var(--widget-alert-flash, #e2a590); }
 	}
 	.alert-dot {
 		width: 7px;
@@ -423,4 +431,10 @@
 	@container mini (max-width: 300px) {
 		.clock-server { display: none; }
 	}
+
+	/* A second rim distinguishes the warning band even when gold and amber look alike. */
+	.state-amber .boss-circle { box-shadow: 0 0 0 1px var(--overlay-paper), 0 0 0 3px var(--amber-ink); }
+	.clock-zone { color: var(--gold-ink); }
+	.wc-wrap { --teal: var(--gold-ink); --focus-ring: var(--gold-ink); }
+	.mini-shell:global(.widget-idle) .mini-row > .wc-wrap:focus-within { opacity: 1; background: var(--overlay-paper); }
 </style>
