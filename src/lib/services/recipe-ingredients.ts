@@ -1,6 +1,6 @@
 /**
  * One slot per material. A recipe that lists the same material twice (the data has a few:
- * "Sturdy Whale Tendon Elixir", "Bandless Coral Carpet") needs the SUM of the slots, so the
+ * "Sturdy Whale Tendon Elixir", "Sturdy Whale Tendon Potion") needs the SUM of the slots, so the
  * recipe repository merges them at load. Everything downstream (craftable count, stocked and
  * short rows, the planner's shopping list and consume-on-log, keyed `{#each}` lists) then
  * sees one slot per itemId and needs no special case.

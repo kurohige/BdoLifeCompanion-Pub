@@ -13,7 +13,7 @@ import { grindingDataStore } from "./grinding";
 import { huntingDataStore } from "./hunting";
 import { navigateToRecipeStore } from "./planner";
 import { inventoryKey } from "$lib/services/inventory-keys";
-import { buildItemIndex, type ItemIndex, type RecipeRef, type SpotsInput } from "$lib/services/item-usage";
+import { buildItemIndex, type GatheringItemInput, type ItemIndex, type RecipeRef, type SpotsInput } from "$lib/services/item-usage";
 import type { RecipeCategory, ItemFacts, ItemsFile, ItemTextFile } from "$lib/models";
 import type { Locale } from "$lib/services/persistence";
 
@@ -28,7 +28,7 @@ interface IdsFile {
 	groups: Record<string, { label: string; members: string[] }>;
 }
 interface GatheringFile {
-	items: Record<string, { name: string; image?: string }>;
+	items: Record<string, GatheringItemInput>;
 }
 
 let staticData: Promise<{ ids: IdsFile; gathering: GatheringFile | null }> | null = null;
@@ -106,28 +106,36 @@ export interface ItemDataState {
 export const itemDataStore = writable<ItemDataState>({ status: "idle", locale: null, facts: {}, text: {} });
 
 let factsLoad: Promise<Record<string, ItemFacts>> | null = null;
-let textLoadFor: { locale: Locale; promise: Promise<ItemTextFile | null> } | null = null;
+const textLoads = new Map<Locale, Promise<ItemTextFile | null>>();
+let activeLoad: { locale: Locale; promise: Promise<void> } | null = null;
 
-/**
- * Loads `items.json` once and the text file for `locale`, again when the language changes.
- * A missing text file (404, or the public build) is "missing": the panel shows its empty
- * state, never another language's text. Safe to call from an effect.
- */
+function loadItemText(locale: Locale): Promise<ItemTextFile | null> {
+	const cached = textLoads.get(locale);
+	if (cached) return cached;
+	const load = fetchJson<ItemTextFile>(`/data/items/text.${locale}.json`).then((text) => {
+		if (!text) textLoads.delete(locale);
+		return text;
+	});
+	textLoads.set(locale, load);
+	return load;
+}
+
+/** Loads bundled facts and text, sharing in-flight reads and keeping successful text per language. */
 export async function ensureItemData(locale: Locale): Promise<void> {
+	if (activeLoad?.locale === locale) return activeLoad.promise;
 	const current = get(itemDataStore);
-	if (current.locale === locale && (current.status === "ready" || current.status === "missing")) return;
-	if (textLoadFor?.locale === locale && current.status === "loading") {
-		await textLoadFor.promise;
-		return;
-	}
-	itemDataStore.update((s) => ({ ...s, status: "loading", locale }));
+	if (current.locale === locale && current.status === "ready") return;
+
 	factsLoad ??= fetchJson<ItemsFile>("/data/items/items.json").then((f) => f?.items ?? {});
-	const promise = fetchJson<ItemTextFile>(`/data/items/text.${locale}.json`);
-	textLoadFor = { locale, promise };
-	const [facts, text] = await Promise.all([factsLoad, promise]);
-	// A language switch while this was loading wins: drop the stale answer.
-	if (textLoadFor?.locale !== locale) return;
-	itemDataStore.set({ status: text ? "ready" : "missing", locale, facts, text: text ?? {} });
+	const promise = Promise.all([factsLoad, loadItemText(locale)]).then(([facts, text]) => {
+		// Compare requests as well as locales: en → es → en can share the same reads.
+		if (activeLoad?.promise !== promise) return;
+		activeLoad = null;
+		itemDataStore.set({ status: text ? "ready" : "missing", locale, facts, text: text ?? {} });
+	});
+	activeLoad = { locale, promise };
+	itemDataStore.set({ ...current, status: "loading", locale, text: {} });
+	return promise;
 }
 
 // ── The panel ──
@@ -145,6 +153,8 @@ export interface ItemPanelState {
 	back: { key: string; name: string } | null;
 	/** The recipe the screen already shows (set by the recipe picture): "Open recipe" is hidden for it. */
 	hideRecipeId?: string;
+	/** Local context supplied by the originating screen, never a substitute for game text. */
+	detail?: { image?: string; note: string };
 }
 
 /** null = closed. Not saved. */
@@ -154,10 +164,10 @@ export const itemPanelStore = writable<ItemPanelState | null>(null);
 export function openItemPanel(
 	name: string,
 	trigger: HTMLElement | null = null,
-	options: { hideRecipeId?: string } = {},
+	options: Pick<ItemPanelState, "hideRecipeId" | "detail"> = {},
 ): void {
 	const key = inventoryKey(name);
-	itemPanelStore.set({ key, name, trigger, originKey: key, back: null, hideRecipeId: options.hideRecipeId });
+	itemPanelStore.set({ key, name, trigger, originKey: key, back: null, ...options });
 	void ensureItemIndex();
 }
 

@@ -2,7 +2,7 @@
  * Planner goal search: pure ranking on top of the one shared rule (`searchMatch`).
  *
  * The dropdown is cut at `limit`, so the order decides what the user sees. Name matches come
- * first (a name that starts with the query before one that only contains it), then tag or effect
+ * first (exact, starts with, then contains), then former names, tag or effect
  * matches, then matches through an ingredient or an alternative. Inside a tier the incoming
  * order is kept (the store sorts by name).
  */
@@ -27,7 +27,12 @@ export function goalListKey(
 	state: GoalListState,
 	key: string,
 	count: number,
+	event?: Partial<Pick<KeyboardEvent, "isComposing" | "keyCode" | "altKey" | "ctrlKey" | "metaKey" | "shiftKey">>,
 ): { state: GoalListState; pick?: number } | null {
+	// Some browsers report 229 on the key that commits a composition.
+	if (event && (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) {
+		return null;
+	}
 	if (count === 0) return null;
 	if (!state.open) return key === "ArrowDown" || key === "ArrowUp" ? { state: { ...state, open: true } } : null;
 	const at = (index: number) => ({ state: { open: true, index: Math.max(0, Math.min(index, count - 1)) } });
@@ -67,25 +72,31 @@ export function rankGoalRecipes<R extends MatchSubject, C extends string>(
 ): GoalHit<R, C>[] {
 	const q = query.trim().toLowerCase();
 	if (!q) return [];
-	// Buckets: 0 starts with, 1 name contains, 2 tag or effect, 3 ingredient or alternative.
-	const buckets: GoalHit<R, C>[][] = [[], [], [], []];
+	const maxHits = Number.isNaN(limit) ? Infinity : Math.max(1, Math.ceil(limit));
+	// Exact, prefix and substring matches always outrank aliases, tags, effects and ingredients.
+	const nameBuckets: GoalHit<R, C>[][] = [[], [], []];
+	const remaining: GoalEntry<R, C>[] = [];
 	for (const entry of entries) {
 		const name = entry.recipe.name.toLowerCase();
-		if (name.startsWith(q)) {
-			buckets[0].push({ ...entry, via: null });
-			continue;
+		const tier = name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : -1;
+		if (tier === -1) remaining.push(entry);
+		else if (nameBuckets[tier].length < maxHits) {
+			nameBuckets[tier].push({ ...entry, via: null });
 		}
+	}
+	const out = nameBuckets.flat().slice(0, maxHits);
+	if (out.length >= maxHits) return out;
+
+	const ingredientHits: GoalHit<R, C>[] = [];
+	for (const entry of remaining) {
 		const hit = searchMatch(entry.recipe, q, (id) => nameOf(entry.category, id));
 		if (!hit) continue;
-		const tier = hit.via !== null ? 3 : name.includes(q) ? 1 : 2;
-		buckets[tier].push({ ...entry, via: hit.via });
-	}
-	const out: GoalHit<R, C>[] = [];
-	for (const b of buckets) {
-		for (const h of b) {
-			out.push(h);
-			if (out.length >= limit) return out;
+		if (hit.via === null) {
+			out.push({ ...entry, via: null });
+			if (out.length >= maxHits) return out;
+		} else if (out.length + ingredientHits.length < maxHits) {
+			ingredientHits.push({ ...entry, via: hit.via });
 		}
 	}
-	return out;
+	return out.concat(ingredientHits.slice(0, maxHits - out.length));
 }

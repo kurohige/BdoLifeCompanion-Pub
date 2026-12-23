@@ -46,7 +46,7 @@ export function startCraftingSession(category: RecipeCategory): void {
 export function pauseCraftingSession(): void {
 	craftingSessionStore.update((s) => {
 		if (!s || s.isPaused) return s;
-		return { ...s, isPaused: true, accumulatedMs: s.accumulatedMs + (Date.now() - s.resumedAtMs) };
+		return { ...s, isPaused: true, accumulatedMs: craftingSessionElapsedMs(s, Date.now()) };
 	});
 }
 
@@ -79,7 +79,8 @@ export function reverseCraftInSession(sessionId: string, crafted: number, yielde
 }
 
 export function craftingSessionElapsedMs(s: LiveCraftingSession, nowMs: number): number {
-	return s.accumulatedMs + (s.isPaused ? 0 : nowMs - s.resumedAtMs);
+	// The last shared tick can predate Resume by almost a second.
+	return s.accumulatedMs + (s.isPaused ? 0 : Math.max(0, nowMs - s.resumedAtMs));
 }
 
 /** `HH:MM:SS` elapsed display, ticking on the shared 1s tick. */

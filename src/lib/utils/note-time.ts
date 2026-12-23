@@ -10,7 +10,7 @@
  * - A clock needs a colon or am/pm: "at 6" is not a time ("at 6 stacks").
  * - "tomorrow" needs a clock; it never guesses an hour.
  * - A clock already past today means the next one (tomorrow), never the past.
- * - English only: the capture commands themselves are English (`/remind`).
+ * - English and Spanish time phrases share the same `/remind` command.
  *
  * Pure and clock-injected (`now`) so the tests do not depend on the hour they
  * run at. Everything is local time, like the chip that displays it.
@@ -32,18 +32,29 @@ const UNIT_MS: Record<string, number> = {
 	d: 24 * 60 * MINUTE,
 	day: 24 * 60 * MINUTE,
 	days: 24 * 60 * MINUTE,
+	minuto: MINUTE,
+	minutos: MINUTE,
+	hora: 60 * MINUTE,
+	horas: 60 * MINUTE,
+	día: 24 * 60 * MINUTE,
+	días: 24 * 60 * MINUTE,
 };
 
 /** Longer spellings first, so "minutes" is not read as "m" + "inutes". */
 const UNIT = "(?:minutes|minute|mins|min|m|hours|hour|hrs|hr|h|days|day|d)";
+const SPANISH_UNIT = "(?:minutos|minuto|mins|min|m|horas|hora|h|días|día|d)";
 const SPAN = `(?:\\d{1,4}\\s*${UNIT})`;
+const SPANISH_SPAN = `(?:\\d{1,4}\\s*${SPANISH_UNIT})`;
 /** "in 20m", "in 1h30m", "in 1h 30m", "in 2 hours". */
 const RELATIVE = `in\\s+${SPAN}(?:\\s*${SPAN})*`;
+/** "en 20 minutos", "en 1 hora y 30 minutos", "en 1h 30m". */
+const SPANISH_RELATIVE = `en\\s+${SPANISH_SPAN}(?:(?:\\s+y\\s+|\\s*)${SPANISH_SPAN})*`;
 /** "18:30", "6pm", "6:30 pm" — a colon or am/pm is required. */
 const CLOCK = `(?:\\d{1,2}:\\d{2}(?:\\s*[ap]m)?|\\d{1,2}\\s*[ap]m)`;
 /** "at 18:30", "today 18:30", "today at 6pm", "tomorrow 9:00", "tomorrow at 9am". */
 const ABSOLUTE = `(?:(?:today|tomorrow)(?:\\s+at)?|at)\\s+${CLOCK}`;
-const PHRASE = `(?:${RELATIVE}|${ABSOLUTE})`;
+const SPANISH_ABSOLUTE = `(?:(?:hoy|mañana)(?:\\s+a\\s+las?)?|a\\s+las?)\\s+${CLOCK}`;
+const PHRASE = `(?:${RELATIVE}|${SPANISH_RELATIVE}|${ABSOLUTE}|${SPANISH_ABSOLUTE})`;
 
 const AT_START = new RegExp(`^(${PHRASE})(?:\\s+|$)`, "i");
 const AT_END = new RegExp(`(?:^|\\s+)(${PHRASE})$`, "i");
@@ -62,7 +73,8 @@ export interface ParsedWhen {
 
 function relativeMs(phrase: string): number | null {
 	let total = 0;
-	for (const m of phrase.matchAll(new RegExp(`(\\d{1,4})\\s*(${UNIT})`, "gi"))) {
+	const unit = /^en\s/i.test(phrase) ? SPANISH_UNIT : UNIT;
+	for (const m of phrase.matchAll(new RegExp(`(\\d{1,4})\\s*(${unit})`, "gi"))) {
 		total += Number(m[1]) * UNIT_MS[m[2].toLowerCase()];
 	}
 	if (total <= 0 || total > MAX_RELATIVE_MS) return null;
@@ -90,24 +102,20 @@ function clockOf(text: string): { h: number; min: number } | null {
 function absoluteMs(phrase: string, now: number): number | null {
 	const clock = clockOf(phrase);
 	if (!clock) return null;
-	const lower = phrase.toLowerCase();
+	return resolveReminderClock(clock.h, clock.min, now, /^(?:tomorrow|mañana)\s/i.test(phrase));
+}
+
+/** Resolve a local clock to its next occurrence, or explicitly to tomorrow. */
+export function resolveReminderClock(hour: number, minute: number, now: number, tomorrow = false): number {
 	const at = new Date(now);
-	at.setSeconds(0, 0);
-	at.setHours(clock.h, clock.min);
-	if (lower.startsWith("tomorrow")) {
-		// setDate, not +24h: a DST change between today and tomorrow must not
-		// move the clock time by an hour.
-		const t = new Date(now);
-		t.setDate(t.getDate() + 1);
-		t.setHours(clock.h, clock.min, 0, 0);
-		return t.getTime();
+	if (!tomorrow) {
+		const today = new Date(now).setHours(hour, minute, 0, 0);
+		if (today > now) return today;
 	}
-	if (at.getTime() <= now) {
-		// "at 9:00" typed at 10:00 means tomorrow morning, never the past.
-		at.setDate(at.getDate() + 1);
-		at.setHours(clock.h, clock.min, 0, 0);
-	}
-	return at.getTime();
+	// Advance the original date before applying the clock. Today's DST gap
+	// may have moved the trial time forward, which must not carry into tomorrow.
+	at.setDate(at.getDate() + 1);
+	return at.setHours(hour, minute, 0, 0);
 }
 
 /**
@@ -122,7 +130,7 @@ export function parseWhen(text: string, now: number = Date.now()): ParsedWhen | 
 		const m = trimmed.match(re);
 		if (!m) continue;
 		const phrase = m[1];
-		const when = /^in\s/i.test(phrase) ? (() => {
+		const when = /^(?:in|en)\s/i.test(phrase) ? (() => {
 			const ms = relativeMs(phrase);
 			return ms == null ? null : now + ms;
 		})() : absoluteMs(phrase, now);

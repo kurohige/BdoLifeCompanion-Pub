@@ -15,6 +15,7 @@
 	import ItemIcon from "./ItemIcon.svelte";
 	import { m } from "$lib/paraglide/messages";
 	import { inventoryStore, catalogsStore } from "$lib/stores";
+	import { settingsStore } from "$lib/stores/settings";
 	import {
 		itemPanelStore,
 		itemIndexStore,
@@ -29,7 +30,7 @@
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { gameTextFor, itemMeta } from "$lib/services/item-text";
 	import { getHeldQuantity } from "$lib/services/inventory-keys";
-	import { isDesignItem, isPermitItem, obtainFor, replacementGroupsFor, showDropsFor, usageFor } from "$lib/services/item-usage";
+	import { ingredientGroupsFor, isDesignItem, isPermitItem, obtainFor, replacementGroupsFor, replacementRowsFor, showDropsFor, usageFor } from "$lib/services/item-usage";
 	import { exchangesForFruitOfNature } from "$lib/services/item-hints";
 	import { craftedAtRows } from "$lib/services/furniture-filter";
 	import { cpText, cpTitle, workshopPlace, workshopTypeFull } from "./furniture-labels";
@@ -54,6 +55,8 @@
 	const group = $derived(panel ? (index?.groups.get(panel.key) ?? null) : null);
 	const title = $derived(usage?.name ?? "");
 	const backName = $derived(panel?.back ? usageFor(index, panel.back.name).name : "");
+	const detail = $derived(panel && !panel.back ? panel.detail : undefined);
+	const detailId = $derived(panel && detail ? index?.gameIds.get(panel.key) : undefined);
 	const hasGameId = $derived(!!panel && !!index && index.ids.has(panel.key));
 	// Game text for this item in the current language; null when the language has no text file or no entry.
 	const gameText = $derived.by(() => {
@@ -72,17 +75,19 @@
 		return parts;
 	});
 	const effectLines = $derived([...(gameText?.effect ?? []), ...(gameText?.notes ?? [])]);
-	const obtain = $derived(usage ? obtainFor(usage) : null);
+	const obtain = $derived(usage ? obtainFor(usage, gameText?.obtain) : null);
+	const ingredientGroupRows = $derived(ingredientGroupsFor(index, usage?.madeBy ?? usage?.processedBy[0]));
+	const replacementRows = $derived(usage ? replacementRowsFor(usage.replaceableBy) : []);
 	const replacementGroups = $derived(usage ? replacementGroupsFor(index, usage) : []);
 	const showDrops = $derived(usage ? showDropsFor(usage) : false);
 	const isDesign = $derived(panel ? isDesignItem(index, panel.name) : false);
 	const isPermit = $derived(panel ? isPermitItem(index, panel.name) : false);
-	// A furniture item lists the workshops that craft it: lowest level first.
+	// Match the furniture card's requirements and ownership ordering.
 	const craftedRows = $derived.by(() => {
 		if (!obtain || obtain.kind !== "recipe" || obtain.category !== "furniture") return [];
 		const catalog = $catalogsStore.get("furniture");
 		const recipe = catalog?.recipes.find((r) => r.id === obtain.recipe.recipeId);
-		return catalog && recipe ? craftedAtRows(recipe, catalog.workshops) : [];
+		return catalog && recipe ? craftedAtRows(recipe, catalog.workshops, undefined, $settingsStore.my_workshops ?? {}) : [];
 	});
 	const usedInRows = $derived(usage ? (expanded ? usage.usedIn : usage.usedIn.slice(0, COLLAPSED_ROWS)) : []);
 	const processedRows = $derived(usage ? (processingExpanded ? usage.processedBy : usage.processedBy.slice(0, PROCESSING_ROWS)) : []);
@@ -178,7 +183,7 @@
 		aria-labelledby="item-panel-title"
 	>
 		<header class="ip-head">
-			<span class="ip-icon gold-frame"><ItemIcon name={title} /></span>
+			<span class="ip-icon gold-frame"><ItemIcon name={title} fallback={detail?.image} /></span>
 			<div class="ip-titles">
 				{#if panel.back}
 					<button type="button" class="ip-back" onclick={panelBack} aria-label={m.item_panel_back({ name: backName })}>
@@ -187,6 +192,7 @@
 					</button>
 				{/if}
 				<h2 class="ip-title" id="item-panel-title">{title}</h2>
+				{#if detailId}<p class="ip-meta font-mono">ID {detailId}</p>{/if}
 				{#if group}
 					<p class="ip-meta">{m.item_panel_group_kind()}</p>
 				{:else if isDesign}
@@ -208,6 +214,7 @@
 		</header>
 
 		<div class="ip-body" bind:this={bodyEl}>
+			{#if detail?.note}<p class="ip-desc">{detail.note}</p>{/if}
 			<!-- Description from the game's text; the dashed box when the item has none (or the
 			     language has no text file yet). A group is not an item and has none. -->
 			{#if !group}
@@ -308,15 +315,52 @@
 					<h3 class="ip-label">{m.furniture_crafted_at()}<span class="ip-label-meta">{craftedRows.length === 1 ? m.furniture_workshop_count_one() : m.furniture_workshop_count({ count: craftedRows.length })}</span></h3>
 					<div class="ip-rows">
 						{#each craftedRows as row, i (`${i}:${row.workshop.id}`)}
-							<div class="ip-row ip-row-static">
+							<div class="ip-row ip-row-static" class:ip-row-yours={row.reach === "yours"} class:ip-row-low={row.reach === "low"}>
 								<span class="ip-row-text">
 									<span class="ip-row-name">{row.workshop.house}</span>
 									<span class="ip-row-sub">{workshopPlace(row.workshop)} · {workshopTypeFull(row.workshop)}</span>
+									{#if row.owned !== null && row.reach === "yours"}
+										<span class="ip-row-sub ip-owned">{m.furniture_ca_yours({ level: row.owned })}</span>
+									{:else if row.owned !== null && row.reach === "low"}
+										<span class="ip-row-sub ip-owned">{m.furniture_ca_yours_low({ owned: row.owned, level: row.level })}</span>
+									{/if}
 								</span>
 								<span class="ip-row-lvl">{m.furniture_level_of({ level: row.level, max: row.workshop.maxLevel })}<small title={cpTitle(row.workshop)}>{cpText(row.workshop)}</small></span>
 							</div>
 						{/each}
 					</div>
+				</section>
+			{/if}
+
+			{#if ingredientGroupRows.length > 0}
+				<section class="ip-sec">
+					<h3 class="ip-label">{m.item_panel_ingredient_groups()}</h3>
+					{#each ingredientGroupRows as slot, i (i)}
+						<h4 class="ip-group-title">
+							<button type="button" class="ip-link" onclick={() => openItemFromPanel(slot.group.label)}>
+								{slot.group.label} ×{slot.amount}
+							</button>
+						</h4>
+						{#if slot.choices.length > 0}
+							{#if slot.choices[0].amount === undefined}
+								<p class="ip-none">{m.item_panel_group_suggestions()}</p>
+							{/if}
+							<ul class="ip-rows ip-group-choices">
+								{#each slot.choices as choice, j (j)}
+									<li>
+										<button type="button" class="ip-row" onclick={() => openItemFromPanel(choice.name)}>
+											<span class="ip-thumb"><ItemIcon name={choice.name} /></span>
+											<span class="ip-row-text"><span class="ip-row-name">{choice.name}</span></span>
+											{#if choice.amount !== undefined}
+												<span class="ip-row-qty">×{choice.amount}</span>
+											{/if}
+											<svg class="ip-chev" width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4-4 4" /></svg>
+										</button>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					{/each}
 				</section>
 			{/if}
 
@@ -356,17 +400,19 @@
 			{#if !group}
 				<section class="ip-sec">
 					<h3 class="ip-label">{m.item_panel_replaced_by()}</h3>
-					{#if usage.replaceableBy.length === 0 && replacementGroups.length === 0}
+					{#if replacementRows.length === 0 && replacementGroups.length === 0}
 						<p class="ip-none">{m.item_panel_replaced_none()}</p>
 					{/if}
-					{#if usage.replaceableBy.length > 0}
+					{#if replacementRows.length > 0}
 						<div class="ip-rows">
-							{#each usage.replaceableBy as rep (rep.key + ":" + rep.amount + ":" + rep.per)}
+							{#each replacementRows as rep (rep.key)}
 								<button type="button" class="ip-row" onclick={() => openItemFromPanel(rep.name)}>
 									<span class="ip-thumb"><ItemIcon name={rep.name} /></span>
 									<span class="ip-row-text">
 										<span class="ip-row-name">{rep.name}</span>
-										<span class="ip-row-sub">{rep.amount === rep.per ? m.item_panel_ratio_same() : m.item_panel_ratio({ amount: rep.amount, per: rep.per })} · {inRecipes(rep.recipes)}</span>
+										{#each rep.ratios as ratio (ratio.amount + ":" + ratio.per)}
+											<span class="ip-row-sub">{ratio.amount === ratio.per ? m.item_panel_ratio_same() : m.item_panel_ratio({ amount: ratio.amount, per: ratio.per })} · {inRecipes(ratio.recipes)}</span>
+										{/each}
 									</span>
 									<svg class="ip-chev" width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4-4 4" /></svg>
 								</button>
@@ -642,6 +688,12 @@
 	/* "Crafted at" rows: information, not buttons. */
 	.ip-row-static { align-items: flex-start; cursor: default; }
 	.ip-row-static:hover { background: transparent; }
+	.ip-row-yours, .ip-row-yours:hover { background: var(--gold-selected); }
+	.ip-row-low, .ip-row-low:hover { background: var(--rust-tint); }
+	.ip-row-yours .ip-owned { color: var(--gold-ink); }
+	.ip-row-low .ip-owned { color: var(--rust-ink); }
+	.ip-group-title { margin: 8px 0 0; font: inherit; }
+	.ip-group-choices { padding-left: 0; list-style: none; }
 	.ip-row-lvl {
 		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		color: var(--ink-mid);

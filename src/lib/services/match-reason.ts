@@ -17,6 +17,18 @@ export interface MatchSubject {
 	ingredients: readonly { itemId: string; alternatives?: readonly { itemId: string }[] }[];
 }
 
+/** Whether any main or alternative ingredient has exactly the normalized query as its name. */
+export function usesExactIngredient(
+	recipe: MatchSubject,
+	q: string,
+	nameOf: (itemId: string) => string,
+): boolean {
+	const matches = (id: string) => nameOf(id).toLowerCase() === q;
+	return recipe.ingredients.some((ing) =>
+		matches(ing.itemId) || ing.alternatives?.some((alt) => matches(alt.itemId)),
+	);
+}
+
 /**
  * Whether `recipe` matches `q` (already trimmed and lower-cased, non-empty) and, when only an
  * ingredient made it match, that ingredient's display name. `via` is null for a match by name,

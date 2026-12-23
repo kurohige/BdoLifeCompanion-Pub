@@ -18,6 +18,7 @@ import { inventoryKey } from "./inventory-keys";
 import { isCrystalName } from "./crystal-filter";
 import { compareProfit } from "./market-prices";
 import { nameMatches } from "./recipe-renames";
+import { exactRecipeMatchesFirst } from "./exact-product-search";
 
 export type ProcessingSort = "used" | "az" | "profit";
 
@@ -118,6 +119,10 @@ export function wayUsesInput(way: Recipe, queryLower: string): boolean {
 	return way.ingredients.some((i) => nameMatches(i.itemId, queryLower));
 }
 
+function wayUsesExactInput(way: Recipe, queryLower: string): boolean {
+	return way.ingredients.some((i) => i.itemId.toLowerCase() === queryLower);
+}
+
 /** "×3" or "×1–4": the card and the rows. An en dash, never a hyphen. */
 export function yieldRange(way: Recipe): string {
 	const lo = way.outputAmount ?? 1;
@@ -175,25 +180,27 @@ interface Evaluated {
 	via: boolean;
 }
 
-function evaluate(item: ProcessingItem, q: string, method: "all" | ProcessingMethod, showGear: boolean): Evaluated | null {
-	const shown = shownWays(item, showGear);
-	const ways = method === "all" ? shown : shown.filter((w) => w.method === method);
+function evaluate(item: ProcessingItem, ways: Recipe[], inputQuery: string, allMethods: boolean): Evaluated | null {
 	if (ways.length === 0) return null;
 
-	const nameMatch = q === "" || nameMatches(item.name, q);
-	let matching: Recipe | null = null;
-	if (!nameMatch) {
-		matching = ways.find((w) => wayUsesInput(w, q)) ?? null;
-		if (!matching) return null;
-	}
-
 	// What the row shows. The item's existing recipe stands unless a way led here.
-	if (matching) {
-		const defaultMatches = ways.includes(item.defaultWay) && wayUsesInput(item.defaultWay, q);
-		const pick = defaultMatches && !item.existing ? item.defaultWay : matching;
+	if (inputQuery) {
+		const preferred = item.existing ? null : item.defaultWay;
+		let pick: Recipe | null = null;
+		let pickedExact = false;
+		for (const way of ways) {
+			if (!wayUsesInput(way, inputQuery)) continue;
+			const exact = wayUsesExactInput(way, inputQuery);
+			if (!pick || (exact && !pickedExact) || (exact === pickedExact && way === preferred)) {
+				pick = way;
+				pickedExact = exact;
+			}
+			if (pickedExact && (!preferred || pick === preferred)) break;
+		}
+		if (!pick) return null;
 		return { ways, recipe: pick, isWay: true, via: pick !== item.defaultWay || item.existing !== null };
 	}
-	if (item.existing && method === "all") return { ways, recipe: item.existing.recipe, isWay: false, via: false };
+	if (item.existing && allMethods) return { ways, recipe: item.existing.recipe, isWay: false, via: false };
 	if (item.existing) return { ways, recipe: ways[0], isWay: true, via: true };
 	const def = ways.includes(item.defaultWay) ? item.defaultWay : ways[0];
 	return { ways, recipe: def, isWay: true, via: def !== item.defaultWay };
@@ -212,30 +219,40 @@ export function processingList(items: readonly ProcessingItem[], opts: Processin
 		}
 		return n;
 	};
-	const passesToggles = (item: ProcessingItem, ev: Evaluated): boolean => {
-		if (f.crystalsOnly && !isCrystalName(item.name)) return false;
-		if (opts.favoritesOnly && !opts.favorites.has(item.defaultRecipe.id)) return false;
-		if (opts.craftableOnly && can(ev.recipe) <= 0) return false;
-		return true;
-	};
+	const passesCraftable = (ev: Evaluated | null): ev is Evaluated =>
+		ev !== null && (!opts.craftableOnly || can(ev.recipe) > 0);
 
 	const rows: ProcessingRow[] = [];
 	let allMethods = 0;
 	const methodCounts = new Map<ProcessingMethod, number>();
 	for (const item of items) {
-		const base = evaluate(item, q, "all", f.showGear);
-		if (!base || !passesToggles(item, base)) continue;
-		allMethods++;
+		if (f.crystalsOnly && !isCrystalName(item.name)) continue;
+		if (opts.favoritesOnly && !opts.favorites.has(item.defaultRecipe.id)) continue;
+		const shown = shownWays(item, f.showGear);
+		const inputQuery = q && !nameMatches(item.name, q) ? q : "";
+		const base = evaluate(item, shown, inputQuery, true);
+		if (!base) continue;
+		const basePasses = passesCraftable(base);
+		if (basePasses) allMethods++;
+		let ev = f.method === "all" && basePasses ? base : null;
 		// Each method this item has a shown way for, under the same search and toggles.
-		const methods = new Set<ProcessingMethod>();
-		for (const w of base.ways) if (w.method) methods.add(w.method);
-		for (const m of methods) {
-			const ev = evaluate(item, q, m, f.showGear);
-			if (ev && passesToggles(item, ev)) methodCounts.set(m, (methodCounts.get(m) ?? 0) + 1);
+		const waysByMethod = new Map<ProcessingMethod, Recipe[]>();
+		for (const w of shown) {
+			if (!w.method) continue;
+			const ways = waysByMethod.get(w.method);
+			if (ways) ways.push(w);
+			else waysByMethod.set(w.method, [w]);
+		}
+		for (const [method, ways] of waysByMethod) {
+			const methodResult = ways.length === shown.length && !item.existing
+				? base
+				: evaluate(item, ways, inputQuery, false);
+			if (!passesCraftable(methodResult)) continue;
+			methodCounts.set(method, (methodCounts.get(method) ?? 0) + 1);
+			if (method === f.method) ev = methodResult;
 		}
 
-		const ev = f.method === "all" ? base : evaluate(item, q, f.method, f.showGear);
-		if (!ev || !passesToggles(item, ev)) continue;
+		if (!ev) continue;
 		rows.push({
 			item,
 			recipe: ev.recipe,
@@ -255,7 +272,14 @@ export function processingList(items: readonly ProcessingItem[], opts: Processin
 		rows.sort((a, b) => compareProfit(a.profit, b.profit) || a.item.name.localeCompare(b.item.name));
 	else rows.sort((a, b) => a.item.name.localeCompare(b.item.name));
 
-	return { rows, allMethods, methodCounts, wayTotal: rows.reduce((n, r) => n + r.ways.length, 0) };
+	return {
+		rows: exactRecipeMatchesFirst(rows, q, (r) => r.item.name, (r, query) =>
+			r.ways.some((way) => wayUsesExactInput(way, query)),
+		),
+		allMethods,
+		methodCounts,
+		wayTotal: rows.reduce((n, r) => n + r.ways.length, 0),
+	};
 }
 
 /** Items that would match through ways that melt gear: the empty list's "N items match through ways that melt gear". */

@@ -20,25 +20,16 @@
 	import { m } from "$lib/paraglide/messages";
 	import { showingSessionsText } from "$lib/utils/count-labels";
 	import { allRecipesStore } from "$lib/stores/planner";
+	import { filterCraftLog } from "$lib/services/log-filters";
 	import { sameNameDifferences } from "$lib/services/recipe-index";
 
 	onMount(() => {
 		openCraftingLog();
 	});
 
-	const filteredSessions = $derived.by(() => {
-		let sessions = $craftingLogStore;
-		const category = $logCraftingCategoryStore;
-		if (category !== "all") {
-			sessions = sessions.filter((s) => s.category.toLowerCase() === category);
-		}
-		const search = $logCraftingSearchStore;
-		if (search.trim()) {
-			const q = search.toLowerCase();
-			sessions = sessions.filter((s) => s.recipeName.toLowerCase().includes(q));
-		}
-		return sessions;
-	});
+	const filteredSessions = $derived(
+		filterCraftLog($craftingLogStore, $logCraftingCategoryStore, $logCraftingSearchStore),
+	);
 
 	// Two recipes with one name (Makgeolli) get "uses Dough" under the name; no other row changes.
 	const sameName = $derived(sameNameDifferences($allRecipesStore.filter((r) => r.category !== "furniture").map((r) => r.recipe)));
@@ -163,6 +154,7 @@
 		{:else}
 			{#each filteredSessions as session (session.id)}
 				{@const armed = armedId === session.id}
+				{@const category = session.category.toLowerCase()}
 				<div class="gold-row history-row transition-colors">
 					<div class="flex items-start justify-between gap-2">
 						<div class="flex-1 min-w-0">
@@ -180,12 +172,12 @@
 							<div class="flex flex-wrap gap-x-4 gap-y-1 text-fs-meta text-muted-foreground">
 								<!-- Furniture has no mastery and no proc rate: those two would always read blank and 1.00x.
 								     Processing has no mastery either (logged as 0), but its yield is real, so the rate stays. -->
-								{#if session.category !== "furniture" && session.category !== "processing"}
+								{#if category !== "furniture" && category !== "processing"}
 									<span>{m.log_field_mastery()} <span class="text-foreground">{session.mastery}</span></span>
 								{/if}
 								<span>{m.log_field_crafted()} <span class="text-foreground">{session.crafted}</span></span>
 								<span>{m.log_field_yielded()} <span class="text-foreground font-mono">{session.yielded}</span></span>
-								{#if session.category !== "furniture"}
+								{#if category !== "furniture"}
 									<span>{m.log_field_rate()} <span class="text-foreground font-mono">{formatYieldRate(session.crafted, session.yielded)}</span></span>
 								{/if}
 							</div>

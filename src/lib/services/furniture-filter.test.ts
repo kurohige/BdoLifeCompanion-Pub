@@ -9,16 +9,13 @@ import {
 	craftedAtRows,
 	distinctWorkshopCount,
 	filterFurniture,
+	furnitureMenuCounts,
 	furnitureSortKey,
 	isFurnitureFilterActive,
-	kindCounts,
-	levelCounts,
 	recipeKind,
-	regionCounts,
 	regionsInOrder,
 	sortFurniture,
 	specialtyKeyId,
-	typeCounts,
 	typesInRegion,
 	type FurnitureFilter,
 } from "./furniture-filter";
@@ -71,19 +68,64 @@ describe("filterFurniture", () => {
 describe("option counts", () => {
 	const all = file.recipes;
 	it("the Drieghan type menu has Furniture 0 and Old Moon 0", () => {
-		const c = typeCounts(all, workshops, f({ region: "Drieghan" }), noKinds);
+		const { types: c } = furnitureMenuCounts(all, workshops, f({ region: "Drieghan" }), noKinds);
 		expect(c.furniture).toBe(0);
 		expect(c["old-moon"]).toBe(0);
 		expect(c.specialty).toBeGreaterThan(0);
 	});
 	it("a count equals the list length once that option is chosen", () => {
 		const base = f({ region: "Calpheon", maxLevel: 3 });
-		const c = typeCounts(all, workshops, base, noKinds);
-		expect(c["old-moon"]).toBe(filterFurniture(all, workshops, { ...base, type: "old-moon" }, noKinds).length);
-		const r = regionCounts(all, workshops, base, noKinds);
-		expect(r.get("Mediah")).toBe(filterFurniture(all, workshops, { ...base, region: "Mediah" }, noKinds).length);
-		const l = levelCounts(all, workshops, base, noKinds);
-		expect(l.get(2)).toBe(filterFurniture(all, workshops, { ...base, maxLevel: 2 }, noKinds).length);
+		const counts = furnitureMenuCounts(all, workshops, base, noKinds);
+		expect(counts.types["old-moon"]).toBe(filterFurniture(all, workshops, { ...base, type: "old-moon" }, noKinds).length);
+		expect(counts.regions.get("Mediah")).toBe(filterFurniture(all, workshops, { ...base, region: "Mediah" }, noKinds).length);
+		expect(counts.levels.get(2)).toBe(filterFurniture(all, workshops, { ...base, maxLevel: 2 }, noKinds).length);
+	});
+	it("updates every option and All when Craftable now is toggled", () => {
+		const craftable = new Map<string, number>();
+		const craftableRecipes = all.filter((recipe, index) => {
+			if (index % 5 === 0) {
+				craftable.set(recipe.id, 3);
+				return true;
+			}
+			if (index % 5 === 1) craftable.set(recipe.id, 0);
+			return false;
+		});
+		const base = f({ region: "Calpheon", type: "furniture", maxLevel: 3, manorOnly: true, kind: "other" });
+		const on = furnitureMenuCounts(all, workshops, base, noKinds, {}, craftable);
+		const off = furnitureMenuCounts(all, workshops, base, noKinds);
+		expect(on).not.toEqual(off);
+		for (const [counts, recipes] of [[on, craftableRecipes], [off, all]] as const) {
+			const menuCount = (over: Partial<FurnitureFilter>) => filterFurniture(recipes, workshops, { ...base, ...over }, noKinds).length;
+			for (const [region, count] of counts.regions) expect(count).toBe(menuCount({ region }));
+			for (const type of ["furniture", "old-moon", "specialty"] as const) expect(counts.types[type]).toBe(menuCount({ type }));
+			for (const [maxLevel, count] of counts.levels) expect(count).toBe(menuCount({ maxLevel }));
+			for (const [kind, count] of counts.kinds) expect(count).toBe(menuCount({ kind }));
+			expect(counts.regionAll).toBe(menuCount({ region: "all" }));
+			expect(counts.typeAll).toBe(menuCount({ type: "all" }));
+			expect(counts.levelAll).toBe(menuCount({ maxLevel: "all" }));
+			expect(counts.kindAll).toBe(menuCount({ kind: "all" }));
+		}
+	});
+	it("counts a recipe once when eligible workshops overlap in region and type", () => {
+		const [first, second, elsewhere] = [
+			{ id: "first", region: "Calpheon", type: "furniture" },
+			{ id: "second", region: "Calpheon", type: "furniture" },
+			{ id: "elsewhere", region: "Mediah", type: "old-moon" },
+		] as const;
+		const houses = new Map<string, Workshop>([first, second, elsewhere].map((w) => [
+			w.id, { ...w, house: w.id, cpBuilding: 1, cpTotal: 1, maxLevel: 5 },
+		]));
+		const recipe = { ...byName("Floor Carpet"), craftedAt: [
+			{ workshop: first.id, level: 4 },
+			{ workshop: second.id, level: 2 },
+			{ workshop: elsewhere.id, level: 1 },
+		] };
+		const counts = furnitureMenuCounts([recipe], houses, f({ region: "Calpheon", type: "furniture" }), noKinds);
+		expect(counts.regions).toEqual(new Map([["Calpheon", 1], ["Mediah", 0]]));
+		expect(counts.types).toEqual({ furniture: 1, "old-moon": 0, specialty: 0 });
+		expect(counts.levels).toEqual(new Map([[1, 0], [2, 1], [3, 1], [4, 1]]));
+		expect(counts.kinds.get("other")).toBe(1);
+		expect([counts.regionAll, counts.typeAll, counts.levelAll, counts.kindAll]).toEqual([1, 1, 1, 1]);
 	});
 	it("lists the 11 regions in data order and a region's types", () => {
 		expect(regionsInOrder(workshops)).toHaveLength(11);
@@ -137,7 +179,7 @@ describe("kind filter", () => {
 	it("a kind count equals the list length once that kind is chosen", () => {
 		const all = file.recipes;
 		const base = f({ region: "Calpheon" });
-		const c = kindCounts(all, workshops, base, kinds);
+		const { kinds: c } = furnitureMenuCounts(all, workshops, base, kinds);
 		for (const k of FURNITURE_KINDS) expect(c.get(k)).toBe(filterFurniture(all, workshops, { ...base, kind: k }, kinds).length);
 	});
 	it("counts toward the active filters", () => {

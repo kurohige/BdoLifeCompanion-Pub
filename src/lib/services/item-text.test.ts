@@ -2,6 +2,12 @@ import { describe, it, expect } from "vitest";
 import { parseGameDescription, cleanGameText, isEmptyText, itemMeta, gameTextFor, splitIngredientLines, splitInlineLists } from "./item-text";
 
 describe("parseGameDescription", () => {
+	it("keeps an undashed opening effect with its cooldown", () => {
+		expect(parseGameDescription("Effect: Boost damage\n- Cooldown: 10 sec").text).toEqual({
+			effect: ["Boost damage", "Cooldown: 10 sec"],
+		});
+	});
+
 	it("keeps a plain sentence as the description", () => {
 		const r = parseGameDescription("Silver is used as the common currency.");
 		expect(r.text).toEqual({ description: "Silver is used as the common currency." });

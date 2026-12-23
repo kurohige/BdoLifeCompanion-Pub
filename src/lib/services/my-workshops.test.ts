@@ -22,9 +22,8 @@ import {
 	craftedAtRows,
 	distinctWorkshopCount,
 	filterFurniture,
+	furnitureMenuCounts,
 	isFurnitureFilterActive,
-	regionCounts,
-	typeCounts,
 	type FurnitureFilter,
 } from "./furniture-filter";
 import type { FurnitureKind } from "./furniture-kinds";
@@ -199,11 +198,10 @@ describe("'In my workshops' filter", () => {
 	});
 	it("the menu counts follow it", () => {
 		const base = f({ mine: true });
-		const r = regionCounts(recipes, workshops, base, noKinds, sample);
-		expect(r.get("Mediah")).toBe(0);
-		expect(r.get("Serendia")).toBe(filterFurniture(recipes, workshops, { ...base, region: "Serendia" }, noKinds, sample).length);
-		const t = typeCounts(recipes, workshops, base, noKinds, sample);
-		expect(t["old-moon"]).toBe(filterFurniture(recipes, workshops, { ...base, type: "old-moon" }, noKinds, sample).length);
+		const { regions, types } = furnitureMenuCounts(recipes, workshops, base, noKinds, sample);
+		expect(regions.get("Mediah")).toBe(0);
+		expect(regions.get("Serendia")).toBe(filterFurniture(recipes, workshops, { ...base, region: "Serendia" }, noKinds, sample).length);
+		expect(types["old-moon"]).toBe(filterFurniture(recipes, workshops, { ...base, type: "old-moon" }, noKinds, sample).length);
 	});
 	it("the page stat counts only your houses while it is on", () => {
 		const list = filterFurniture(recipes, workshops, f({ mine: true }), noKinds, sample);

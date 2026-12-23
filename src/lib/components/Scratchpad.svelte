@@ -21,7 +21,7 @@
 	- Detached only: a translucent ground over the game, and an idle fade.
 -->
 <script lang="ts">
-	import { tick, onMount, onDestroy } from "svelte";
+	import { tick, onMount, onDestroy, untrack } from "svelte";
 	import type { UnlistenFn } from "@tauri-apps/api/event";
 	import {
 		notesStore,
@@ -48,6 +48,15 @@
 	import { tickStore } from "$lib/stores/boss-timer";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { parseCapture, newId } from "$lib/utils/note-parser";
+	import { scratchpadKey } from "$lib/utils/scratchpad-keys";
+	import {
+		countScratchpadCategories,
+		firstScratchpadResult,
+		matchesScratchpadNote,
+		matchesScratchpadText,
+		scratchpadSegments,
+		visibleScratchpadCategory,
+	} from "$lib/utils/scratchpad-search";
 	import {
 		dueChip,
 		ageOf,
@@ -71,9 +80,7 @@
 	/** Which note the editor window holds (null = editor closed). */
 	const editingId = $derived($settingsStore.note_editing_id);
 
-	function categoryName(key: string): string {
-		return $noteCategoriesStore.find((c) => c.key === key)?.name ?? "";
-	}
+	const categoryNames = $derived(new Map($noteCategoriesStore.map(({ key, name }) => [key, name])));
 
 	let showDone = $state(false);
 
@@ -86,25 +93,22 @@
 	let catFilter = $state<string | null>(null);
 	let searchEl: HTMLInputElement | null = $state(null);
 
-	const q = $derived(query.trim().toLowerCase());
+	const q = $derived(searching ? query.trim().toLowerCase() : "");
 	const hasQuery = $derived(q.length > 0);
 
-	/** Case-insensitive substring. No fuzzy matching, no ranking (5.4). */
-	function hit(text: string | null | undefined): boolean {
-		return !!text && text.toLowerCase().includes(q);
-	}
+	// Match category labels once per query. Category keys and reminder times
+	// are excluded from text search (5.5).
+	const matchingCategories = $derived.by(() => {
+		const keys = new Set<string>();
+		if (!hasQuery) return keys;
+		for (const [key, name] of categoryNames) {
+			if (matchesScratchpadText(name, q)) keys.add(key);
+		}
+		return keys;
+	});
+
 	function matches(note: Note): boolean {
-		if (!hasQuery) return true;
-		if (hit(note.title)) return true;
-		if (hit(note.body)) return true;
-		if (hit(note.tag)) return true;
-		// Category NAME, never category_key — the key is an opaque id the user
-		// never sees, and would match query fragments by accident.
-		if (hit(categoryName(note.category_key))) return true;
-		if (note.items?.some((i) => hit(i.t))) return true;
-		// `when` is deliberately NOT searched: a clock time is a filter, not a
-		// text query (5.5).
-		return false;
+		return matchesScratchpadNote(note, q, matchingCategories);
 	}
 
 	// ── What a row shows ──
@@ -127,11 +131,12 @@
 	// ── Ordering ──
 	const byUpdated = (a: Note, b: Note) => b.updated - a.updated;
 	function pinnedFirst(list: Note[]): Note[] {
-		return [...list.filter((n) => n.pinned).sort(byUpdated), ...list.filter((n) => !n.pinned).sort(byUpdated)];
+		return [...list].sort((a, b) => Number(b.pinned) - Number(a.pinned) || byUpdated(a, b));
 	}
 
 	/** Live sort — pinned first, then updated descending. */
-	const liveSorted = $derived(pinnedFirst($notesStore.filter((n) => !isDone(n))));
+	const activeNotes = $derived($notesStore.filter((n) => !isDone(n)));
+	const liveSorted = $derived(pinnedFirst(activeNotes));
 	const doneNotes = $derived($notesStore.filter(isDone).sort(byUpdated));
 
 	// ── Frozen sort while the editor holds a note (3.7) ──
@@ -155,19 +160,19 @@
 			frozenFor = null;
 			return;
 		}
-		if (frozenFor === id) return;
-		// Opened, or swapped to a different note — re-freeze on the order the
-		// user can currently see.
+		if (untrack(() => frozenFor) === id) return;
+		// Open or swap: take one snapshot of the live order, and ignore note
+		// edits until the editor changes which note it holds again.
+		const snapshot = untrack(() => liveSorted);
 		frozenFor = id;
-		frozenOrder = liveSorted.map((n) => n.id);
-		frozenStamps = new Map(liveSorted.map((n) => [n.id, n.updated]));
+		frozenOrder = snapshot.map((n) => n.id);
+		frozenStamps = new Map(snapshot.map((n) => [n.id, n.updated]));
 	});
 
 	const sorted = $derived.by(() => {
-		const active = $notesStore.filter((n) => !isDone(n));
 		const order = frozenOrder;
-		if (!order) return pinnedFirst(active);
-		const byId = new Map(active.map((n) => [n.id, n]));
+		if (!order) return liveSorted;
+		const byId = new Map(activeNotes.map((n) => [n.id, n]));
 		// Frozen ids first, in their frozen order, skipping any since deleted
 		// or completed; then anything new, at the front where it was added.
 		const kept: Note[] = [];
@@ -188,20 +193,22 @@
 	const doneMatches = $derived(hasQuery ? doneNotes.filter(matches) : []);
 
 	/** Category chips count the RESULT SET, not the library (5.8). */
-	const catCounts = $derived.by(() => {
-		const counts = new Map<string, number>();
-		for (const n of [...activeMatches, ...doneMatches]) {
-			counts.set(n.category_key, (counts.get(n.category_key) ?? 0) + 1);
-		}
-		return counts;
-	});
+	const catCounts = $derived(hasQuery ? countScratchpadCategories(activeMatches, doneMatches) : new Map<string, number>());
+	const matchingChips = $derived($noteCategoriesStore.filter((category) => catCounts.has(category.key)));
+	const selectedCategory = $derived(visibleScratchpadCategory(catFilter, matchingChips));
 	const totalMatches = $derived(activeMatches.length + doneMatches.length);
 
+	$effect(() => {
+		// A query edit or note update can remove the selected chip. Return to
+		// All even if that chip becomes available again on a later update.
+		if (catFilter !== selectedCategory) catFilter = selectedCategory;
+	});
+
 	function inCatFilter(n: Note): boolean {
-		return catFilter === null || n.category_key === catFilter;
+		return n.category_key === selectedCategory;
 	}
-	const shownActive = $derived(hasQuery ? activeMatches.filter(inCatFilter) : activeMatches);
-	const shownDone = $derived(doneMatches.filter(inCatFilter));
+	const shownActive = $derived(selectedCategory === null ? activeMatches : activeMatches.filter(inCatFilter));
+	const shownDone = $derived(selectedCategory === null ? doneMatches : doneMatches.filter(inCatFilter));
 	const noMatches = $derived(hasQuery && shownActive.length === 0 && shownDone.length === 0);
 
 	// ── Sections: PINNED / TODAY / EARLIER ──
@@ -226,38 +233,6 @@
 		return all.filter((s) => s.notes.length > 0);
 	});
 
-	// ── Match highlighting (5.9) ──
-	interface Seg {
-		t: string;
-		hit: boolean;
-	}
-	function segments(text: string): Seg[] {
-		if (!hasQuery || !text) return [{ t: text ?? "", hit: false }];
-		const lower = text.toLowerCase();
-		const out: Seg[] = [];
-		let i = 0;
-		for (;;) {
-			const at = lower.indexOf(q, i);
-			if (at === -1) {
-				if (i < text.length) out.push({ t: text.slice(i), hit: false });
-				break;
-			}
-			if (at > i) out.push({ t: text.slice(i, at), hit: false });
-			out.push({ t: text.slice(at, at + q.length), hit: true });
-			i = at + q.length;
-		}
-		return out;
-	}
-
-	/** A body hit renders ±24 characters around the match, not the paragraph. */
-	function bodySnippet(body: string): string {
-		const at = body.toLowerCase().indexOf(q);
-		if (at === -1) return body.slice(0, 80);
-		const from = Math.max(0, at - 24);
-		const to = Math.min(body.length, at + q.length + 24);
-		return `${from > 0 ? "…" : ""}${body.slice(from, to)}${to < body.length ? "…" : ""}`;
-	}
-
 	// ── Saved-ago footer ──
 	const savedAgo = $derived.by(() => {
 		const at = $notesLastSavedStore;
@@ -271,6 +246,10 @@
 	// What is typed here and not entered lives in the notes store, not in this
 	// component: it is kept over closing, docking, the widgets and a restart.
 	let composerEl: HTMLTextAreaElement | null = $state(null);
+	const showReminderHelp = $derived.by(() => {
+		const draft = $notesDraftStore.trimStart().toLowerCase();
+		return draft.startsWith("/remind ") || (draft.startsWith("/") && "/remind".startsWith(draft));
+	});
 
 	function saveComposer() {
 		const note = parseCapture($notesDraftStore, $notesCaptureCategoryStore);
@@ -278,11 +257,13 @@
 		setNotesDraft("");
 	}
 	function handleComposerKeydown(e: KeyboardEvent) {
-		if (e.key === "Enter" && !e.shiftKey) {
-			e.preventDefault();
+		const key = scratchpadKey(e, "field");
+		if (!key) return;
+		e.preventDefault();
+		if (e.repeat) return;
+		if (key === "enter") {
 			saveComposer();
-		} else if (e.key === "Escape") {
-			e.preventDefault();
+		} else {
 			setNotesDraft("");
 			composerEl?.blur();
 		}
@@ -303,7 +284,7 @@
 		if (!detached && !open) {
 			setScratchpadOpen(true);
 		}
-		searching = false;
+		closeSearch();
 		await tick();
 		composerEl?.focus();
 	}
@@ -316,8 +297,11 @@
 	$effect(() => {
 		const v = visible;
 		if (!detached && lastVisible === false && v) {
-			void tick().then(() => composerEl?.focus());
+			void tick().then(() => {
+				if (!searching) composerEl?.focus();
+			});
 		}
+		if (!v) closeSearch();
 		lastVisible = v;
 	});
 
@@ -347,6 +331,7 @@
 	// ── Search open/close (5.1 / 5.2) ──
 	async function openSearch() {
 		searching = true;
+		if (!open && !detached) setScratchpadOpen(true);
 		await tick();
 		searchEl?.focus();
 	}
@@ -356,22 +341,22 @@
 		catFilter = null;
 	}
 	function handleSearchKeydown(e: KeyboardEvent) {
-		if (e.key === "Escape") {
-			e.preventDefault();
+		const key = scratchpadKey(e, "field");
+		if (!key) return;
+		e.preventDefault();
+		if (e.repeat) return;
+		if (key === "escape") {
 			// Two presses always get you back: clear the query, then close.
 			if (query) {
 				query = "";
 				catFilter = null;
 			} else {
-				closeSearch();
+				void focusComposer();
 			}
 			return;
 		}
-		if (e.key === "Enter") {
-			e.preventDefault();
-			const top = shownActive[0] ?? shownDone[0];
-			if (top) void openNoteEditor(top.id);
-		}
+		const top = firstScratchpadResult(sections, shownDone);
+		if (top) void openNoteEditor(top.id);
 	}
 
 	// ── Ctrl+N (in-app) and Ctrl+Alt+N (global, via Rust) ──
@@ -390,14 +375,14 @@
 
 	// ── Window keys ──
 	async function handleWindowKeydown(e: KeyboardEvent) {
-		if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "n") {
-			e.preventDefault();
+		const key = scratchpadKey(e, "window");
+		if (!key || (key === "search" && !detached && $settingsStore.scratchpad_detached)) return;
+		e.preventDefault();
+		if (e.repeat) return;
+		if (key === "compose") {
 			// Ctrl+N keeps its shipped meaning: focus the composer (3.6).
 			await summonComposer();
-			return;
-		}
-		if (e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
-			e.preventDefault();
+		} else {
 			await openSearch();
 		}
 	}
@@ -566,7 +551,7 @@
 
 <svelte:window onkeydown={handleWindowKeydown} bind:innerWidth={viewW} bind:innerHeight={viewH} />
 
-{#snippet hl(text: string, struck = false)}{#each segments(text) as seg}{#if seg.hit}<mark class="hl {struck ? 'hl-struck' : ''}">{seg.t}</mark>{:else}{seg.t}{/if}{/each}{/snippet}
+{#snippet hl(text: string, struck = false, body = false)}{#each scratchpadSegments(text, q, body) as seg}{#if seg.hit}<mark class="hl {struck ? 'hl-struck' : ''}">{seg.t}</mark>{:else}{seg.t}{/if}{/each}{/snippet}
 
 {#snippet noteRow(note: Note)}
 	{@const overdue = isOverdue(note, $tickStore)}
@@ -574,6 +559,7 @@
 	{@const chip = dueChip(note, $tickStore, getCurrentLocale())}
 	{@const main = primaryText(note)}
 	{@const sub = subText(note)}
+	{@const category = categoryNames.get(note.category_key)}
 	<div
 		class="note"
 		class:note-pinned={note.pinned}
@@ -586,16 +572,15 @@
 		{/if}
 
 		{#if main}
-			<div class="note-text">{@render hl(main)}</div>
+			<div class="note-text">{@render hl(main, false, main === note.body)}</div>
 		{/if}
 		{#if sub}
-			<div class="note-sub">{@render hl(hasQuery && hit(sub) ? bodySnippet(sub) : sub)}</div>
+			<div class="note-sub">{@render hl(sub, false, true)}</div>
 		{/if}
 
 		{#if note.items?.length}
-			{@const shownItems = hasQuery
-				? note.items.map((it, i) => ({ it, i })).filter(({ it }) => hit(it.t))
-				: note.items.map((it, i) => ({ it, i }))}
+			{@const indexedItems = note.items.map((it, i) => ({ it, i }))}
+			{@const shownItems = hasQuery ? indexedItems.filter(({ it }) => matchesScratchpadText(it.t, q)) : indexedItems}
 			{#if shownItems.length}
 				<div class="check-items">
 					{#each shownItems as { it, i } (i)}
@@ -619,8 +604,8 @@
 			{#if note.tag}
 				<span class="pill pill-cat">{@render hl(note.tag)}</span>
 			{/if}
-			{#if categoryName(note.category_key)}
-				<span class="pill pill-cat {overdue ? 'pill-cat-overdue' : ''}">{@render hl(categoryName(note.category_key))}</span>
+			{#if category}
+				<span class="pill pill-cat {overdue ? 'pill-cat-overdue' : ''}">{@render hl(category)}</span>
 			{/if}
 			<!-- One fixed slot: the age at rest, the actions on hover / focus.
 			     The actions never move, so the pointer always finds them. -->
@@ -709,11 +694,11 @@
 			</div>
 			{#if hasQuery && totalMatches > 0}
 				<div class="cat-chips">
-					<button type="button" aria-pressed={catFilter === null} class="cat-chip {catFilter === null ? 'cat-chip-on' : ''}" onclick={() => (catFilter = null)}>
+					<button type="button" aria-pressed={selectedCategory === null} class="cat-chip {selectedCategory === null ? 'cat-chip-on' : ''}" onclick={() => (catFilter = null)}>
 						{m.notes_search_all({ count: totalMatches })}
 					</button>
-					{#each $noteCategoriesStore.filter((c) => (catCounts.get(c.key) ?? 0) > 0) as cat (cat.key)}
-						<button type="button" aria-pressed={catFilter === cat.key} class="cat-chip {catFilter === cat.key ? 'cat-chip-on' : ''}" onclick={() => (catFilter = cat.key)}>
+					{#each matchingChips as cat (cat.key)}
+						<button type="button" aria-pressed={selectedCategory === cat.key} class="cat-chip {selectedCategory === cat.key ? 'cat-chip-on' : ''}" onclick={() => (catFilter = cat.key)}>
 							{cat.name} {catCounts.get(cat.key)}
 						</button>
 					{/each}
@@ -727,11 +712,13 @@
 					onkeydown={handleComposerKeydown}
 					placeholder={m.scratchpad_write()}
 					aria-label={m.scratchpad_write()}
+					aria-describedby="scratchpad-reminder-help"
 					rows="1"
 					class="composer-input composer-grow"
 				></textarea>
 				<span class="kbd-pill">{composerHint}</span>
 			</div>
+			<p class={showReminderHelp ? "composer-help" : "sr-only"} id="scratchpad-reminder-help">{m.scratchpad_reminder_help()}</p>
 		{/if}
 
 		<!-- List -->
@@ -835,6 +822,12 @@
 	.no-match-covers {
 		font: var(--fw-body) var(--fs-meta)/var(--lh-meta) 'IBM Plex Sans', sans-serif;
 		font-variant-numeric: tabular-nums;
+	}
+
+	/* The pad can be dragged over any part of the confirmation. Keep its draft,
+	   dimensions and position intact while the destructive controls are shown. */
+	:global(body:has(#clear-confirm-text)) .pad:not(.pad-detached) {
+		visibility: hidden;
 	}
 
 	.pad {
@@ -975,6 +968,12 @@
 		outline: none;
 		background: transparent;
 		padding: 0;
+	}
+	.composer-help {
+		margin: 4px 12px 0;
+		color: var(--ink-muted);
+		font-size: var(--fs-meta);
+		line-height: var(--lh-meta);
 	}
 	/* Autogrow (step 1): JS sets the height from scrollHeight; this caps it
 	   at six lines, or 30% of a short window, and scrolls past that. */

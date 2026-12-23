@@ -62,4 +62,18 @@ describe("effect blocks", () => {
 		expect(r.text.effect).toContain(block[0]);
 		expect(r.text.lore ?? "").not.toContain(block[0]);
 	});
+	it.each(["2-Set Effect", "Set Effect", "Sample Accessory 3-Set Effect"])("keeps %s in effects (us)", (heading) => {
+		const html = read(930611, "us").replace("Item Effect", heading);
+		const block = blockStarting(html, new RegExp(`^${heading}$`));
+		const r = parse(html, "us");
+		expect(r.text.effect).toEqual(expect.arrayContaining(block));
+		expect(r.text.lore ?? "").not.toContain(heading);
+	});
+	it("separates a set bonus printed on one line inside the description (es)", () => {
+		const bonus = "Efecto de conjunto (9 piezas): Puntos +5";
+		const html = `<div>ID: 1</div><div id="item_name">Mueble de prueba</div><hr>- Descripción:<br>Un mueble.<br>${bonus}<hr>`;
+		const r = parse(html, "es");
+		expect(r.text.description).toBe("Un mueble.");
+		expect(r.text.effect).toEqual([bonus]);
+	});
 });

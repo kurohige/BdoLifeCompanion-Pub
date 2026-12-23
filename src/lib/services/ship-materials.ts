@@ -201,3 +201,37 @@ export function massProcessBatches(total: ShipMaterialTotal): number | undefined
 	if (!batch || total.crafts <= 0) return undefined;
 	return Math.ceil(total.crafts / batch);
 }
+
+function progressPercent(have: number, needed: number): number {
+	if (needed <= 0) return 0;
+	if (have >= needed) return 100;
+	return Math.min(99, Math.round((have / needed) * 100));
+}
+
+/** Calculate the stage and path indicators together from the recorded materials. */
+export function computeShipProgress(path: ShipUpgradePathDef | undefined, progress: ShipProgress) {
+	let totalNeeded = 0;
+	let totalHave = 0;
+	const stages = (path?.stages ?? []).map((stage) => {
+		const isCompleted = progress.completedStages[stage.id] ?? false;
+		let needed = 0;
+		let have = 0;
+		let isTracked = false;
+		for (const mat of stage.materials) {
+			const recorded = progress.materials[mat.id] ?? 0;
+			isTracked ||= recorded > 0;
+			needed += mat.needed;
+			have += isCompleted ? mat.needed : Math.min(recorded, mat.needed);
+		}
+		totalNeeded += needed;
+		totalHave += have;
+		return {
+			stage,
+			percent: isCompleted ? 100 : progressPercent(have, needed),
+			isCompleted,
+			isTracked,
+		};
+	});
+
+	return { stages, overallPercent: progressPercent(totalHave, totalNeeded) };
+}

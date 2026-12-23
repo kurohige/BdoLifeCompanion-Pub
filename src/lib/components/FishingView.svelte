@@ -26,7 +26,7 @@
 	import type { FishingFish, ZoneBox } from "$lib/models/fishing";
 	import type { Camera, MapMode, Scene } from "$lib/models/detached-map";
 	import type { MapManifest, SavedView } from "$lib/models/world-map";
-	import { highlightLut, isHighlightable, unionBox, zoneAt } from "$lib/services/fishing-zones";
+	import { highlightLut, isHighlightable, unionBox, zoneAt, zoneCoverage } from "$lib/services/fishing-zones";
 	import { failTerrain3d, mapDataStore, terrain3dFailedStore, url as mapFileUrl } from "$lib/stores/barter-map";
 	import { failZoneIndex, fishingDataStore, fishingStatusStore, loadFishingData, loadZoneIndex } from "$lib/stores/fishing";
 	import {
@@ -328,8 +328,7 @@
 	// ---- zone click, hover and the zone panel
 	/** The open zone, or null when none is open. */
 	const openZone = $derived(data && openIndex !== null ? (data.zones.zones[openIndex] ?? null) : null);
-	/** What the hover label shows: the zone's name by the cursor. */
-	let hoverLabel = $state<{ name: string; x: number; y: number; w: number; h: number } | null>(null);
+	let hoverLabel = $state<{ name: string; coverage: ReturnType<typeof zoneCoverage>; x: number; y: number; w: number; h: number } | null>(null);
 	let labelW = $state(0);
 	let labelH = $state(0);
 	/** Placed with the label's measured size, so a wrapped label flips and clamps for real. */
@@ -372,7 +371,7 @@
 			hoverLabel = null;
 			return;
 		}
-		hoverLabel = { name: z.name, x: c.x, y: c.y, w: (shellEl ?? viewEl)?.clientWidth ?? 0, h: (shellEl ?? viewEl)?.clientHeight ?? 0 };
+		hoverLabel = { name: z.name, coverage: zoneCoverage(z), x: c.x, y: c.y, w: (shellEl ?? viewEl)?.clientWidth ?? 0, h: (shellEl ?? viewEl)?.clientHeight ?? 0 };
 	}
 
 	/** The card row that opened the panel; null when the map did. Focus goes back there on close. */
@@ -464,7 +463,14 @@
 				bind:clientWidth={labelW}
 				bind:clientHeight={labelH}
 				style={hoverStyle(hoverPos)}
-			>{hoverLabel.name}</span>
+			>
+				{hoverLabel.name}
+				{#if hoverLabel.coverage === "seen"}
+					<br />{m.fishing_panel_seen_hint()}
+				{:else if hoverLabel.coverage === "none"}
+					<br />{m.fishing_hover_no_data()}
+				{/if}
+			</span>
 		{/if}
 	{/if}
 {/snippet}
@@ -600,6 +606,7 @@
 		position: absolute;
 		z-index: 8;
 		max-width: 60%;
+		overflow-wrap: anywhere;
 		padding: 2px 8px;
 		border-radius: 4px;
 		background: var(--surface-lowest);

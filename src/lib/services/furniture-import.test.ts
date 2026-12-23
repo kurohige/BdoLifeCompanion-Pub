@@ -12,6 +12,7 @@ import { TAB_REGIONS, diffFurniture, mergeSections, parseCostLine, parseCsv, par
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const snapshot = path.join(repoRoot, "data", "raw", "furniture", "sheet-2026-12-13");
 const aliasFile = path.join(repoRoot, "scripts", "furniture-name-aliases.json");
+const variantsFile = path.join(repoRoot, "scripts", "furniture-result-variants.json");
 
 const HEADER = "Item,,,Qty,Material 1,,Qty,Material 2,,Qty,Material 3,,Qty,Material 4,,Qty,Material 5,,Qty,Material 6,";
 const tab = (...lines: string[]) => lines.join("\n") + "\n";
@@ -86,6 +87,27 @@ describe("parseFurnitureTab", () => {
 
 	it("stops on a row it does not understand", () => {
 		expect(() => parseFurnitureTab("Calpheon", "Calpheon", csv + "stray text,x,,,\n")).toThrow(/Calpheon, line \d+: unrecognised row/);
+	});
+
+	it("corrects the carpet's fourth material without changing the other slots or recipes", () => {
+		const carpet = ",,Bandless Coral Carpet,4,,Mystical Parchment,200,,Flax Fabric,50,,Trace of Nature,30,,Flax Fabric,20,,Knitting Yarn";
+		const repeated = carpet.replace("Bandless Coral Carpet", "Other Carpet");
+		const corrected = carpet.replace("30,,Flax Fabric", "30,,Flax Thread");
+		const input = csv.replace(HEADER + "\n", `${HEADER}\n${carpet}\n${repeated}\n${corrected}\n`);
+		const corrections: string[] = [];
+		const sections = parseFurnitureTab("Balenos", "Balenos", input, undefined, [], corrections);
+		const rows = sections[0].levels[0].rows;
+		expect(rows[0].materials).toEqual([
+			{ name: "Mystical Parchment", amount: 4 },
+			{ name: "Flax Fabric", amount: 200 },
+			{ name: "Trace of Nature", amount: 50 },
+			{ name: "Flax Thread", amount: 30 },
+			{ name: "Knitting Yarn", amount: 20 },
+		]);
+		expect(rows[1].materials.filter((m) => m.name === "Flax Fabric").map((m) => m.amount)).toEqual([200, 30]);
+		expect(rows[2].materials).toEqual(rows[0].materials);
+		expect(corrections).toHaveLength(1);
+		expect(corrections[0]).toContain("Bandless Coral Carpet, material 4");
 	});
 });
 
@@ -177,6 +199,14 @@ describe.skipIf(!fs.existsSync(snapshot))("the saved sheet, 2026-12-13", () => {
 		const sections = TAB_REGIONS.filter((t) => t.tab !== "Home").flatMap((t) => parseFurnitureTab(t.tab, t.region, read(t.tab), rename, dangling));
 		return { sections, dangling };
 	};
+
+	it("reads the Floor Carpet result variants from the offline importer config", () => {
+		const variants = JSON.parse(fs.readFileSync(variantsFile, "utf8"));
+		expect(variants.floor_carpet).toEqual([
+			{ gameId: 24811, image: "items/Floor_Carpet.png" },
+			{ gameId: 24819 },
+		]);
+	});
 
 	it("has the measured totals", () => {
 		const { sections, dangling } = parseAll();

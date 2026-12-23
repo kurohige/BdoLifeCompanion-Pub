@@ -8,7 +8,7 @@
 	import { onMount, untrack } from "svelte";
 	import { m } from "$lib/paraglide/messages";
 	import type { RealMap3DViewProps } from "$lib/models/world-map";
-	import { loadTerrain } from "$lib/services/terrain";
+	import { loadPreparedTerrain } from "$lib/services/terrain-worker-client";
 	import type { Map3DEngine } from "./real-map-3d-engine.svelte";
 
 	let {
@@ -42,26 +42,31 @@
 		let gone = false;
 		let failed = false;
 		let engine: Map3DEngine | null = null;
+		const terrainLoad = new AbortController();
 		staleSeq = onCommandHandled ? 0 : (command?.seq ?? 0);
 		const fail = (why: string) => {
 			if (gone || failed) return;
 			failed = true;
+			terrainLoad.abort();
 			onFail(why);
 		};
 		void (async () => {
 			let mod: typeof import("./real-map-3d-engine.svelte");
-			let terrain: Awaited<ReturnType<typeof loadTerrain>>;
+			let prepared: Awaited<ReturnType<typeof loadPreparedTerrain>>;
 			try {
-				[mod, terrain] = await Promise.all([import("./real-map-3d-engine.svelte"), loadTerrain(manifest, fileUrl)]);
+				[mod, prepared] = await Promise.all([
+					import("./real-map-3d-engine.svelte"),
+					loadPreparedTerrain(manifest, fileUrl, terrainLoad.signal),
+				]);
 			} catch (e) {
-				return fail(`3D code did not load: ${(e as Error).message}`);
+				return fail(`3D could not load: ${(e as Error).message}`);
 			}
 			if (gone || !box) return;
-			if (!terrain) return fail("heights.bin missing or not matching the manifest");
+			if (!prepared) return fail("Terrain heights could not be loaded or prepared");
 			try {
 				engine = mod.createMap3D(box, {
 					manifest,
-					terrain,
+					prepared,
 					tileUrl,
 					// Closures, so the latest callbacks run, not the ones from mount.
 					onSelect: (id) => onSelect(id),
@@ -85,6 +90,7 @@
 		})();
 		return () => {
 			gone = true;
+			terrainLoad.abort();
 			view = null;
 			engine?.destroy();
 			engine = null;

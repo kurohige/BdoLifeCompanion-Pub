@@ -13,6 +13,8 @@
 		onSelect: () => void;
 		/** Marker size multiplier; the real map sets it (MARKER_SCALE), the sketch map leaves it at 1. */
 		scale?: number;
+		/** The 3D engine draws this marker's pin while the button handles interaction. */
+		meshPin?: boolean;
 	}
 
 	interface Props {
@@ -27,9 +29,12 @@
 	let scale = $derived(data.scale ?? 1);
 	let nodeSize = $derived(radius * 2 * scale);
 	let visited = $derived(data.count > 0);
+	let showPin = $derived(scale === 2 && !visited);
+	let meshPin = $derived(showPin && data.meshPin);
 	// Count digits keep 11px at scale 1; a bigger dot lets them grow with it.
 	let countSize = $derived(scale === 1 ? 11 : Math.max(11, Math.round(nodeSize * 0.55)));
 	let tierVar = $derived(`var(--t${data.tier})`);
+	const pinPath = "M10 25C8 21 1 16 1 10a9 9 0 0 1 18 0c0 6-7 11-9 15Z";
 </script>
 
 <button
@@ -37,6 +42,8 @@
 	tabindex="-1"
 	class="island-node"
 	class:visited
+	class:map-pin={showPin}
+	class:mesh-pin={meshPin}
 	class:open={data.isOpen}
 	class:custom={data.isCustom}
 	style:--tier-color={tierVar}
@@ -47,11 +54,21 @@
 	aria-label="{data.name} (Tier {data.tier})"
 >
 	<span class="visit-ring" class:pulse={data.isLast}></span>
-	<span class="dot">
-		{#if visited && data.count > 0}
-			<span class="count">{data.count}</span>
-		{/if}
-	</span>
+	{#if meshPin}
+		<span class="pin-hit" aria-hidden="true"></span>
+	{:else if showPin}
+		<svg class="pin" viewBox="0 0 20 26" aria-hidden="true" focusable="false">
+			<path class="pin-body" d={pinPath} />
+			<path class="pin-outline" d={pinPath} />
+			<circle class="pin-center" cx="10" cy="10" r="3.5" />
+		</svg>
+	{:else}
+		<span class="dot">
+			{#if visited}
+				<span class="count">{data.count}</span>
+			{/if}
+		</span>
+	{/if}
 	{#if data.planVisits?.length}
 		<span class="plan-visits">{data.planVisits.join(", ")}</span>
 	{/if}
@@ -104,6 +121,55 @@
 		align-items: center;
 		justify-content: center;
 		transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+	}
+	/* Both real-map holders center their layout box on the map point. */
+	.map-pin {
+		top: -13px;
+	}
+	.mesh-pin {
+		width: 20px;
+		height: 26px;
+	}
+	.pin-hit {
+		position: absolute;
+		inset: 0;
+		transform-origin: center bottom;
+	}
+	.mesh-pin:hover .pin-hit {
+		transform: scale(1.2);
+	}
+	.mesh-pin.open .pin-hit {
+		transform: scale(1.3);
+	}
+	.pin {
+		display: block;
+		width: 20px;
+		height: 26px;
+		transform-origin: center bottom;
+		stroke-linejoin: round;
+	}
+	.pin-body {
+		fill: color-mix(in oklab, var(--tier-color) 65%, white);
+		stroke: #101923;
+		stroke-width: 2;
+	}
+	.pin-outline {
+		fill: none;
+		stroke: #fff8e7;
+		pointer-events: none;
+	}
+	.pin-center {
+		fill: #fff;
+		stroke: #101923;
+	}
+	.island-node.custom .pin-outline {
+		stroke-dasharray: 2 2;
+	}
+	.island-node:hover .pin {
+		transform: scale(1.2);
+	}
+	.island-node.open .pin {
+		transform: scale(1.3);
 	}
 	.island-node.visited .dot {
 		/* Visited gets a brighter gradient + a colored glow on top of the halo */

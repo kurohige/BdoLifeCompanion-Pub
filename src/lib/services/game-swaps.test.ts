@@ -30,7 +30,10 @@ describe("a swap with its own amount (Boiled Bird Eggs: 6 Mineral Water or 3 Pur
 	it("counts the stock of the swap by its own amount", () => {
 		const others = Object.fromEntries(eggs.ingredients.filter((i) => i !== slot).map((i) => [i.itemId, i.amount * 10]));
 		expect(calculateCanCraft(eggs, stock({ ...others, "Purified Water": 6 }))).toBe(2);
-		expect(calculateCanCraft(eggs, stock({ ...others, "Mineral Water": 6, "Purified Water": 3 }))).toBe(1);
+		// Each stack supplies a complete batch independently. Two partial stacks cannot combine.
+		expect(calculateCanCraft(eggs, stock({ ...others, "Mineral Water": 6, "Purified Water": 3 }))).toBe(2);
+		expect(calculateCanCraft(eggs, stock({ ...others, "Mineral Water": 4, "Purified Water": 1 }))).toBe(0);
+		expect(calculateCanCraft(eggs, stock({ ...others, "Mineral Water": 7, "Purified Water": 2 }))).toBe(1);
 	});
 
 	it("logging a craft takes the listed item first, then the swap at its own ratio", () => {

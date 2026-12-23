@@ -243,19 +243,26 @@ export function previousPeriod(range: TimeRange, now: Date): { start: Date; end:
 }
 
 export function sessionsInRange(sessions: readonly DashboardSession[], range: TimeRange, now: Date): DashboardSession[] {
-	const start = rangeStart(range, now);
-	return start ? sessions.filter((s) => s.at >= start.getTime()) : [...sessions];
+	const start = rangeStart(range, now)?.getTime();
+	const end = now.getTime();
+	return start === undefined ? [...sessions] : sessions.filter((s) => s.at >= start && s.at <= end);
 }
 
 /** Silver of the range minus silver of the period it is compared with. null on All time. */
 export function silverChange(sessions: readonly DashboardSession[], range: TimeRange, now: Date): number | null {
 	const before = previousPeriod(range, now);
 	if (!before) return null;
-	const sum = (list: readonly DashboardSession[]) => list.reduce((total, s) => total + s.silver, 0);
-	return (
-		sum(sessionsInRange(sessions, range, now)) -
-		sum(sessions.filter((s) => s.at >= before.start.getTime() && s.at < before.end.getTime()))
-	);
+	const start = rangeStart(range, now)!.getTime();
+	const end = now.getTime();
+	const previousStart = before.start.getTime();
+	const previousEnd = before.end.getTime();
+	let current = 0;
+	let previous = 0;
+	for (const s of sessions) {
+		if (s.at >= start && s.at <= end) current += s.silver;
+		else if (s.at >= previousStart && s.at < previousEnd) previous += s.silver;
+	}
+	return current - previous;
 }
 
 // ============== Totals and the earnings table ==============

@@ -38,7 +38,9 @@ describe("week key boundary (Sunday 00:00 UTC)", () => {
 
 describe("rollWeeklyProgress", () => {
 	it("keeps an entry on the current key", () => {
-		const r = rollWeeklyProgress([entry("2026-12-13")], d("2026-12-15T10:00:00Z"));
+		const tasks = [entry("2026-12-13")];
+		const r = rollWeeklyProgress(tasks, d("2026-12-15T10:00:00Z"));
+		expect(r.tasks).toBe(tasks);
 		expect(r.changed).toBe(false);
 		expect(r.tasks[0].highestStageCleared).toBe(12);
 	});
@@ -46,7 +48,9 @@ describe("rollWeeklyProgress", () => {
 	it("rolls over while open when the week changes, keeping first clears", () => {
 		const tasks = [entry("2026-12-06")];
 		expect(rollWeeklyProgress(tasks, d("2026-12-12T23:59:59Z")).changed).toBe(false);
-		const r = rollWeeklyProgress(tasks, d("2026-12-13T00:00:01Z"));
+		const r = rollWeeklyProgress(tasks, d("2026-12-13T00:00:00Z"));
+		expect(r.tasks).not.toBe(tasks);
+		expect(tasks[0]).toEqual(entry("2026-12-06"));
 		expect(r.changed).toBe(true);
 		expect(r.tasks[0]).toMatchObject({
 			highestStageCleared: 0,
@@ -83,6 +87,12 @@ describe("rollWeeklyProgress", () => {
 		});
 		it("save on the Sunday, loaded a week later: reset", () => {
 			expect(rollWeeklyProgress(old, d("2026-12-20T06:00:00Z"), "2026-12-13T05:00:00Z").tasks[0].highestStageCleared).toBe(0);
+		});
+		it("does not revive an earlier row when the file contains a newer legacy entry", () => {
+			const newer = { ...entry("2026-12-14"), taskId: "another_task" };
+			const r = rollWeeklyProgress([...old, newer], d("2026-12-15T10:00:00Z"), "2026-12-15T09:00:00Z");
+			expect(r.tasks.map((task) => task.highestStageCleared)).toEqual([0, 12]);
+			expect(r.tasks[0].firstClearStages).toEqual([3, 6]);
 		});
 		it("no lastResetCheck: key M is taken as week M-1", () => {
 			expect(rollWeeklyProgress(old, d("2026-12-10T00:00:00Z")).tasks[0].highestStageCleared).toBe(12);

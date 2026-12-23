@@ -106,6 +106,8 @@ export interface Request {
 
 export interface Plan {
 	requests: Request[];
+	/** Explicitly requested ids with a pending request outside the scope in a selected language. */
+	outOfScopeIds: number[];
 	/** Requests per scope, language and tier, before `--limit` (what the dry run prints). */
 	counts: Record<Scope, Record<Lang, { total: number; byTier: Record<Tier, number> }>>;
 	/** Ids skipped because the cache already holds them. */
@@ -121,6 +123,8 @@ const tiersIn = (scope: Scope): Tier[] => (scope === "crafting" ? ["crafting"] :
  */
 export function buildPlan(input: PlanInput): Plan {
 	const only = input.only ?? null;
+	const outOfScopeIds = new Set<number>();
+	const selectedTiers = tiersIn(input.scope);
 	const counts = {} as Plan["counts"];
 	const alreadyCached: Record<Lang, number> = { us: 0, es: 0 };
 	const make = (): Plan["counts"][Scope][Lang] => ({ total: 0, byTier: { crafting: 0, gathering: 0, other: 0 } });
@@ -137,9 +141,10 @@ export function buildPlan(input: PlanInput): Plan {
 		for (const lang of ["us", "es"] as Lang[]) {
 			if (!wanted(id, lang)) continue;
 			if (!pending(id, lang)) {
-				if (tiersIn(input.scope).includes(tier)) alreadyCached[lang]++;
+				if (selectedTiers.includes(tier)) alreadyCached[lang]++;
 				continue;
 			}
+			if (only && !selectedTiers.includes(tier) && input.langs.includes(lang)) outOfScopeIds.add(id);
 			for (const scope of ["crafting", "all"] as Scope[]) {
 				if (!tiersIn(scope).includes(tier)) continue;
 				counts[scope][lang].total++;
@@ -149,7 +154,7 @@ export function buildPlan(input: PlanInput): Plan {
 	}
 
 	let requests: Request[] = [];
-	for (const tier of tiersIn(input.scope)) {
+	for (const tier of selectedTiers) {
 		for (const lang of input.langs) {
 			const ids = [...input.tiers].filter(([, t]) => t === tier).map(([id]) => id).sort((a, b) => a - b);
 			for (const id of ids) if (wanted(id, lang) && pending(id, lang)) requests.push({ id, lang, tier });
@@ -160,7 +165,7 @@ export function buildPlan(input: PlanInput): Plan {
 		const taken: Record<Lang, number> = { us: 0, es: 0 };
 		requests = requests.filter((r) => taken[r.lang]++ < (input.limit as number));
 	}
-	return { requests, counts, alreadyCached };
+	return { requests, counts, alreadyCached, outOfScopeIds: [...outOfScopeIds].sort((a, b) => a - b) };
 }
 
 /** The ids `item-changes.md` lists as added or renamed and used by the app (removed ones need no page). */
@@ -291,25 +296,55 @@ export function softRefusalStep(run: number, answer: Answer, limit = SOFT_REFUSA
 	return { run: next, stop: next >= limit };
 }
 
-// ── The 2026-12-17 weight fault ──
+// ── The x256 weight fault ──
+
+type WeightLanguage = "us" | "es";
 
 /**
  * On 2026-12-17 the source site served every tooltip "Weight" multiplied by 256 (25.61 for a 0.10 item, 3,225.60 for 12.60).
  * Evidence: 3,340 of 3,340 items with a faulty English page and a good Spanish page from 2026-12-15 satisfy
- * round(faulty / 256, 2) = good. Pages fetched on 2026-12-15 are right. The window is on UTC fetch dates, [from, until).
- * A page fetched outside it is never touched, so a later crawl, once the site is right, cannot be damaged by this rule.
+ * round(faulty / 256, 2) = good. In the 2026-12-22 batch, the same correction matched all four Spanish-only weights
+ * against trusted local facts, and all 21 English weights had the same x256 pattern. On December 23, the Spanish pages
+ * for 50806 and 50810 again showed 25.61 against trusted weights of 0.10. The later Spanish crawl matched
+ * the existing weights of all 464 items at two-decimal precision. Each UTC fetch window is [from, until).
  */
-export const WEIGHT_FAULT = { factor: 256, from: "2026-12-16T00:00:00Z", until: "2026-12-18T00:00:00Z" } as const;
+export const WEIGHT_FAULT = {
+	factor: 256,
+	windows: [
+		{ from: "2026-12-16T00:00:00Z", until: "2026-12-18T00:00:00Z" },
+		{ from: "2026-12-22T09:29:49.694Z", until: "2026-12-22T09:30:13.154Z" },
+		{ from: "2026-12-22T10:46:48.126Z", until: "2026-12-22T10:56:26.978Z", lang: "us", barterOverflow: true },
+		{ from: "2026-12-22T10:56:30.001Z", until: "2026-12-22T11:07:10.725Z", lang: "es", barterOverflow: true },
+		{ from: "2026-12-22T11:17:04.233Z", until: "2026-12-22T11:17:16.188Z", lang: "us" },
+		{ from: "2026-12-22T11:17:19.151Z", until: "2026-12-22T11:17:37.260Z", lang: "es" },
+		{ from: "2026-12-23T20:54:11.320Z", until: "2026-12-23T20:54:15.945Z", lang: "us" },
+		{ from: "2026-12-23T20:54:16.959Z", until: "2026-12-23T20:54:25.200Z", lang: "es" },
+		{ from: "2026-12-23T20:54:28.076Z", until: "2026-12-23T20:54:33.107Z", lang: "us" },
+		{ from: "2026-12-23T20:54:35.109Z", until: "2026-12-23T20:54:40.166Z", lang: "es" },
+		{ from: "2026-12-23T21:06:57.313Z", until: "2026-12-23T21:14:44.793Z", lang: "es" },
+	],
+} as const;
 
-export const inWeightFault = (fetchedAt: string | undefined): boolean => {
-	if (!fetchedAt) return false;
+const weightFaultWindow = (fetchedAt: string | undefined, lang?: WeightLanguage) => {
+	if (!fetchedAt) return undefined;
 	const t = Date.parse(fetchedAt);
-	return Number.isFinite(t) && t >= Date.parse(WEIGHT_FAULT.from) && t < Date.parse(WEIGHT_FAULT.until);
+	return WEIGHT_FAULT.windows.find((window) =>
+		(!("lang" in window) || window.lang === lang) &&
+		t >= Date.parse(window.from) && t < Date.parse(window.until),
+	);
 };
 
-/** A page's weight corrected for the fault: divided by 256 and rounded to the site's two decimals, only inside the window. */
-export function correctWeight(weight: number, fetchedAt: string | undefined): number {
-	return inWeightFault(fetchedAt) ? Math.round((weight / WEIGHT_FAULT.factor) * 100) / 100 : weight;
+export const inWeightFault = (fetchedAt: string | undefined, lang?: WeightLanguage): boolean =>
+	weightFaultWindow(fetchedAt, lang) !== undefined;
+
+/** Divide by 256 and round to two decimals during a verified fault window. */
+export function correctWeight(weight: number, fetchedAt: string | undefined, id?: number, lang?: WeightLanguage): number {
+	const window = weightFaultWindow(fetchedAt, lang);
+	if (!window) return weight;
+	// Barter tiers 6 and 7 weigh 2,000 LT. Their x256 fixed-point value wrapped to 82,503.27 LT.
+	if ("barterOverflow" in window && window.barterOverflow &&
+		weight === 82503.27 && id !== undefined && id >= 800201 && id <= 800248) return 2000;
+	return Math.round((weight / WEIGHT_FAULT.factor) * 100) / 100;
 }
 
 export interface PageWeight {
@@ -318,20 +353,21 @@ export interface PageWeight {
 }
 
 /**
- * The weight for an item from its English and Spanish pages. A page outside the fault window is trusted as it is, and
+ * The weight for an item from its English and Spanish pages. A page outside the fault windows is trusted as it is, and
  * preferred (English first); otherwise the English page, then the Spanish one, corrected. `source` says which was used.
  */
-export function resolveWeight(us?: PageWeight, es?: PageWeight): { weight?: number; source: "us" | "es" | "us-corrected" | "es-corrected" | "none" } {
-	const good = (p?: PageWeight): p is PageWeight & { weight: number } => p?.weight !== undefined && !inWeightFault(p.fetchedAt);
-	if (good(us)) return { weight: us.weight, source: "us" };
-	if (good(es)) return { weight: es.weight, source: "es" };
-	if (us?.weight !== undefined) return { weight: correctWeight(us.weight, us.fetchedAt), source: "us-corrected" };
-	if (es?.weight !== undefined) return { weight: correctWeight(es.weight, es.fetchedAt), source: "es-corrected" };
+export function resolveWeight(us?: PageWeight, es?: PageWeight, id?: number): { weight?: number; source: "us" | "es" | "us-corrected" | "es-corrected" | "none" } {
+	const good = (p: PageWeight | undefined, lang: WeightLanguage): p is PageWeight & { weight: number } =>
+		p?.weight !== undefined && !inWeightFault(p.fetchedAt, lang);
+	if (good(us, "us")) return { weight: us.weight, source: "us" };
+	if (good(es, "es")) return { weight: es.weight, source: "es" };
+	if (us?.weight !== undefined) return { weight: correctWeight(us.weight, us.fetchedAt, id, "us"), source: "us-corrected" };
+	if (es?.weight !== undefined) return { weight: correctWeight(es.weight, es.fetchedAt, id, "es"), source: "es-corrected" };
 	return { source: "none" };
 }
 
 /** True when the English and Spanish weights (after correction) differ by more than the site's rounding: a future fault shows here. */
-export function weightsDisagree(us?: PageWeight, es?: PageWeight): boolean {
+export function weightsDisagree(us?: PageWeight, es?: PageWeight, id?: number): boolean {
 	if (us?.weight === undefined || es?.weight === undefined) return false;
-	return Math.abs(correctWeight(us.weight, us.fetchedAt) - correctWeight(es.weight, es.fetchedAt)) > 0.005;
+	return Math.abs(correctWeight(us.weight, us.fetchedAt, id, "us") - correctWeight(es.weight, es.fetchedAt, id, "es")) > 0.005;
 }

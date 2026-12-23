@@ -12,6 +12,11 @@ const catalog = {
 };
 
 describe("collectInventoryItems", () => {
+	it("keeps a unique selection key when a product shares an ingredient id but has another label", () => {
+		const out = collectInventoryItems([{ category: "alchemy", itemFor: () => ({ name: "Red-spotted Amanita" }),
+			recipes: [{ name: "Red Spotted Amanita", ingredients: [{ itemId: "red spotted amanita" }] }] }]);
+		expect(out).toEqual([{ id: "red spotted amanita", name: "Red-spotted Amanita", kind: "ingredient" }]);
+	});
 	it("lists main ingredients and alternatives once, sorted by name", () => {
 		const out = collectInventoryItems([catalog]);
 		expect(out.map((i) => i.name)).toEqual(["Ox Blood", "Strawberry", "Sugar"]);

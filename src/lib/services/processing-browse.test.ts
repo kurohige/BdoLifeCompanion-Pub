@@ -129,6 +129,30 @@ describe("list filtering", () => {
 	it("does not match the inputs of an existing cooking or alchemy recipe", () => {
 		expect(processingList(items, base({ query: "oil of storms" })).rows).toHaveLength(0);
 	});
+	it("shows the exact input way ahead of a default partial match within the eligible ways", () => {
+		const partial = way("Candy", "heating", [["Refined Sugar", 1]], { primary: true });
+		const exact = way("Candy", "grinding", [["Sugar", 1]]);
+		const gear = way("Candy", "heating", [["Sugar", 1]], { meltsGear: true });
+		const output = way("Sugar", "heating", [["Refined Sugar", 1]]);
+		const candy = buildProcessingItems([partial, exact, gear, output], none);
+		const opts = base({ query: " Sugar " });
+		expect(processingList(candy, opts).rows.map((row) => row.recipe)).toEqual([output, exact]);
+		const heating = { ...opts.filter, method: "heating" as const };
+		expect(processingList(candy, { ...opts, filter: heating }).rows[1].recipe).toBe(partial);
+		expect(processingList(candy, { ...opts, filter: { ...heating, showGear: true } }).rows[1].recipe).toBe(gear);
+	});
+	it("counts and shows a craftable selected-method way even if the all-methods default is uncraftable", () => {
+		const primary = way("Candy", "heating", [["Sugar", 1]], { primary: true });
+		const alternate = way("Candy", "grinding", [["Sugar", 2]]);
+		const candy = buildProcessingItems([primary, alternate], none);
+		const opts = base({ craftableOnly: true, canMake: (recipe) => recipe === alternate ? 3 : 0 });
+		expect(processingList(candy, opts).rows).toHaveLength(0);
+		const selected = processingList(candy, { ...opts, filter: { ...opts.filter, method: "grinding" } });
+		expect(selected.allMethods).toBe(0);
+		expect(selected.methodCounts.get("heating")).toBeUndefined();
+		expect(selected.methodCounts.get("grinding")).toBe(1);
+		expect(selected.rows[0]).toMatchObject({ recipe: alternate, canProcess: 3 });
+	});
 	it("an item matched by name shows its default way, not a via way", () => {
 		const r = processingList(items, base({ query: "purified" })).rows[0];
 		expect(r.via).toBe(false);

@@ -89,6 +89,7 @@ export interface ParleyMasteryData {
 export interface LandGood {
 	id: string;
 	name: string;
+	currentName?: string;
 	marketId?: number;
 	amountPer1: number;
 	amountPer10: number;

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -217,6 +218,18 @@ fn set_aside(path: &Path, label: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn read_json_text(path: &Path, label: &str) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
+            set_aside(path, label)?;
+            Ok(None)
+        }
+        Err(e) => Err(format!("Failed to read {}: {}", label, e)),
+    }
+}
+
 /// Load a JSON file with corrupt-file recovery. If the file is missing, returns the
 /// default. If present but unparseable, sets it aside and returns the default.
 fn load_json_with_recovery<T, F>(path: &Path, label: &str, default: F) -> Result<T, String>
@@ -224,12 +237,9 @@ where
     T: serde::de::DeserializeOwned,
     F: FnOnce() -> T,
 {
-    if !path.exists() {
+    let Some(content) = read_json_text(path, label)? else {
         return Ok(default());
-    }
-
-    let content =
-        fs::read_to_string(path).map_err(|e| format!("Failed to read {}: {}", label, e))?;
+    };
 
     match serde_json::from_str::<T>(&content) {
         Ok(data) => Ok(data),
@@ -263,32 +273,73 @@ fn read_inventory(dir: &Path) -> Result<Vec<InventoryItem>, String> {
     }
 
     let mut items = Vec::new();
-    let mut unreadable = false;
-    let mut reader = csv::Reader::from_path(&path)
+    let mut reader = csv::ReaderBuilder::new().flexible(true).from_path(&path)
         .map_err(|e| format!("Failed to open inventory file: {}", e))?;
+    let mut unreadable = match reader.headers() {
+        Ok(_) => false,
+        Err(e) if matches!(e.kind(), csv::ErrorKind::Utf8 { .. }) => true,
+        Err(e) => return Err(format!("Failed to read inventory header: {}", e)),
+    };
 
     for result in reader.records() {
-        let record = result.map_err(|e| format!("Failed to read record: {}", e))?;
-        if record.len() >= 2 {
-            let item_id = record.get(0).unwrap_or("").to_string();
-            let amount = record.get(1).unwrap_or("").trim();
-
-            match amount.parse::<i32>() {
-                Ok(quantity) if quantity <= 0 => {}
-                Ok(quantity) if !item_id.is_empty() => items.push(InventoryItem { item_id, quantity }),
-                _ => unreadable |= !(item_id.is_empty() && amount.is_empty()),
+        let record = match result {
+            Ok(record) => record,
+            Err(e) if matches!(e.kind(), csv::ErrorKind::Utf8 { .. }) => {
+                unreadable = true;
+                continue;
             }
+            Err(e) => return Err(format!("Failed to read record: {}", e)),
+        };
+        if record.len() != 2 {
+            unreadable = true;
+            continue;
+        }
+        let item_id = record.get(0).unwrap_or("").to_string();
+        let amount = record.get(1).unwrap_or("").trim();
+
+        match amount.parse::<i32>() {
+            Ok(quantity) if quantity <= 0 => {}
+            Ok(quantity) if !item_id.is_empty() => items.push(InventoryItem { item_id, quantity }),
+            _ => unreadable |= !(item_id.is_empty() && amount.is_empty()),
         }
     }
 
-    // The next save writes only the rows read here: keep the whole file first, then leave the good
-    // rows in place, so the next start does not set it aside again.
-    if unreadable {
+    // The frontend keys stock by lowercase name. Combine case variants before they reach it,
+    // and leave the last-row behavior for identical spellings in groups without a case clash.
+    let mut groups = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let group = groups
+            .entry(item.item_id.to_lowercase())
+            .or_insert((index, 0_i32, false));
+        group.2 |= item.item_id != items[group.0].item_id;
+        group.1 = group.1.saturating_add(item.quantity);
+    }
+    let has_case_clashes = groups.values().any(|&(_, _, clashes)| clashes);
+    if has_case_clashes {
+        let mut index = 0;
+        items.retain_mut(|item| {
+            let (first, total, clashes) = groups[&item.item_id.to_lowercase()];
+            let keep = !clashes || first == index;
+            if clashes && keep {
+                item.quantity = total;
+            }
+            index += 1;
+            keep
+        });
+    }
+
+    // Keep the original file first, then put the recovered rows in place for the next start.
+    if unreadable || has_case_clashes {
         drop(reader);
         let aside = aside_path(&path);
         fs::copy(&path, &aside).map_err(|e| format!("Failed to keep a copy of the inventory: {}", e))?;
         write_inventory(dir, items.clone())?;
-        note_recovered(INVENTORY.label, &aside);
+        if unreadable {
+            note_recovered(INVENTORY.label, &aside);
+        }
+        if has_case_clashes {
+            note_recovered("inventory case clashes", &aside);
+        }
     }
 
     Ok(items)
@@ -795,12 +846,9 @@ fn read_planner(dir: &Path) -> Result<PlannerData, String> {
         active_plan_id: None,
     };
 
-    if !path.exists() {
+    let Some(content) = read_json_text(&path, PLANNER.label)? else {
         return Ok(default());
-    }
-
-    let content =
-        fs::read_to_string(&path).map_err(|e| format!("Failed to read planner: {}", e))?;
+    };
 
     // Try new format first (PlannerData with activePlanId)
     if let Ok(data) = serde_json::from_str::<PlannerData>(&content) {
@@ -1222,12 +1270,8 @@ async fn migrate_legacy_barter_log() -> Result<Option<Vec<BarterSessionEntry>>, 
 
 fn set_legacy_barter_log_aside(dir: &Path) -> Result<Option<Vec<BarterSessionEntry>>, String> {
     let path = dir.join("barter_log.json");
-    if !path.exists() {
+    let Some(content) = read_json_text(&path, BARTER_LOG.label)? else {
         return Ok(None);
-    }
-    let content = match fs::read_to_string(&path) {
-        Ok(c) => c,
-        Err(e) => return Err(format!("Failed to read legacy barter log: {}", e)),
     };
     let sessions: Vec<BarterSessionEntry> = match serde_json::from_str(&content) {
         Ok(v) => v,
@@ -1916,19 +1960,25 @@ async fn fetch_market_prices(
     parse_market_response(&resp_text)
 }
 
-/// Parse the market's JSON answer. A present, non-zero `resultCode` is a refused
-/// request (too many ids, a server error answered with HTTP 200): an error, never
-/// "nothing on the market". An absent code with an empty message stays `Ok(empty)`.
+/// A refused request or malformed response fails the whole batch so callers
+/// can keep the cached prices. An explicit empty message is a valid result.
 fn parse_market_response(resp_text: &str) -> Result<Vec<MarketPriceEntry>, String> {
     let resp_json: serde_json::Value = serde_json::from_str(resp_text)
         .map_err(|e| format!("Failed to parse response JSON: {}", e))?;
+    let response = resp_json
+        .as_object()
+        .ok_or("Invalid market response: expected an object")?;
 
-    let result_msg = resp_json
+    let result_msg = response
         .get("resultMsg")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("");
+        .ok_or("Invalid market response: resultMsg must be a string")?;
 
-    if let Some(code) = resp_json.get("resultCode").and_then(serde_json::Value::as_i64) {
+    if let Some(value) = response.get("resultCode") {
+        let code = value
+            .as_i64()
+            .or_else(|| value.as_str()?.parse().ok())
+            .ok_or("Invalid market response: resultCode must be an integer")?;
         if code != 0 {
             return Err(format!(
                 "Market refused the request: resultCode {} {}",
@@ -1937,17 +1987,18 @@ fn parse_market_response(resp_text: &str) -> Result<Vec<MarketPriceEntry>, Strin
         }
     }
 
-    if result_msg.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // Parse pipe-delimited entries: "itemId-stock-basePrice-totalTrades|..."
+    // Rows are "itemId-stock-basePrice-totalTrades". Only the ID and price are used.
     let mut entries = Vec::new();
-    for entry in result_msg.split('|') {
-        let parts: Vec<&str> = entry.split('-').collect();
-        if parts.len() >= 3 {
-            if let (Ok(id), Ok(price)) = (parts[0].parse::<i64>(), parts[2].parse::<i64>()) {
+    for (index, row) in result_msg.split_terminator('|').enumerate() {
+        let mut fields = row.split('-');
+        let id = fields.next().and_then(|field| field.parse::<i64>().ok());
+        let price = fields.nth(1).and_then(|field| field.parse::<i64>().ok());
+        match (id, price) {
+            (Some(id), Some(price)) if id > 0 && price >= 0 => {
                 entries.push(MarketPriceEntry { id, price });
+            }
+            _ => {
+                return Err(format!("Invalid market response: invalid ID or price in row {}", index + 1));
             }
         }
     }
@@ -2943,6 +2994,45 @@ mod atomic_write_tests {
     }
 
     #[test]
+    fn invalid_utf8_json_is_set_aside_and_reported() {
+        let _alone = notice_alone();
+        let dir = temp_dir("invalid-utf8-json");
+        let bytes = b"{\"unknown\":\"\xff\"}";
+        for name in ["settings.json", "planner.json", "barter_log.json"] {
+            fs::write(dir.join(name), bytes).unwrap();
+        }
+        assert!(read_settings_file(&dir).is_ok());
+        assert!(read_planner(&dir).unwrap().plans.is_empty());
+        assert!(set_legacy_barter_log_aside(&dir).unwrap().is_none());
+        for name in ["settings.json", "planner.json", "barter_log.json"] {
+            assert!(!dir.join(name).exists());
+            assert_eq!(fs::read(the_copy(&dir, name)).unwrap(), bytes);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inventory_repairs_invalid_utf8_and_capitalization_clashes() {
+        let _alone = notice_alone();
+        let dir = temp_dir("inventory-invalid-utf8");
+        let original = b"\xff\nBeer,5\n\xff,3\nbeer,7\n";
+        fs::write(dir.join("inventory.csv"), original).unwrap();
+        for _ in 0..2 {
+            let items = read_inventory(&dir).unwrap();
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].item_id, "Beer");
+            assert_eq!(items[0].quantity, 12);
+        }
+        let copy = the_copy(&dir, "inventory.csv");
+        assert_eq!(fs::read(&copy).unwrap(), original);
+        let told = RECOVERED_FILES.lock().unwrap();
+        for label in [INVENTORY.label, "inventory case clashes"] {
+            assert!(told.iter().any(|(l, b)| l == label && b == &copy.display().to_string()));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_damaged_planner_settings_or_queue_is_set_aside_and_reported() {
         let _alone = notice_alone();
         let dir = temp_dir("set-aside");
@@ -3306,6 +3396,65 @@ mod atomic_write_tests {
     #[test]
     fn market_response_no_code_empty_msg() {
         assert!(parse_market_response(r#"{"resultMsg":""}"#).unwrap().is_empty());
+    }
+
+    #[test]
+    fn market_response_accepts_compatible_rows() {
+        let response = r#"{"resultCode":"0","resultMsg":"15675-0-0|1-2-300-9-extra|"}"#;
+        let entries = parse_market_response(response).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!((entries[0].id, entries[0].price), (15675, 0));
+        assert_eq!((entries[1].id, entries[1].price), (1, 300));
+
+        let entries = parse_market_response(r#"{"resultMsg":"1-2-300"}"#).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].id, entries[0].price), (1, 300));
+    }
+
+    #[test]
+    fn market_response_string_error_code_is_an_error() {
+        let error = parse_market_response(r#"{"resultCode":"5","resultMsg":""}"#)
+            .err()
+            .unwrap();
+        assert!(error.contains("Market refused the request: resultCode 5"));
+    }
+
+    #[test]
+    fn market_response_rejects_malformed_envelopes() {
+        for response in [
+            "{",
+            "null",
+            "[]",
+            "{}",
+            r#"{"resultCode":0}"#,
+            r#"{"resultCode":0,"resultMsg":null}"#,
+            r#"{"resultCode":0,"resultMsg":[]}"#,
+            r#"{"resultCode":"error","resultMsg":""}"#,
+            r#"{"resultCode":false,"resultMsg":""}"#,
+            r#"{"resultCode":null,"resultMsg":""}"#,
+            r#"{"resultCode":0.5,"resultMsg":""}"#,
+        ] {
+            assert!(parse_market_response(response).is_err(), "{response}");
+        }
+    }
+
+    #[test]
+    fn market_response_rejects_entire_batch_with_malformed_rows() {
+        for message in [
+            "1-1-5|invalid-1-6|2-1-10",
+            "1-1-5|2-1-invalid",
+            "0-1-5",
+            "-1-1-5",
+            "9223372036854775808-1-5",
+            "1-1-9223372036854775808",
+            "1-1--5",
+            "1-1",
+            "|",
+            "1-1-5||",
+        ] {
+            let response = serde_json::json!({"resultCode": 0, "resultMsg": message});
+            assert!(parse_market_response(&response.to_string()).is_err(), "{message}");
+        }
     }
 
     #[test]

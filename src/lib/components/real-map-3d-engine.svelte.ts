@@ -26,16 +26,17 @@ import IslandNode from "./IslandNode.svelte";
 import { MARKER_SCALE } from "./real-map-engine.svelte";
 import { SEA_FRAG, SEA_VERT, TERRAIN_FRAG, TERRAIN_VERT, terrainShaders } from "./real-map-3d-shaders";
 import { fitTilt } from "./real-map-3d-fit";
+import { createMapPins, pinScale } from "./real-map-3d-pins";
+import type { BarterTier } from "$lib/models/bartering";
 import type { MapCommand, MapLevel, MapManifest, MapMarker, SavedView } from "$lib/models/world-map";
-import { heightOfSample, sampleHeight, type Terrain } from "$lib/services/terrain";
-import { prepareTerrain, sceneHeight } from "$lib/services/terrain-prep";
+import { heightOfSample, sampleHeight } from "$lib/services/terrain";
+import { sceneHeight, type PreparedTerrain } from "$lib/services/terrain-prep";
 
 type Pt = { x: number; y: number };
 
 export interface Map3DOptions {
 	manifest: MapManifest;
-	/** The checked heights (`loadTerrain`); prepared here on a copy. */
-	terrain: Terrain;
+	prepared: PreparedTerrain;
 	tileUrl: (levelId: string, x: number, y: number) => string;
 	onSelect: (id: string) => void;
 	onPaneClick: () => void;
@@ -91,6 +92,8 @@ const LOD_MARGIN = 1.3;
 const NEAR_CACHE = 8;
 /** New near meshes built in one frame (each 129 x 129 costs a few ms on the CPU). */
 const NEAR_BUILDS_PER_FRAME = 2;
+/** A detailed tile is 1542 px square. Spread its upload and mipmaps over successive frames. */
+const TILE_UPLOADS_PER_FRAME = 1;
 /** Meshes draped with z0 at once (four 1542 px images each). */
 const MAX_NEAREST = 4;
 /** Same caps as the 2D map: an island jump or a region fit never closes past 0.5 CSS px per map px. */
@@ -131,7 +134,8 @@ interface TileMesh {
 
 interface TexEntry {
 	tex: THREE.Texture | null;
-	state: "loading" | "ready" | "missing";
+	state: "loading" | "queued" | "ready" | "missing";
+	controller?: AbortController;
 }
 
 interface MarkerEntry {
@@ -140,6 +144,8 @@ interface MarkerEntry {
 	comp: ReturnType<typeof mount>;
 	data: Record<string, unknown>;
 	base: number;
+	order: number;
+	hovered: boolean;
 }
 
 interface Pose {
@@ -257,26 +263,18 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 		o: AddEventListenerOptions = {},
 	) => target.addEventListener(type, fn, { ...o, signal: ac.signal });
 
-	// ---- heights: lakes flattened, the gap ramped (on a copy); then the sea clamp and 2x
-	const prepared = prepareTerrain(opts.terrain, unitsPerPx);
-	const terrain = prepared.terrain;
+	// ---- heights: the worker flattened lakes and ramped the gap; apply the sea clamp and 2x.
+	const { prepared } = opts;
+	const { terrain } = prepared;
 	const sea = terrain.info.seaLevel;
 	const hAt = (x: number, y: number) => sceneHeight(sampleHeight(terrain, x, y), sea, unitsPerPx);
-	/** Above every height (the picking ray starts there); found on the first pick. */
-	let topH = -1;
-	function topHeight() {
-		if (topH < 0) {
-			let max = 0;
-			const d = terrain.data;
-			for (let k = 0; k < d.length; k++) if (d[k] > max) max = d[k];
-			topH = sceneHeight(heightOfSample(terrain.info, max), sea, unitsPerPx) + 1;
-		}
-		return topH;
-	}
+	/** Above every height, where the picking ray can start. */
+	const topH = sceneHeight(heightOfSample(terrain.info, prepared.maxSample), sea, unitsPerPx) + 1;
 
 	const [bgR, bgG, bgB] = cssToRgb(opts.background);
 	// Everything from the renderer on is wrapped: a throw there tears down what was made so far.
 	let rendererRef: THREE.WebGLRenderer | null = null;
+	let pinsRef: ReturnType<typeof createMapPins> | null = null;
 	let controlsRef: MapControls | null = null;
 	let seaRef: { geo: THREE.BufferGeometry; mat: THREE.ShaderMaterial } | null = null;
 	let destroyed = false;
@@ -287,6 +285,8 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 	const canvas = renderer.domElement;
 	const w0 = Math.max(1, el.clientWidth);
 	const h0 = Math.max(1, el.clientHeight);
+	let viewportWidth = w0;
+	let viewportHeight = h0;
 	renderer.setPixelRatio(window.devicePixelRatio || 1);
 	renderer.setSize(w0, h0);
 	canvas.className = "m3d-canvas";
@@ -393,13 +393,16 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 
 	// ---- textures, keyed "<level>/<x>_<y>"; only what the view needs is kept
 	const texCache = new Map<string, TexEntry>();
+	const pendingUploads = new Set<string>();
+	let texturesChanged = false;
 	let dirty = true;
 	const keyOf = (lv: MapLevel, x: number, y: number) => `${lv.id}/${x}_${y}`;
 
-	function disposeTex(t: THREE.Texture | null) {
-		if (!t) return;
-		(t.image as ImageBitmap | undefined)?.close?.(); // a texture never drawn never ran onUpdate
-		t.dispose();
+	function disposeTex(entry: TexEntry) {
+		entry.controller?.abort();
+		if (!entry.tex) return;
+		if (entry.state === "queued") (entry.tex.image as ImageBitmap).close();
+		entry.tex.dispose();
 		counters.texDisposed++;
 	}
 
@@ -410,14 +413,16 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			texCache.set(key, { tex: null, state: "missing" });
 			return;
 		}
-		const entry: TexEntry = { tex: null, state: "loading" };
+		const controller = new AbortController();
+		const entry: TexEntry = { tex: null, state: "loading", controller };
 		texCache.set(key, entry);
 		void (async () => {
-			let tex: THREE.Texture | null = null;
 			try {
-				const res = await fetch(opts.tileUrl(lv.id, x, y));
+				const res = await fetch(opts.tileUrl(lv.id, x, y), { signal: controller.signal });
 				if (!res.ok) throw new Error(String(res.status));
-				const bmp = await createImageBitmap(await res.blob(), {
+				const blob = await res.blob();
+				if (controller.signal.aborted) return;
+				const bmp = await createImageBitmap(blob, {
 					imageOrientation: "flipY",
 					premultiplyAlpha: "premultiply",
 				});
@@ -426,7 +431,7 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 					bmp.close();
 					return;
 				}
-				tex = new THREE.Texture(bmp as unknown as HTMLImageElement);
+				const tex = new THREE.Texture(bmp);
 				tex.flipY = false;
 				tex.colorSpace = THREE.NoColorSpace; // the shader works on the image's own values
 				tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
@@ -437,16 +442,38 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 				// The bitmap's memory is only needed until it is on the GPU.
 				tex.onUpdate = () => bmp.close();
 				tex.needsUpdate = true;
-				counters.texLoaded++;
 				entry.tex = tex;
-				entry.state = "ready";
+				entry.state = "queued";
+				pendingUploads.add(key);
 			} catch {
 				if (texCache.get(key) !== entry) return;
 				counters.texFailed++;
 				entry.state = "missing";
+			} finally {
+				entry.controller = undefined;
 			}
-			refreshTextures();
 		})();
+	}
+
+	function uploadTiles() {
+		let count = 0;
+		for (const key of pendingUploads) {
+			pendingUploads.delete(key);
+			const entry = texCache.get(key)!;
+			try {
+				// Bind only after uploading so a cached image becoming visible cannot spike a later frame.
+				renderer.initTexture(entry.tex!);
+				entry.state = "ready";
+				texturesChanged = true;
+				counters.texLoaded++;
+			} catch {
+				disposeTex(entry);
+				entry.tex = null;
+				entry.state = "missing";
+				counters.texFailed++;
+			}
+			if (++count === TILE_UPLOADS_PER_FRAME) break;
+		}
 	}
 
 	const ready = (key: string) => {
@@ -516,7 +543,7 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 	async function loadSea() {
 		let bmp: ImageBitmap | null = null;
 		try {
-			const res = await fetch(opts.tileUrl(lv1!.id, SEA_TILE[0], SEA_TILE[1]));
+			const res = await fetch(opts.tileUrl(lv1!.id, SEA_TILE[0], SEA_TILE[1]), { signal: ac.signal });
 			if (!res.ok) return;
 			bmp = await createImageBitmap(await res.blob(), {
 				imageOrientation: "flipY",
@@ -581,15 +608,6 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			u.uQ0.value = u.uQ1.value = u.uQ2.value = u.uQ3.value = null;
 		}
 	}
-
-	function refreshTextures() {
-		if (destroyed) return;
-		for (const t of tiles) setTileTexture(t);
-		dirty = true;
-	}
-
-	// The coarsest level is always loaded: 9 small images, so no mesh is ever left blank.
-	if (lv3) for (let y = 0; y < lv3.rows; y++) for (let x = 0; x < lv3.cols; x++) request(lv3, x, y);
 
 	// ---- level of detail
 	/** Distance within which `lv`'s image is too coarse for the screen (device px per map px). */
@@ -663,10 +681,11 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 
 		// New near meshes, nearest first, a few per frame: a jump spreads the work over frames.
 		toBuild.sort((a, b) => a.dist - b.dist);
-		for (const { t } of toBuild.slice(0, NEAR_BUILDS_PER_FRAME)) {
+		for (const { t, dist } of toBuild.slice(0, NEAR_BUILDS_PER_FRAME)) {
 			t.near = buildGeometry(t.c, t.r, NEAR_N);
 			counters.nearBuilt++;
 			makeNear(t);
+			if (lv0 && dist < nd0) nearestCandidates.push({ t, dist });
 			changed = true;
 		}
 		if (toBuild.length > NEAR_BUILDS_PER_FRAME) dirty = true;
@@ -690,26 +709,44 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			const [x, y] = xy.split("_").map(Number);
 			const lv = source.levels.find((l) => l.id === id)!;
 			request(lv, x, y);
-			changed = true;
 		}
 		for (const [key, e] of texCache) {
 			if (want.has(key)) continue;
 			texCache.delete(key);
-			disposeTex(e.tex);
-			changed = true;
+			pendingUploads.delete(key);
+			disposeTex(e);
+			if (e.state === "ready") changed = true;
 		}
-		if (changed) refreshTextures();
+		texturesChanged ||= changed;
 	}
 
 	// ---- markers
 	const markers = new Map<string, MarkerEntry>();
+	const markerStyle = getComputedStyle(el);
+	const tierColors = new Map<BarterTier, THREE.Color>();
+	for (const tier of [1, 2, 3, 4, 5, 6, 7] as const) {
+		const color = markerStyle.getPropertyValue(`--t${tier}`).trim();
+		if (color) tierColors.set(tier, new THREE.Color(color));
+	}
+	const pins = createMapPins(tierColors);
+	pinsRef = pins;
+	let unvisitedCount = 0;
 	const v3 = new THREE.Vector3();
 	const baseZ = (m: MapMarker) => (m.isOpen ? 4 : m.isLast ? 3 : m.count > 0 ? 2 : 1) * 10000;
+	const hoverOrder = 90000;
+
+	function updateMarkerStack(e: MarkerEntry) {
+		// Visited markers paint in the DOM above every WebGL pin.
+		const z = String((e.hovered ? hoverOrder : e.order) + (e.m.count > 0 ? 100000 : 0));
+		if (e.holder.style.zIndex !== z) e.holder.style.zIndex = z;
+	}
 
 	function setMarkers(list: MapMarker[]) {
 		const seen = new Set<string>();
+		unvisitedCount = 0;
 		for (const m of list) {
 			seen.add(m.id);
+			if (m.count <= 0) unvisitedCount++;
 			const data = {
 				name: m.name,
 				tier: m.tier,
@@ -721,6 +758,7 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 				planVisits: m.planVisits,
 				onSelect: () => opts.onSelect(m.id),
 				scale: MARKER_SCALE,
+				meshPin: true,
 			};
 			const e = markers.get(m.id);
 			if (e) {
@@ -731,16 +769,24 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			}
 			const holder = document.createElement("div");
 			holder.className = "m3d-marker";
-			// A press on a marker is a click, never the start of a pan (the controls listen on el).
-			holder.addEventListener("pointerdown", (ev) => ev.stopPropagation());
-			holder.addEventListener("pointerenter", () => (holder.style.zIndex = "90000"));
-			holder.addEventListener("pointerleave", () => {
-				if (holder.dataset.z) holder.style.zIndex = holder.dataset.z;
-			});
 			const reactive = $state(data);
 			const comp = mount(IslandNode, { target: holder, props: { data: reactive } });
+			const base = baseZ(m);
+			const entry = { m, holder, comp, data: reactive, base, order: base, hovered: false };
+			// A press on a marker is a click, never the start of a pan (the controls listen on el).
+			holder.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+			holder.addEventListener("pointerenter", () => {
+				entry.hovered = true;
+				updateMarkerStack(entry);
+				dirty = true;
+			});
+			holder.addEventListener("pointerleave", () => {
+				entry.hovered = false;
+				updateMarkerStack(entry);
+				dirty = true;
+			});
 			layer.appendChild(holder);
-			markers.set(m.id, { m, holder, comp, data: reactive, base: baseZ(m) });
+			markers.set(m.id, entry);
 		}
 		for (const [id, e] of markers) {
 			if (seen.has(id)) continue;
@@ -752,8 +798,9 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 	}
 
 	function placeMarkers() {
-		const w = el.clientWidth;
-		const h = el.clientHeight;
+		const w = viewportWidth;
+		const h = viewportHeight;
+		pins.begin(unvisitedCount, w, h, camera.matrixWorldInverse);
 		for (const e of markers.values()) {
 			v3.set(e.m.x, 0, e.m.y).applyMatrix4(camera.matrixWorldInverse);
 			const depth = -v3.z;
@@ -768,10 +815,11 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			if (e.holder.style.display === "none") e.holder.style.display = "";
 			e.holder.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -50%)`;
 			// Tier first (open > last > visited > rest), then nearer above further.
-			const z = String(e.base + Math.max(0, 9999 - Math.round(depth / 10)));
-			if (e.holder.dataset.z !== z) {
-				e.holder.dataset.z = z;
-				if (e.holder.style.zIndex !== "90000") e.holder.style.zIndex = z;
+			const order = e.base + Math.max(0, 9999 - Math.round(depth / 10));
+			e.order = order;
+			updateMarkerStack(e);
+			if (e.m.count <= 0) {
+				pins.add(sx, sy, e.hovered ? hoverOrder : order, pinScale(e.m.isOpen, e.hovered), e.m.tier, e.m.isCustom);
 			}
 		}
 		placeRoute();
@@ -790,8 +838,8 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 		const pts = ids.map((id) => markers.get(id)?.m).filter((m): m is MapMarker => !!m);
 		let d = "";
 		if (pts.length >= 2) {
-			const w = el.clientWidth;
-			const h = el.clientHeight;
+			const w = viewportWidth;
+			const h = viewportHeight;
 			const zNear = -camera.near * 1.01;
 			const cam = pts.map((m) => new THREE.Vector3(m.x, 0, m.y).applyMatrix4(camera.matrixWorldInverse));
 			const xy = (p: THREE.Vector3) => {
@@ -842,8 +890,8 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 	}
 	function placeRings() {
 		if (!ringGroup) return;
-		const w = el.clientWidth;
-		const h = el.clientHeight;
+		const w = viewportWidth;
+		const h = viewportHeight;
 		let used = 0;
 		for (const r of rings) {
 			v3.set(r.x, r.h, r.y).applyMatrix4(camera.matrixWorldInverse);
@@ -984,8 +1032,7 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 		const o = raycaster.ray.origin;
 		const d = raycaster.ray.direction;
 		if (d.y >= -1e-6) return null;
-		const top = topHeight();
-		const t0 = o.y > top ? (o.y - top) / -d.y : 0;
+		const t0 = o.y > topH ? (o.y - topH) / -d.y : 0;
 		const t1 = o.y / -d.y;
 		const above = (t: number) => o.y + d.y * t - hAt(o.x + d.x * t, o.z + d.z * t);
 		// Steps of about 2 map px along the ground, at most 2048.
@@ -1019,6 +1066,11 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 
 	// ---- camera moves
 	let anim: { from: Pose; to: Pose; t0: number; ms: number } | null = null;
+	let previousJumpFrameAt: number | undefined;
+	let jumpFrameSamples = 0;
+	let jumpWorstFrameMs = 0;
+	let jumpFramesOver144HzBudget = 0;
+	const frameBudget144HzMs = 1000 / 144;
 	const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 	function pose(): Pose {
@@ -1057,6 +1109,10 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 		while (da > Math.PI) da -= 2 * Math.PI;
 		while (da < -Math.PI) da += 2 * Math.PI;
 		to.azimuth = from.azimuth + da;
+		previousJumpFrameAt = undefined;
+		jumpFrameSamples = 0;
+		jumpWorstFrameMs = 0;
+		jumpFramesOver144HzBudget = 0;
 		anim = { from, to, t0: performance.now(), ms: 450 };
 	}
 
@@ -1168,6 +1224,14 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 	const loop = (now: number) => {
 		raf = requestAnimationFrame(loop);
 		if (anim) {
+			// Compare consecutive animation callbacks, starting with the second frame.
+			if (previousJumpFrameAt !== undefined) {
+				const interval = now - previousJumpFrameAt;
+				jumpFrameSamples++;
+				jumpWorstFrameMs = Math.max(jumpWorstFrameMs, interval);
+				if (interval > frameBudget144HzMs) jumpFramesOver144HzBudget++;
+			}
+			previousJumpFrameAt = now;
 			const k = Math.min(1, (now - anim.t0) / anim.ms);
 			const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
 			const { from, to } = anim;
@@ -1188,26 +1252,38 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			hoverAt = null;
 			opts.onMapHover(pickMapPx(at.x, at.y));
 		}
-		if (changed || anim || dirty) moving = true;
+		if (changed || anim || dirty || pendingUploads.size) moving = true;
 		else if (moving) {
 			moving = false;
 			opts.onViewSettled?.();
 		}
-		if (!changed && !dirty) return;
+		const redraw = changed || dirty;
+		if (!redraw && !pendingUploads.size) return;
 		dirty = false;
 		const t0 = performance.now();
-		clampEye();
-		updateClip();
-		camera.updateMatrixWorld();
-		updateLod();
+		if (redraw) {
+			clampEye();
+			updateClip();
+			camera.updateMatrixWorld();
+			updateLod();
+		}
+		uploadTiles();
+		if (!redraw && !texturesChanged) return;
+		if (texturesChanged) {
+			for (const t of tiles) setTileTexture(t);
+			texturesChanged = false;
+		}
+		if (redraw) placeMarkers();
 		renderer.render(scene, camera);
-		placeMarkers();
+		pins.render(renderer);
 		lastFrameMs = performance.now() - t0;
 		if (frames++ === 0) firstFrameDone();
 	};
 
 	// ---- input: the controls stop a running move; a pane click is a left press under 4 px
 	controls.addEventListener("start", () => (anim = null));
+	// Wheel input can update the camera before RAF, so the next controls.update() may see no change.
+	controls.addEventListener("change", () => (dirty = true));
 	// The tilt the user chose (a tilting drag), which box fits start from: a wide fit's flat view
 	// is not carried into the next, compact fit. Damping goes on moving the camera after the drag
 	// ends, so the tilt is read once it stops (the first frame `controls.update()` reports no
@@ -1297,6 +1373,8 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 		const w = el.clientWidth;
 		const h = el.clientHeight;
 		if (!w || !h) return;
+		viewportWidth = w;
+		viewportHeight = h;
 		followPixelRatio();
 		renderer.setSize(w, h);
 		camera.aspect = w / h;
@@ -1390,11 +1468,16 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			let loading = 0;
 			for (const e of texCache.values()) {
 				if (e.state === "ready") ready++;
-				else if (e.state === "loading") loading++;
+				else if (e.state === "loading" || e.state === "queued") loading++;
 			}
 			return {
 				frames,
 				lastFrameMs,
+				// RAF timestamps are in ms at browser timer precision. Intervals near the
+				// ~6.944 ms cutoff can cross it due to rounding or timestamp jitter.
+				jumpFrameSamples,
+				jumpWorstFrameMs,
+				jumpFramesOver144HzBudget,
 				near: tiles.filter((t) => t.lod === "near").length,
 				nearest: tiles.filter((t) => t.nearest).length,
 				nearCached: nearCache.length,
@@ -1421,6 +1504,7 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			controls.dispose();
 			for (const e of markers.values()) unmount(e.comp);
 			markers.clear();
+			pins.dispose();
 			for (const t of tiles) {
 				t.far.dispose();
 				t.near?.dispose();
@@ -1428,8 +1512,9 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 			}
 			tiles.length = 0;
 			nearCache.length = 0;
-			for (const e of texCache.values()) disposeTex(e.tex);
+			for (const e of texCache.values()) disposeTex(e);
 			texCache.clear();
+			pendingUploads.clear();
 			dropOverlay();
 			seaGeo.dispose();
 			seaMat.dispose();
@@ -1456,6 +1541,7 @@ export function createMap3D(el: HTMLElement, opts: Map3DOptions) {
 		destroyed = true;
 		ac.abort();
 		controlsRef?.dispose();
+		pinsRef?.dispose();
 		seaRef?.geo.dispose();
 		seaRef?.mat.dispose();
 		if (rendererRef) {

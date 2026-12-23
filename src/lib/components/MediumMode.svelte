@@ -23,10 +23,9 @@
 	import { tickStore, formatCountdownClock } from "$lib/stores/boss-timer";
 	import WindowControls from "./ui/WindowControls.svelte";
 	import { idleFade } from "$lib/utils/idle-fade";
-	import { BOSSES } from "$lib/constants/boss-data";
-	import { getRegionUtcOffset } from "$lib/utils/dst";
+	import { BOSSES, type Region } from "$lib/constants/boss-data";
 	import { m } from "$lib/paraglide/messages";
-	import { formatResetCountdown } from "$lib/utils/reset";
+	import { formatResetCountdown, getNextWidgetReset } from "$lib/utils/reset";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 
 	const appWindow = getCurrentWindow();
@@ -82,31 +81,15 @@
 	}
 
 	// ── Single soonest reset ──
-	type Region = "EU" | "NA" | "SEA" | "SA" | "MENA";
-	// MENA's node war hour is not known: no node war candidate there rather than a guessed hour.
-	const NODE_WAR_HOUR: Record<Region, number | null> = { NA: 18, EU: 20, SEA: 21, SA: 21, MENA: null };
-	function getNextDaily(now: Date): Date { const t = new Date(now); t.setUTCHours(0,0,0,0); t.setUTCDate(t.getUTCDate()+1); return t; }
-	function getNextWeekly(now: Date): Date { const t = new Date(now); t.setUTCHours(0,0,0,0); const d=(7-t.getUTCDay())%7||7; t.setUTCDate(t.getUTCDate()+d); return t; }
-	function getNextWar(region: Region, now: Date, lh: number, satOnly: boolean): Date {
-		for(let i=0;i<8;i++){const c=new Date(now);c.setUTCDate(c.getUTCDate()+i);const off=getRegionUtcOffset(region,c);const utcH=((lh-off)+24)%24;const t=new Date(c);t.setUTCHours(utcH,0,0,0);if(utcH<lh&&region==="NA")t.setUTCDate(t.getUTCDate()+1);if(t.getTime()<=now.getTime())continue;const ld=new Date(t.getTime()+off*3600000).getUTCDay();if(satOnly?ld===6:ld!==6)return t;}
-		return new Date(now.getTime()+604800000);
-	}
-	const nextReset = $derived.by(() => {
-		const now = new Date($tickStore);
-		const r = ($settingsStore.server_region ?? "NA") as Region;
-		const warHour = NODE_WAR_HOUR[r] ?? null;
-		const candidates = [
-			{ label: m.medium_reset_daily(), at: getNextDaily(now) },
-			{ label: m.medium_reset_weekly(), at: getNextWeekly(now) },
-			...(warHour === null ? [] : [{ label: m.medium_reset_node_war(), at: getNextWar(r, now, warHour, false) }]),
-		];
-		candidates.sort((a, b) => a.at.getTime() - b.at.getTime());
-		const soonest = candidates[0];
-		const ms = soonest.at.getTime() - now.getTime();
-		const countdown = formatResetCountdown(ms);
-		const localTime = soonest.at.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
-		return { label: soonest.label, countdown, subline: m.medium_reset_local({ time: localTime }) };
-	});
+	const nextReset = $derived(getNextWidgetReset(new Date($tickStore), ($settingsStore.server_region ?? "NA") as Region));
+	const resetAt = $derived(nextReset.at);
+	const resetKind = $derived(nextReset.kind);
+	const resetLabel = $derived(resetKind === "weekly" ? m.medium_reset_weekly() :
+		resetKind === "nodeWar" ? m.medium_reset_node_war() : m.medium_reset_daily());
+	const resetCountdown = $derived(formatResetCountdown(resetAt - $tickStore));
+	const resetLocalTime = $derived(new Date(resetAt).toLocaleTimeString(getCurrentLocale(), {
+		hour: "2-digit", minute: "2-digit", hour12: false,
+	}));
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -170,9 +153,9 @@
 	<div class="med-card">
 		<span class="med-eyebrow text-center">{m.medium_card_next_reset()}</span>
 		<div class="flex-1 flex flex-col items-center justify-center gap-1">
-			<div class="reset-label">{nextReset.label}</div>
-			<div class="reset-countdown">{nextReset.countdown}</div>
-			<div class="reset-subline">{nextReset.subline}</div>
+			<div class="reset-label">{resetLabel}</div>
+			<div class="reset-countdown">{resetCountdown}</div>
+			<div class="reset-subline">{m.medium_reset_local({ time: resetLocalTime })}</div>
 		</div>
 	</div>
 

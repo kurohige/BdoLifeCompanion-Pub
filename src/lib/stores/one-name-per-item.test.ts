@@ -26,6 +26,7 @@ import { collectInventoryItems, filterInventoryRows, suggestForText } from "$lib
 import { findRecipeById, sameNameDifferences } from "$lib/services/recipe-index";
 import { RENAMED_ITEMS, remapFavorites, remapInventory, remapQueue, renamedRecipeId, renamedRecipeName } from "$lib/services/recipe-renames";
 import { recipeRepository } from "$lib/services/recipe-repository";
+import { calculateCanCraft } from "$lib/services/recipe-stock";
 import { catalogsStore } from "./recipes";
 import { addToInventory, initInventory, inventoryStore } from "./inventory";
 import { craftingLogStore, loadCraftingLog } from "./crafting-log";
@@ -60,13 +61,6 @@ const PAIRS: Array<[string, string, number]> = [
 	["Hunters Salad", "Hunter's Salad", 9459],
 	["Khalks Fermented Wine", "Khalk's Fermented Wine", 9469],
 ];
-
-/**
- * Different names that share a game id on purpose. Essence of Courage: the pin to 45107 is in doubt.
- * Its three recipes have the shape of the game's Crystal of Honor recipes (with Forest Fury), not of
- * the Gallantry ones, and the game list has no item of that name. It waits for the owner.
- */
-const SHARED_ID_ALLOWED: Record<number, string[]> = { 45107: ["essence of courage", "essence of gallantry"] };
 
 let recipes: Recipe[] = [];
 /** Every name the recipes and the gathering, grinding and hunting lists use, lowercased. */
@@ -104,14 +98,14 @@ describe("the data", () => {
 		expect(readJson("items/items.json").items["6026"].name).toBe("Elephant Hide");
 	});
 
-	it("no two different names share one game id, except the listed ones", () => {
+	it("no two different names share one game id", () => {
 		const byGameId = new Map<number, string[]>();
 		for (const name of [...names].sort()) {
 			const id = ids.ids[name];
 			if (id !== undefined) byGameId.set(id, [...(byGameId.get(id) ?? []), name]);
 		}
 		const shared = Object.fromEntries([...byGameId].filter(([, list]) => list.length > 1));
-		expect(shared).toEqual(SHARED_ID_ALLOWED);
+		expect(shared).toEqual({});
 	});
 
 	it("no slot and no group lists an item twice, and alternatives are objects", () => {
@@ -280,7 +274,7 @@ describe("two recipes for one item", () => {
 	});
 
 	it("the list says what tells them apart, and no two rows are the same recipe", () => {
-		const diff = sameNameDifferences(recipes.filter((r) => r.category === "cooking" || r.category === "alchemy"));
+		const diff = sameNameDifferences(recipes.filter((r) => r.category === "cooking" || (r.category === "alchemy" && !r.name.startsWith("Magic Crystal of Infinity - "))));
 		expect(Object.fromEntries(diff)).toEqual({
 			oil_of_regeneration: "Red Tree Lump",
 			oil_of_regeneration_2_2: "Everlasting Herb",
@@ -291,6 +285,49 @@ describe("two recipes for one item", () => {
 		});
 		const beer = { id: "a", name: "Beer", ingredients: byId("makgeolli").ingredients };
 		expect(sameNameDifferences([beer, { ...beer, id: "b" }]).size).toBe(0);
+	});
+
+	const infinity = () => recipes.filter((r) => r.category === "alchemy" && r.name.startsWith("Magic Crystal of Infinity - "));
+
+	it("keeps every Infinity default and distinguishes complete variants by id and ingredient", () => {
+		const rows = infinity();
+		const index = get(recipeIndexStore);
+		const labels = sameNameDifferences(rows);
+		expect(rows).toHaveLength(68); // 67 cached rows plus Siege
+		expect(new Set(rows.map((r) => r.name)).size).toBe(43);
+		for (const r of rows) {
+			expect(findRecipeById(r.id, index, get(catalogsStore))?.recipe).toBe(r);
+			expect(index.get(r.name.toLowerCase())?.recipe.id).toBe(r.id.split("_variant_")[0]);
+			expect(r.ingredients.every((i) => !i.alternatives?.length)).toBe(true);
+			const ways = rows.filter((other) => other.name === r.name);
+			if (ways.length < 2) continue;
+			expect(labels.has(r.id), r.id).toBe(true);
+			expect(new Set(ways.map((way) => labels.get(way.id))).size).toBe(ways.length);
+		}
+	});
+
+	it("requires the correct blood and shard quantity together for Carnage", () => {
+		const ways = infinity().filter((r) => r.name.endsWith(" - Carnage"));
+		const stock = new Map(byId("magic_crystal_of_infinity_carnage").ingredients.map((i) => [i.itemId.toLowerCase(), i.amount]));
+		const craftable = () => ways.filter((r) => calculateCanCraft(r, stock)).map((r) => r.id);
+		expect(craftable()).toEqual(["magic_crystal_of_infinity_carnage"]);
+		stock.delete("wolf blood");
+		stock.set("bear blood", 3);
+		expect(craftable()).toEqual([]);
+		stock.set("lizard blood", 3);
+		stock.set("melted zinc shard", 5);
+		expect(craftable()).toEqual([]);
+		stock.set("melted zinc shard", 6);
+		expect(craftable()).toEqual(["magic_crystal_of_infinity_carnage_variant_514"]);
+	});
+
+	it("resolves the selected Durability plan with two Precision crystals and no Power", () => {
+		const id = "magic_crystal_of_infinity_durability_variant_520";
+		plannerPlansStore.set([{ id: "p", goalRecipeId: id, goalRecipeName: byId(id).name, goalCategory: "alchemy", goalQuantity: 3, completedSteps: [] } as never]);
+		activePlanIdStore.set("p");
+		const inputs = get(plannerTreeStore)!.children;
+		expect(inputs.find((i) => i.name === "Magic Crystal of Crimson Flame - Precision")?.quantityNeeded).toBe(6);
+		expect(inputs.some((i) => i.name === "Magic Crystal of Crimson Flame - Power")).toBe(false);
 	});
 });
 

@@ -31,11 +31,12 @@ export async function notifyRecoveredFiles(): Promise<void> {
 		"loot current session": m.recovered_label_loot_current_session(),
 		"loot log": m.recovered_label_loot_log(),
 	};
-	// The inventory did not start empty: only the rows with an unreadable amount are missing.
-	for (const f of files.filter((f) => f.label === "inventory")) {
-		showToast(m.toast_recovered_inventory({ label: m.toast_label_inventory(), file: baseName(f.backup) }), "error", 15000);
+	for (const f of files) {
+		const args = { label: m.toast_label_inventory(), file: baseName(f.backup) };
+		if (f.label === "inventory") showToast(m.toast_recovered_inventory(args), "error", 15000);
+		if (f.label === "inventory case clashes") showToast(m.toast_recovered_inventory_case_clashes(args), "info", 15000);
 	}
-	const setAside = files.filter((f) => f.label !== "inventory");
+	const setAside = files.filter((f) => f.label !== "inventory" && f.label !== "inventory case clashes");
 	const text = buildRecoveredMessage(setAside, labels, {
 		one: (a) => m.toast_recovered_one(a),
 		many: (a) => m.toast_recovered_many(a),

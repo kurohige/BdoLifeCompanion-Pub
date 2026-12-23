@@ -16,6 +16,7 @@
 		clearRoute,
 		refillParley,
 		totalParleySpent,
+		parleyMasteryStore,
 		PARLEY_MAX_DEFAULT,
 		finalizeRoute,
 		routeOpenNodeStore,
@@ -23,6 +24,7 @@
 		settingsStore,
 		setBarterLedgerPx,
 	} from "$lib/stores";
+	import { indexParleyCostKeys, routeFinalizingStore } from "$lib/stores/bartering-routes";
 	import ExpandableMap from "./ExpandableMap.svelte";
 	import { mapDataStore, loadMapData, terrain3dFailedStore, failTerrain3d } from "$lib/stores/barter-map";
 	import { barterMapViewStore, type BarterMapView } from "$lib/stores/ui-state";
@@ -139,23 +141,26 @@
 			return;
 		}
 		// Whole route = bulk: ask in an in-app panel (shown between the timer strip and the map).
-		resetOpen = true;
+		resetRouteId = $currentRouteStore.id;
 	}
-	let resetOpen = $state(false);
+	let resetRouteId = $state<string | null>(null);
 	function confirmReset() {
-		resetOpen = false;
+		resetRouteId = null;
 		clearRoute();
 	}
 
 	async function onLogRoute() {
+		resetRouteId = null;
+		refillOpen = false;
 		const log = await finalizeRoute();
 		if (log) routeOpenNodeStore.set(null);
 	}
 
 	// ==================== Parley ====================
 
+	let parleyCostKeys = $derived(indexParleyCostKeys($islandsDataStore, $barterMapLayoutStore));
 	let parleyTotalSpent = $derived(
-		$currentRouteStore ? totalParleySpent($currentRouteStore) : 0
+		$currentRouteStore ? totalParleySpent($currentRouteStore, $parleyMasteryStore, parleyCostKeys) : 0
 	);
 	let parleyMax = $derived($currentRouteStore?.parleyMax ?? PARLEY_MAX_DEFAULT);
 	let parleyRefilled = $derived($currentRouteStore?.parleyRefilled ?? 0);
@@ -343,7 +348,7 @@
 			class="play-btn"
 			class:running={isRunning}
 			onclick={toggleRunning}
-			disabled={!$currentRouteStore}
+			disabled={$routeFinalizingStore || !$currentRouteStore}
 			aria-label={isRunning ? m.bartering_routes_timer_pause() : m.bartering_routes_timer_resume()}
 		>
 			<svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
@@ -360,27 +365,27 @@
 			<span class="timer-clock font-mono">{fmtTime(timerSeconds)}</span>
 			<span class="timer-rate font-mono">{formatSilverShort(silverPerHr)}/h</span>
 		</div>
-		<Button variant="ghost" size="sm" onclick={onReset} disabled={!$currentRouteStore}>
+		<Button variant="ghost" size="sm" onclick={onReset} disabled={$routeFinalizingStore || !$currentRouteStore}>
 			{m.bartering_routes_btn_reset()}
 		</Button>
 		<Button
 			variant="primary"
 			size="sm"
 			onclick={onLogRoute}
-			disabled={!$currentRouteStore || trades.length === 0}
+			disabled={$routeFinalizingStore || !$currentRouteStore || trades.length === 0}
 		>
 			{m.bartering_routes_btn_log()}
 		</Button>
 	</div>
 
-	{#if resetOpen}
+	{#if !$routeFinalizingStore && resetRouteId === $currentRouteStore?.id}
 		<div class="reset-confirm">
 			<ConfirmPanel
 				message={m.bartering_routes_clear_confirm()}
 				confirmLabel={m.bartering_routes_btn_reset()}
 				cancelLabel={m.bartering_routes_clear_cancel()}
 				onConfirm={confirmReset}
-				onCancel={() => (resetOpen = false)}
+				onCancel={() => (resetRouteId = null)}
 			/>
 		</div>
 	{/if}
@@ -495,7 +500,7 @@
 				</div>
 			{/if}
 			{#if openNode}
-				<div class="popover-anchor">
+				<div class="popover-anchor" inert={$routeFinalizingStore}>
 					<!-- Keyed: jumping from the search to another island starts a fresh popover. -->
 					{#key openNode.id}
 						<RouteTradePopover node={openNode} onClose={closePopover} onAdded={onTradeAdded} focusSeq={popoverFocusSeq} />
@@ -542,7 +547,7 @@
 			{#if parleyRefilled > 0}
 				<span class="parley-refilled font-mono">{m.bartering_routes_refilled_suffix({ amount: Math.round(parleyRefilled / 1000) })}</span>
 			{/if}
-			<button type="button" class="refill-btn" onclick={() => (refillOpen = !refillOpen)}>
+			<button type="button" class="refill-btn" disabled={$routeFinalizingStore} onclick={() => (refillOpen = !refillOpen)}>
 				{m.bartering_routes_btn_refill()}
 			</button>
 		</div>
@@ -553,7 +558,7 @@
 				style:width="{parleyPct}%"
 			></div>
 		</div>
-		{#if refillOpen}
+		{#if refillOpen && !$routeFinalizingStore}
 			<div class="refill-pop paper-card">
 				<label class="refill-label">
 					{m.bartering_routes_refill_amount()}
@@ -610,13 +615,14 @@
 								type="button"
 								class="row-step"
 								onclick={() => setTradeQty(trade.id, trade.qty - 1)}
-								disabled={trade.qty <= 1}
+								disabled={$routeFinalizingStore || trade.qty <= 1}
 								aria-label={m.bartering_routes_qty_less()}
 							>−</button>
 							<span class="row-qty font-mono">×{formatNumber(trade.qty)}</span>
 							<button
 								type="button"
 								class="row-step"
+								disabled={$routeFinalizingStore}
 								onclick={() => setTradeQty(trade.id, trade.qty + 1)}
 								aria-label={m.bartering_routes_qty_more()}
 							>+</button>
@@ -628,6 +634,7 @@
 					<button
 						type="button"
 						class="row-remove"
+						disabled={$routeFinalizingStore}
 						onclick={() => removeTrade(trade.id)}
 						aria-label={m.bartering_routes_remove_trade()}
 					>×</button>

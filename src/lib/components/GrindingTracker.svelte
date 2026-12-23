@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from "svelte";
 	import {
 		grindingDataStore,
 		grindingSearchStore,
@@ -39,6 +40,8 @@
 	import { grindingMarketFeedbackStore } from "$lib/stores/grinding";
 
 	let showDropdown = $state(false);
+	let zoneSearch: HTMLInputElement;
+	let zonePicker: HTMLDivElement;
 	let ap = $state("");
 	let dp = $state("");
 
@@ -55,8 +58,26 @@
 		showDropdown = true;
 	}
 
-	function handleSearchBlur() {
-		setTimeout(() => { showDropdown = false; }, 200);
+	function handleSearchBlur(event: FocusEvent) {
+		if (!zonePicker.contains(event.relatedTarget as Node | null)) showDropdown = false;
+	}
+
+	async function handleSearchKey(event: KeyboardEvent) {
+		if (event.key === "Escape" && showDropdown) {
+			event.stopPropagation();
+			zoneSearch.focus();
+			showDropdown = false;
+			return;
+		}
+		if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+		event.preventDefault();
+		showDropdown = true;
+		await tick();
+		if (!zonePicker || !showDropdown) return;
+		const items = [...zonePicker.querySelectorAll<HTMLElement>("input, button")];
+		const index = items.indexOf(event.target as HTMLElement);
+		if (index < 0) return;
+		items[Math.max(0, Math.min(items.length - 1, index + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
 	}
 
 	function handleTimerToggle() {
@@ -125,6 +146,7 @@
 	// Ring stroke offset for progress
 	const ringOffset = $derived(RING_CIRCUMFERENCE * (1 - $grindingTimerProgress));
 	const timerActive = $derived($grindingTimerStore.isRunning || $grindingTimerStore.isPaused);
+	const timerDisabled = $derived(!timerActive && !$grindingTimerStore.isFinished && $grindingTimerStore.minutes * 60 + $grindingTimerStore.seconds <= 0);
 	const hasElapsed = $derived($grindingTimerStore.totalSeconds - $grindingTimerStore.remainingSeconds > 0 || $grindingTimerStore.isFinished);
 	const nothingToLog = $derived(!hasElapsed && $totalLootCount === 0);
 	// Responsive font class: smaller for hour-format timers
@@ -153,22 +175,29 @@
 
 		<!-- Zone Search & Selection (right side) -->
 		<div class="flex-1 min-w-0 space-y-1">
-			<div class="relative">
+			<div class="relative" bind:this={zonePicker} onfocusout={handleSearchBlur}>
 				<input
 					type="text"
+					bind:this={zoneSearch}
+					onkeydown={handleSearchKey}
 					bind:value={$grindingSearchStore}
 					data-app-search
 					aria-label={m.grinding_zone_search_placeholder()}
 					placeholder={m.grinding_zone_search_placeholder()}
 					onfocus={handleSearchFocus}
-					onblur={handleSearchBlur}
+					oninput={handleSearchFocus}
 					class="zone-search w-full paper-input text-foreground rounded px-2 py-1.5 text-fs-body focus:outline-hidden focus:ring-1 focus:ring-primary"
 				/>
 				{#if showDropdown && $filteredSpotsStore.length > 0}
 					<div class="absolute z-20 top-full left-0 right-0 mt-1 max-h-48 overflow-auto paper-dropdown rounded">
 						{#each $filteredSpotsStore as spot (spot.id)}
 							<button
-								onmousedown={() => handleSpotSelect(spot)}
+								type="button"
+								onkeydown={handleSearchKey}
+								onclick={() => {
+									zoneSearch.focus();
+									handleSpotSelect(spot);
+								}}
 								class="w-full flex items-center gap-2 px-2 py-1.5 hover:bg-secondary/50 transition-colors text-left"
 							>
 								<img src={"/" + spot.image} alt="" class="w-8 h-8 rounded object-cover icon-frame" />
@@ -186,6 +215,7 @@
 					<button
 						onclick={clearSpot}
 						class="text-fs-meta text-muted-foreground hover:text-destructive transition-colors"
+						aria-label={m.grinding_change_spot()}
 						title={m.grinding_change_spot()}
 					>
 						✕
@@ -227,6 +257,8 @@
 					<button
 						onclick={handleTimerToggle}
 						class="countdown font-mono {timerFontClass} font-bold {$grindingTimerStore.isRunning ? 'live-teal' : $grindingTimerStore.isPaused ? 'text-primary' : $grindingTimerStore.isFinished ? 'text-accent' : 'text-muted-foreground'} hover:opacity-80 transition-opacity"
+						disabled={timerDisabled}
+						aria-label={`${$grindingTimerDisplay} · ${$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_timer_start()}`}
 						title={$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_timer_start()}
 					>
 						{$grindingTimerDisplay}
@@ -252,6 +284,7 @@
 						type="text"
 						inputmode="numeric"
 						pattern="[0-9]*"
+						aria-label={m.grinding_timer_minutes()}
 						value={$grindingTimerStore.minutes}
 						oninput={(e) => {
 							const val = parseInt(e.currentTarget.value, 10);
@@ -268,6 +301,7 @@
 						type="text"
 						inputmode="numeric"
 						pattern="[0-9]*"
+						aria-label={m.grinding_timer_seconds()}
 						value={$grindingTimerStore.seconds}
 						oninput={(e) => {
 							const val = parseInt(e.currentTarget.value, 10);
@@ -294,7 +328,7 @@
 				<Button
 					variant="primary"
 					onclick={handleTimerToggle}
-					disabled={!timerActive && !$grindingTimerStore.isFinished && $grindingTimerStore.minutes * 60 + $grindingTimerStore.seconds <= 0}
+					disabled={timerDisabled}
 					title={!timerActive && $grindingTimerStore.minutes * 60 + $grindingTimerStore.seconds <= 0 ? m.grinding_timer_set_time_hint() : undefined}
 				>
 					{$grindingTimerStore.isRunning ? m.grinding_timer_pause() : timerActive ? m.grinding_timer_resume() : m.grinding_start_session()}
@@ -348,7 +382,7 @@
 					{#each $selectedSpotItems as item (item.id)}
 						{@const count = $lootCountsStore.get(item.id) ?? 0}
 						{@const value = $lootValuesStore.get(item.id) ?? 0}
-						<div class="loot-item flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border border-border {gradeColor(item.grade)} border-l-2 rounded px-1.5 py-0.5">
+						<div class="loot-item flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border border-border {gradeColor(item.grade ?? "")} border-l-2 rounded px-1.5 py-0.5">
 							<button
 								type="button"
 								class="item-trigger icon-frame gold-frame w-9 h-9 rounded shrink-0 {$itemPanelStore?.originKey === inventoryKey(item.name) ? 'is-open' : ''}"

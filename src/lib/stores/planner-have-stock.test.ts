@@ -59,6 +59,18 @@ beforeAll(async () => {
 });
 beforeEach(() => inventoryStore.set(new Map()));
 
+it("counts the shipped Beer recipe by whole grain batches without writing substitute totals into Have", () => {
+	plan("beer", "Beer", 2);
+	inventoryStore.set(new Map([["wheat", 7], ["barley", 3], ["purified water", 6]]));
+	const line = (name: string) => get(shoppingListStore).find((row) => row.stockName === name)!;
+	expect(line("Starch")).toMatchObject({ inventoryQuantity: 0, deficit: 5, substitutes: [{ name: "Wheat", quantity: 5 }] });
+	expect(line("Mineral Water")).toMatchObject({ deficit: 0, substitutes: [{ name: "Purified Water", quantity: 6 }] });
+	type(line("Starch"), "5");
+	expect(line("Starch")).toMatchObject({ inventoryQuantity: 5, deficit: 0 });
+	expect(get(inventoryStore).get("wheat")).toBe(7);
+	expect(get(inventoryStore).get("barley")).toBe(3);
+});
+
 describe("a Have box in the plan tree", () => {
 	beforeEach(() => plan("balenos_meal", "Balenos Meal"));
 

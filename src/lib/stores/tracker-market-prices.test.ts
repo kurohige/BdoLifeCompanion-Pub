@@ -75,6 +75,24 @@ beforeEach(() => {
 	resetGrindingTimer();
 });
 
+it("asks the market only for grinding loot with a positive game ID", async () => {
+	const spotWithUnverifiedLoot = { ...spot, loot: ["a", "new", "unmapped", "missing"] };
+	grindingDataStore.set({
+		...data,
+		items: {
+			...data.items,
+			new: { id: "new", name: "New drop", image: "" },
+			unmapped: { id: "unmapped", source_id: 0, name: "Unmapped drop", image: "" },
+		},
+	});
+	selectSpot(spotWithUnverifiedLoot);
+	invoke.mockResolvedValueOnce([]);
+
+	await fetchMarketPrices();
+
+	expect(invoke).toHaveBeenCalledExactlyOnceWith("fetch_market_prices", { region: "SA", itemIds: "1" });
+});
+
 describe.each(trackers)("$name market prices", (tracker) => {
 	beforeEach(() => {
 		tracker.select(spot);
@@ -134,6 +152,68 @@ describe.each(trackers)("$name market prices", (tracker) => {
 		expect(get(tracker.values).get("a")).toBe(20);
 		expect(get(tracker.loading)).toBe(false);
 	});
+
+	it("clears automatic prices on explicit zero and retains omitted and manually edited values", async () => {
+		tracker.setCount("a", 2);
+		tracker.setCount("b", 3);
+		tracker.setCount("c", 1);
+		invoke.mockResolvedValueOnce([{ id: 1, price: 10 }, { id: 2, price: 20 }, { id: 3, price: 30 }]);
+		await tracker.fetch();
+		tracker.setValue("c", 7);
+
+		invoke.mockResolvedValueOnce([{ id: 1, price: 0 }, { id: 3, price: 0 }]);
+		await tracker.fetch();
+		expect(get(tracker.values)).toEqual(new Map([["b", 20], ["c", 7]]));
+		expect(get(tracker.total)).toBe(67);
+
+		invoke.mockResolvedValueOnce([{ id: 1, price: 15 }, { id: 3, price: 300 }]);
+		await tracker.fetch();
+		expect(get(tracker.values)).toEqual(new Map([["b", 20], ["c", 7], ["a", 15]]));
+	});
+
+	it("requests each source ID once and applies the price to every matching item", async () => {
+		const sharedSourceData = { ...data, items: { ...data.items, b: { ...data.items.b, source_id: 1 } } };
+		grindingDataStore.set(sharedSourceData);
+		huntingDataStore.set(sharedSourceData);
+		tracker.select({ ...spot, loot: ["a", "c", "b", "a"] });
+		invoke.mockResolvedValueOnce([{ id: 1, price: 10 }, { id: 99, price: 990 }]);
+		await tracker.fetch();
+		expect(invoke).toHaveBeenLastCalledWith("fetch_market_prices", { region: "SA", itemIds: "1,3" });
+		expect(get(tracker.values)).toEqual(new Map([["a", 10], ["b", 10]]));
+	});
+
+	it("protects a value cleared during refresh and skips publishing unchanged values", async () => {
+		invoke.mockResolvedValueOnce([{ id: 1, price: 10 }]);
+		await tracker.fetch();
+		const delayed = delayReply();
+		const run = tracker.fetch();
+		tracker.setValue("b", 7);
+		tracker.setValue("b", 0);
+		const onValues = vi.fn();
+		const unsubscribe = tracker.values.subscribe(onValues);
+
+		delayed.resolve([{ id: 1, price: 10 }, { id: 2, price: 20 }]);
+		await run;
+		unsubscribe();
+		expect(onValues).toHaveBeenCalledTimes(1);
+		expect(get(tracker.values)).toEqual(new Map([["a", 10]]));
+	});
+
+	it.each([[null], [{}], [[{ id: 2, price: Infinity }]], [[{ id: 2, price: "50" }]], [[{ id: 2, price: -1 }]]])(
+		"rejects a malformed price response and keeps valid prices (%j)",
+		async (invalid) => {
+			invoke.mockResolvedValueOnce([{ id: 1, price: 10 }]);
+			await tracker.fetch();
+			const previous = get(tracker.values);
+			const response = Array.isArray(invalid) ? [{ id: 1, price: 0 }, ...invalid] : invalid;
+			invoke.mockResolvedValueOnce(response);
+
+			await expect(tracker.fetch()).rejects.toThrow("Invalid market price response");
+			expect(get(tracker.values)).toBe(previous);
+			expect(get(tracker.feedback)).toBe("failed");
+			expect(get(tracker.loading)).toBe(false);
+		},
+	);
 
 	it("saves the refreshed market and manual prices and preserves the log after another switch", async () => {
 		tracker.setCount("a", 2);

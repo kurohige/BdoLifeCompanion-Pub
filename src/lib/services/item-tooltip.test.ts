@@ -166,6 +166,19 @@ describe("parseTooltip: other shapes", () => {
 		body +
 		"</td></tr></table></div></div>";
 
+	it.each([
+		["us", "How to Obtain #", "Materials", "Use the processing menu"],
+		["es", "Cómo obtener ", "Componentes", "Usa el menú de elaboración"],
+	] as const)("shows Jar of Plenty's repeated processing method once in %s", (lang, label, materials, method) => {
+		const variant = (number: number, ingredient: string, instruction: string = method) =>
+			`- ${label}${number}: ${instruction}<br><br>- ${materials}:<br>${ingredient}<br><br>`;
+		const body = variant(1, "A x2") + variant(2, "B x3");
+		expect(parse(card(body).replace("ID: 7", "ID: 821474"), lang).text.obtain).toBe(method);
+		expect(parse(card(body), lang).text.obtain).toBe(`${method} ${method}`);
+		const distinct = variant(1, "A x2") + variant(2, "B x3", "Other method");
+		expect(parse(card(distinct).replace("ID: 7", "ID: 821474"), lang).text.obtain).toBe(`${method} Other method`);
+	});
+
 	it("keeps an unknown labelled line verbatim in notes and counts its label", () => {
 		const r = parse(card("- Description:<br>Plain.<br><br>- Zork: sample line<hr class=\"tooltiphr\">"), "us");
 		expect(r.text.notes).toEqual(["Zork: sample line"]);
@@ -178,6 +191,29 @@ describe("parseTooltip: other shapes", () => {
 		const r = parse(card("- Descripción:<br>Texto.<br><br>- Zork: línea<hr class=\"tooltiphr\">"), "es");
 		expect(r.text.notes).toEqual(["Zork: línea"]);
 		expect(r.unknownLabels).toEqual(["Zork"]);
+	});
+
+	it("drops Spanish ingredient summaries from the lore block and preserves nearby text", () => {
+		const lore = [
+			"Aprendí a fabricar esta herramienta.",
+			"Sirve para fabricar Evento - Ingrediente condimentado.",
+			"- Componentes: Consulta el manual para usar [Polvo] x2",
+		];
+		const body = [
+			"- Descripción:<br>Una herramienta.<hr class=\"tooltiphr\">",
+			lore[0],
+			"- Componentes: [Fragmento] x10 + [Hierro] x100",
+			lore[1],
+			"- Componentes: [Fragmento] x100 + [Hierro] x1000 + [Polvo] x1",
+			lore[2],
+			"• Consulta el manual.",
+		].join("<br>");
+		const r = parse(card(body), "es");
+		expect(r.text).toEqual({
+			description: "Una herramienta.",
+			lore: lore.join("\n").replace("[Polvo]", "Polvo"),
+			notes: ["Consulta el manual."],
+		});
 	});
 
 	it("falls back to the first loose text block as the description when there is no label (not seen on a real page yet)", () => {

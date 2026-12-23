@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ItemDetailButton from "./ItemDetailButton.svelte";
+	import { shipMaterialName } from "$lib/services/ship-item-names";
 	/**
 	 * Rolls the selected upgrade path up into one material list, with each
 	 * craftable entry expandable into its recipe, and a flat raw-ingredient
@@ -141,45 +143,44 @@
 					{@const expanded = ($shipTotalsExpandedStore[total.baseId] ?? false) && expandable}
 					{@const batches = massProcessBatches(total)}
 					<div class="border-b last:border-b-0">
-						<!-- Material row. Always a button so keyboard/AT get real semantics;
-						     disabled when there is no recipe behind the arrow. -->
-						<button
-							type="button"
-							disabled={!expandable}
-							aria-expanded={expandable ? expanded : undefined}
-							onclick={() => toggleRow(total.baseId)}
-							class="w-full text-left flex flex-wrap items-center gap-x-2 gap-y-0.5 py-1 {expandable ? 'cursor-pointer hover:bg-white/[0.02]' : 'cursor-default'}"
-						>
-							<span class="text-fs-meta w-3 shrink-0 {expanded ? 'rotate-90' : 'rotate-0'} transition-transform inline-block text-[var(--ink-faint)]">
-								{expandable ? "▶" : ""}
-							</span>
+						<div class="flex items-center gap-2 py-1">
+							<ItemDetailButton
+								name={shipMaterialName(total.name, path?.variant ?? "", total.stageIds.length === 1 ? total.stageIds[0] : undefined)}
+								image={total.image} size={36} note={badge.title()}
+							/>
+							<button
+								type="button"
+								disabled={!expandable}
+								aria-expanded={expandable ? expanded : undefined}
+								onclick={() => toggleRow(total.baseId)}
+								class="flex-1 min-w-0 text-left flex flex-wrap items-center gap-x-2 gap-y-0.5 {expandable ? 'cursor-pointer hover:bg-white/[0.02]' : 'cursor-default'}"
+							>
+								<span class="text-fs-meta w-3 shrink-0 {expanded ? 'rotate-90' : 'rotate-0'} transition-transform inline-block text-[var(--ink-faint)]">
+									{expandable ? "▶" : ""}
+								</span>
+								<span class="text-fs-body font-mono px-1 rounded shrink-0 {badge.chip}" title={badge.title()}>
+									{badge.code}
+								</span>
 
-							<span class="text-fs-body font-mono px-1 rounded shrink-0 {badge.chip}" title={badge.title()}>
-								{badge.code}
-							</span>
+								<span class="text-fs-body text-foreground flex-1 min-w-[6rem]" title={total.name}>{total.name}</span>
 
-							{#if total.image}
-								<img src={"/" + total.image} alt="" class="w-9 h-9 rounded-md object-contain shrink-0 icon-frame" />
-							{/if}
+								<span class="text-fs-meta text-[var(--ink-faint)] shrink-0 hidden sm:inline">
+									{total.stageIds.length === 1
+										? m.bartering_ships_totals_stage_count_one()
+										: m.bartering_ships_totals_stage_count({ count: total.stageIds.length })}
+								</span>
 
-							<span class="text-fs-body text-foreground flex-1 min-w-[6rem]" title={total.name}>{total.name}</span>
-
-							<span class="text-fs-meta text-[var(--ink-faint)] shrink-0 hidden sm:inline">
-								{total.stageIds.length === 1
-									? m.bartering_ships_totals_stage_count_one()
-									: m.bartering_ships_totals_stage_count({ count: total.stageIds.length })}
-							</span>
-
-							<span class="flex items-center ml-auto shrink-0">
-							<span class="text-fs-body font-mono font-bold text-foreground min-w-14 text-right shrink-0">
-								{formatNumber(total.basis)}
-							</span>
-							<!-- In full-path mode the basis IS the requirement, so the "/ needed" half would just repeat it. -->
-							<span class="text-fs-meta font-mono text-[var(--ink-faint)] min-w-16 text-right shrink-0">
-								{$shipTotalsGrossStore ? "" : `/ ${formatNumber(total.needed)}`}
-							</span>
-							</span>
-						</button>
+								<span class="flex items-center ml-auto shrink-0">
+								<span class="text-fs-body font-mono font-bold text-foreground min-w-14 text-right shrink-0">
+									{formatNumber(total.basis)}
+								</span>
+								<!-- In full-path mode the basis IS the requirement, so the "/ needed" half would just repeat it. -->
+								<span class="text-fs-meta font-mono text-[var(--ink-faint)] min-w-16 text-right shrink-0">
+									{$shipTotalsGrossStore ? "" : `/ ${formatNumber(total.needed)}`}
+								</span>
+								</span>
+							</button>
+						</div>
 
 						<!-- Recipe -->
 						{#if expanded && total.recipe}
@@ -204,9 +205,7 @@
 											<span class="text-fs-body font-mono px-1 rounded shrink-0 {ingBadge.chip}" title={ingBadge.title()}>
 												{ingBadge.code}
 											</span>
-											{#if ing.image}
-												<img src={"/" + ing.image} alt="" class="w-7 h-7 rounded-md object-contain shrink-0 icon-frame" />
-											{/if}
+											<ItemDetailButton name={ing.name} image={ing.image} size={28} note={ingBadge.title()} />
 											<span class="text-fs-meta flex-1 min-w-[6rem] {done ? 'text-muted-foreground line-through' : 'text-muted-foreground'}">
 												{ing.name}
 											</span>
@@ -235,13 +234,7 @@
 
 								{#if recipe.massProcess?.extra && batches}
 									<div class="flex items-center gap-1.5 mt-1">
-										{#if recipe.massProcess.extra.image}
-											<img
-												src={"/" + recipe.massProcess.extra.image}
-												alt=""
-												class="w-5 h-5 rounded object-contain shrink-0 icon-frame"
-											/>
-										{/if}
+										<ItemDetailButton name={recipe.massProcess.extra.name} image={recipe.massProcess.extra.image} size={20} note={recipe.name} />
 										<p class="text-fs-meta text-[var(--ink-faint)]">
 											{massProcessText({
 												batch: recipe.massProcess.batch,
@@ -254,7 +247,8 @@
 								{/if}
 
 								{#if recipe.alternative}
-									<p class="text-fs-meta text-[var(--ink-faint)] mt-1">
+									<p class="text-fs-meta text-[var(--ink-faint)] mt-1 flex items-center gap-1">
+										<ItemDetailButton name={recipe.alternative.exchangeWith} note={recipe.name} />
 										{m.bartering_ships_recipe_alternative({
 											source: recipe.alternative.exchangeWith,
 											amount: formatNumber(recipe.alternative.gives),
@@ -293,9 +287,7 @@
 								<span class="text-fs-body font-mono px-1 rounded shrink-0 {ingBadge.chip}" title={ingBadge.title()}>
 									{ingBadge.code}
 								</span>
-								{#if ing.image}
-									<img src={"/" + ing.image} alt="" class="w-7 h-7 rounded-md object-contain shrink-0 icon-frame" />
-								{/if}
+								<ItemDetailButton name={ing.name} image={ing.image} size={28} note={ingBadge.title()} />
 								<span class="text-fs-body flex-1 min-w-[6rem] {covered ? 'text-foreground line-through' : 'text-foreground'}">
 									{ing.name}
 								</span>

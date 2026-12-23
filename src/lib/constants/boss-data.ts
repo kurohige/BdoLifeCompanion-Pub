@@ -11,9 +11,9 @@
  *
  * MENA SOURCE. The official Turkey/MENA "World Boss Raids" wiki page,
  * https://blackdesert.pearlabyss.com/tr/en-US/Game/Wiki?_masterWikiNo=66 (table image uploaded
- * 2026-10-30, page edited 2026-12-08). The page does NOT print its time zone: UTC+3 (IANA
- * Asia/Riyadh, no DST) is an ASSUMPTION, not confirmed. If MENA players report every boss one
- * or more hours off, the zone in REGION_ZONES is the thing to change, not the rows.
+ * 2026-10-30, page edited 2026-12-08). The page omits the time zone. On 2026-12-23 the owner
+ * independently confirmed UTC+3 (IANA Asia/Riyadh, no DST) and observed the boss, countdown,
+ * notification and sound on time.
  *
  * Do NOT edit NA/EU rows when the clocks change: the zone rule moves them. The one exception
  * is the game's own switch date (below).
@@ -448,7 +448,7 @@ export const SA_SCHEDULE: BossSpawn[] = [
 	{ time: "23:30", day: 6, bosses: ["nouver", "pigking"] }, // Sun
 ];
 
-// MENA rows are UTC+3 wall clock (assumed zone, see header), copied from the official table.
+// MENA rows are UTC+3 wall-clock times from the official table. See the header for verification.
 // Rawr-Rawr is 17:00 Mon-Sat and 15:00 on Sunday, where Vell takes 17:00. No 20:00 row on
 // Saturday or Sunday (Sunday has 20:15), no 01:00 row on Monday, and no 23:15 / 23:30 on Saturday.
 export const MENA_SCHEDULE: BossSpawn[] = [

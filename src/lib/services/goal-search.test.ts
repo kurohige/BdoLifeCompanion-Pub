@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +14,11 @@ const r = (name: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("rankGoalRecipes", () => {
+	it("ranks an exact output ahead of other names starting with the query", () => {
+		const out = rankGoalRecipes([r("Beer Soup"), r("Beer")], "beer", nameOf, 1);
+		expect(out.map((h) => h.recipe.name)).toEqual(["Beer"]);
+	});
+
 	it("returns nothing for an empty query and trims the query", () => {
 		expect(rankGoalRecipes([r("Beer")], "   ", nameOf)).toEqual([]);
 		expect(rankGoalRecipes([r("Beer")], "  beer ", nameOf).map((h) => h.recipe.name)).toEqual(["Beer"]);
@@ -40,6 +45,31 @@ describe("rankGoalRecipes", () => {
 		expect(out).toHaveLength(15);
 		expect(out[0].recipe.name).toBe("Zed Beer");
 		expect(out[0].via).toBeNull();
+	});
+
+	it("skips ingredient lookups when literal names fill the limit", () => {
+		const first = r("Beer");
+		const second = r("Beer");
+		const lookup = vi.fn(nameOf);
+		const out = rankGoalRecipes([r("Dish"), r("Beer Soup"), first, second], "beer", lookup, 2);
+
+		expect(out.map((hit) => hit.recipe)).toEqual([first.recipe, second.recipe]);
+		expect(out[0].recipe).toBe(first.recipe);
+		expect(out[1].recipe).toBe(second.recipe);
+		expect(lookup).not.toHaveBeenCalled();
+	});
+
+	it("retains output aliases in tag order and reports a renamed alternative by its current name", () => {
+		const ingredient = r("Dish", { ingredients: [ing("sugar", ["oil"])] });
+		const alias = r("Great Ocean Oil");
+		const tag = r("Tagged", { tags: ["Blue Whale Oil"] });
+		const literal = r("A Blue Whale Oil Recipe");
+		const lookup = (category: string, id: string) => id === "oil" ? "Great Ocean Oil" : nameOf(category, id);
+
+		const out = rankGoalRecipes([ingredient, alias, tag, literal], "blue whale oil", lookup, 4);
+		expect(out.map((hit) => [hit.recipe.name, hit.via])).toEqual([
+			[literal.recipe.name, null], [alias.recipe.name, null], [tag.recipe.name, null], [ingredient.recipe.name, "Great Ocean Oil"],
+		]);
 	});
 });
 
@@ -102,5 +132,17 @@ describe("goal dropdown: typing and keys", () => {
 	it("leaves other keys, and an empty list, to the box", () => {
 		expect(goalListKey({ open: true, index: 0 }, "a", 5)).toBeNull();
 		expect(goalListKey({ open: true, index: 0 }, "Enter", 0)).toBeNull();
+	});
+
+	it("leaves composition keys and modified caret shortcuts to the input", () => {
+		const state = { open: true, index: 1 };
+		expect(goalListKey(state, "Enter", 5, { isComposing: true })).toBeNull();
+		expect(goalListKey(state, "Enter", 5, { keyCode: 229 })).toBeNull();
+		expect(goalListKey(state, "ArrowDown", 5, { isComposing: true })).toBeNull();
+		expect(goalListKey(state, "Home", 5, { shiftKey: true })).toBeNull();
+		expect(goalListKey(state, "End", 5, { ctrlKey: true })).toBeNull();
+		expect(goalListKey(state, "ArrowUp", 5, { altKey: true })).toBeNull();
+		expect(goalListKey(state, "ArrowDown", 5, { metaKey: true })).toBeNull();
+		expect(goalListKey(state, "Enter", 5, {})?.pick).toBe(1);
 	});
 });

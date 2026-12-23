@@ -28,6 +28,8 @@ export interface RecipeRef {
 	image?: string;
 	/** Processing recipes only: the method id (label key processing_method_<id>). */
 	method?: string;
+	/** Group slots, in recipe order, on the recipe that makes the item. */
+	groupIngredients?: IngredientRef[];
 }
 
 /** A processing recipe that makes an item: how, from what, and how many per action. */
@@ -61,6 +63,12 @@ export interface Replacement {
 	recipes: number;
 }
 
+export interface ReplacementRow {
+	key: string;
+	name: string;
+	ratios: Replacement[];
+}
+
 export interface DropEntry {
 	kind: "grinding" | "hunting";
 	spotId: string;
@@ -83,12 +91,19 @@ export interface ItemUsage {
 	memberOf: string[];
 	dropsAt: DropEntry[];
 	gathered: boolean;
+	gatheringMethodUnknown?: boolean;
 }
 
 export interface GroupInfo {
 	key: string;
 	label: string;
 	members: Array<{ key: string; name: string }>;
+}
+
+interface IngredientGroupRow {
+	group: GroupInfo;
+	amount: number;
+	choices: Array<{ key: string; name: string; amount?: number }>;
 }
 
 export type Obtain =
@@ -120,6 +135,11 @@ export interface SpotsInput {
 	spots: Array<{ id: string; name: string; image?: string; loot: string[] }>;
 	items: Record<string, { name: string; image?: string }>;
 }
+export interface GatheringItemInput {
+	name: string;
+	image?: string;
+	gathering_method?: string;
+}
 export interface UsageInput {
 	catalogs: Iterable<CatalogInput>;
 	groups: Record<string, { label: string; members: string[] }>;
@@ -128,7 +148,7 @@ export interface UsageInput {
 	kinds?: Record<string, string> | null;
 	grinding?: SpotsInput | null;
 	hunting?: SpotsInput | null;
-	gathering?: Record<string, { name: string; image?: string }> | null;
+	gathering?: Record<string, GatheringItemInput> | null;
 }
 
 // ── Helpers ──
@@ -193,9 +213,11 @@ export function buildItemIndex(input: UsageInput): ItemIndex {
 				...(recipe.method ? { method: recipe.method } : {}),
 			};
 			const made = touch(recipe.name);
+			const groupIngredients = recipe.ingredients.filter((ing) => groupKeys.has(inventoryKey(ing.itemId)));
+			const outputRef = groupIngredients.length > 0 ? { ...ref, groupIngredients } : ref;
 			if (catalog.category === "processing") {
 				made.processedBy.push({
-					...ref,
+					...outputRef,
 					inputs: recipe.ingredients.map((i) => ({ name: i.itemId, amount: i.amount })),
 					outputAmount: recipe.outputAmount ?? 1,
 					...(recipe.outputAmountMax !== undefined ? { outputAmountMax: recipe.outputAmountMax } : {}),
@@ -203,7 +225,7 @@ export function buildItemIndex(input: UsageInput): ItemIndex {
 					meltsGear: recipe.meltsGear === true,
 				});
 			} else {
-				made.madeBy ??= ref;
+				made.madeBy ??= outputRef;
 			}
 
 			for (const ing of recipe.ingredients) addIngredient(ing, ref);
@@ -239,7 +261,9 @@ export function buildItemIndex(input: UsageInput): ItemIndex {
 
 	if (input.gathering) {
 		for (const item of Object.values(input.gathering)) {
-			touch(item.name).gathered = true;
+			const usage = touch(item.name);
+			usage.gathered = true;
+			if (item.gathering_method === "unknown") usage.gatheringMethodUnknown = true;
 			addImage(item.name, item.image);
 		}
 	}
@@ -308,6 +332,32 @@ export function usageFor(index: ItemIndex | null, name: string): ItemUsage {
 	return index?.usage.get(key) ?? emptyUsage(key, name, false);
 }
 
+/** One row per substitute, retaining the indexed order and count of each ratio. */
+export function replacementRowsFor(replacements: Replacement[]): ReplacementRow[] {
+	const byItem = new Map<string, ReplacementRow>();
+	for (const replacement of replacements) {
+		const { key, name } = replacement;
+		const row = byItem.get(key);
+		if (row) row.ratios.push(replacement);
+		else byItem.set(key, { key, name, ratios: [replacement] });
+	}
+	return [...byItem.values()];
+}
+
+/** Use amounts from this recipe's slot. The group index supplies display suggestions when absent. */
+export function ingredientGroupsFor(index: ItemIndex | null, recipe: RecipeRef | undefined): IngredientGroupRow[] {
+	if (!index || !recipe?.groupIngredients) return [];
+	return recipe.groupIngredients.flatMap((ingredient) => {
+		const group = index.groups.get(inventoryKey(ingredient.itemId));
+		if (!group) return [];
+		const choices = validAlternatives(ingredient).map(({ itemId, amount }) => {
+			const key = inventoryKey(itemId);
+			return { key, name: index.usage.get(key)?.name ?? itemId, amount };
+		});
+		return [{ group, amount: ingredient.amount, choices: choices.length > 0 ? choices : group.members }];
+	});
+}
+
 /** Recipes that use the item as a listed ingredient: what the recipe list's "Used in" column counts. */
 export function directUsedInCount(index: ItemIndex | null, name: string): number {
 	const u = index?.usage.get(inventoryKey(name));
@@ -318,11 +368,11 @@ export function directUsedInCount(index: ItemIndex | null, name: string): number
 	return n;
 }
 
-/** "Crafted in {category}." or "Gathered.": from the app's own data, before any game text. */
-export function obtainFor(u: ItemUsage): Obtain {
+/** Use concrete game acquisition text over a generic label for an unknown gathering method. */
+export function obtainFor(u: ItemUsage, gameObtain?: string): Obtain {
 	if (u.isGroup) return null;
 	if (u.madeBy) return { kind: "recipe", category: u.madeBy.category, recipe: u.madeBy };
-	if (u.gathered) return { kind: "gathered" };
+	if (u.gathered && !(u.gatheringMethodUnknown && gameObtain)) return { kind: "gathered" };
 	return null;
 }
 

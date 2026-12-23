@@ -72,7 +72,7 @@ When you open the app for the first time:
 
 Head to **Settings** (gear icon in the side nav) and configure:
 
-- **Server Region** — Choose NA, EU, SEA, SA or MENA for boss alerts. The MENA schedule currently assumes UTC+3.
+- **Server Region** — Choose NA, EU, SEA, SA or MENA for boss alerts. The MENA schedule uses UTC+3.
 - **Market Region** — Choose NA, EU, SEA, SA or MENA independently for Central Market prices. If an earlier version saved NA, select your region again and refresh prices. Switching markets keeps manual prices and clears fetched tracker prices.
 - **Mastery** — Your cooking and alchemy mastery values (0–3000)
 - **Barter Level** — Your bartering rank
@@ -128,6 +128,8 @@ The crafting tab has icon sub-tabs: Cooking, Alchemy, Draughts, Furniture, Proce
 - **My workshops** opens a list of every workshop house by region. Pick the level of each house you have set up; each pick saves at once.
 - The **In my workshops** filter then shows only what your houses can craft, and the recipe card shows "Yours · level N" or "needs level N".
 
+Open a furniture item’s details to check the **Yours** label and required level for each workshop. For recipes with interchangeable ingredients, the item panel lists options and known amounts. Each substitute appears once with its ratios and the number of recipes that use each ratio.
+
 **Processing** — One row per item you can make by Heating, Chopping, Drying, Filtering, Grinding, Shaking, Simple Alchemy or Simple Cooking.
 - Filter by **Method**, sort by **Most used** or **A–Z**, and turn on **Show gear melting** to include the ways that melt down weapons and armor (off by default).
 - The card shows the ingredients, the **Result** with its yield range (×1–4), byproducts (shown, never counted) and **Other ways** to make the item. Picking another way shows it in the card; plans still use the default one.
@@ -138,7 +140,9 @@ The crafting tab has icon sub-tabs: Cooking, Alchemy, Draughts, Furniture, Proce
 2. The planner builds a dependency tree, checking your inventory
 3. Switch between **Tree View** (visual breakdown), **Shopping List** (what to buy), and **Steps** (crafting order)
 4. **Include processing** (on by default) breaks processed materials such as Melted Iron Shard or Purified Water down into their own raw materials. Turn it off to list them as plain materials. The Planner never picks a recipe that melts gear.
-5. In the **Have** boxes, type the total you hold; it is saved in your Inventory.
+5. Enter the amount you hold of the named item in **Have**. Planner saves that amount in Inventory. Leave substitutes out of this box. Planner shows them separately.
+
+**Example — Beer.** Each batch needs 5 Starch. If you have 5 Wheat and 5 Barley, Planner counts two batches. If you have 2 Wheat and 3 Barley, neither stack covers a batch. Crafting uses the same rule. Options without a verified recipe amount are suggestions only. Logging a craft still deducts ingredients as before.
 
 <!-- screenshot: crafting-planner.png -->
 
@@ -285,7 +289,7 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 - Your **sub-tab and filter choices** are remembered when you switch tabs and come back
 - Use **Clear All Data** in Settings to remove sample data and start fresh with your own
 - The **About tab** has the support links, the source-code link, and the safety statement
-- Press `Ctrl+N` for the **Scratchpad** — notes, checklists and reminders over any screen. `Ctrl+Alt+N` brings it forward from any program, the game included, and works even while you are playing. Reminders understand a time: `/remind in 20m feed the horse`, `/remind tomorrow 9am daily login`
+- Press `Ctrl+N` for the **Scratchpad** — notes, checklists and reminders over any screen. `Ctrl+Alt+N` brings it forward from any program, the game included, and works even while you are playing. Try `/remind in 20m feed the horse` or `/remind tomorrow 9am daily login`. In Spanish, try `/remind en 20 minutos alimentar al caballo` or `/remind mañana a las 9:00 revisar nodos`.
 - Amount boxes show thousands separators (1,000,000 in English, 1.000.000 in Spanish) and plain digits while you type. A decimal part is cut off, not rounded: 2.5 becomes 2
 - If a hotkey is taken by another program, the app opens anyway and tells you which one is unavailable
 - The app no longer checks for updates itself; watch the GitHub Releases page

@@ -23,11 +23,11 @@ const SELF = resolve(fileURLToPath(import.meta.url));
 const FISHING_FILE_NAMES = ["fishing-zones.json", "fishing-fish.json", "zone-polygons.bin", "zone-spans.bin", "zone-index.bin"];
 
 function walk(dir: string, onFile: (path: string, isDir: boolean) => void): void {
-	for (const name of readdirSync(dir)) {
-		const full = join(dir, name);
-		const st = statSync(full);
-		onFile(full, st.isDirectory());
-		if (st.isDirectory()) walk(full, onFile);
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		const isDir = entry.isSymbolicLink() ? statSync(full).isDirectory() : entry.isDirectory();
+		onFile(full, isDir);
+		if (isDir) walk(full, onFile);
 	}
 }
 
@@ -57,25 +57,24 @@ const FINGERPRINTS = [String(11) + "560", String(10) + "540", "trade" + "_npc", 
 function textFiles(root: string): string[] {
 	const out: string[] = [];
 	walk(root, (path, isDir) => {
-		if (!isDir && /\.(ts|js|svelte|rs|json|css|html|md|toml|mjs)$/i.test(path)) out.push(path);
+		if (!isDir && path !== SELF && /\.(ts|js|svelte|rs|json|css|html|md|toml|mjs)$/i.test(path)) out.push(path);
 	});
 	return out;
 }
 
-/** Every "file: fingerprint" under the roots (the guard's own file excluded). */
-function fingerprintHits(roots: string[]): string[] {
+/** Every "file: fingerprint" in the supplied text files. */
+function fingerprintHits(files: readonly string[]): string[] {
 	const hits: string[] = [];
-	for (const root of roots) {
-		for (const file of textFiles(root)) {
-			if (resolve(file) === SELF) continue;
-			const text = readFileSync(file, "utf8");
-			for (const fp of FINGERPRINTS) {
-				if (text.includes(fp)) hits.push(`${relative(APP, file)}: ${fp}`);
-			}
+	for (const file of files) {
+		const text = readFileSync(file, "utf8");
+		for (const fp of FINGERPRINTS) {
+			if (text.includes(fp)) hits.push(`${relative(APP, file)}: ${fp}`);
 		}
 	}
 	return hits;
 }
+
+const FINGERPRINT_BATCH_SIZE = 250;
 
 describe("map data guard", () => {
 	it("static/ holds no map data", () => {
@@ -88,9 +87,19 @@ describe("map data guard", () => {
 		expect(forbiddenShapes(build)).toEqual([]);
 	});
 
-	it("src/ and src-tauri/src/ hold no fingerprint of the source data", () => {
-		expect(fingerprintHits([join(APP, "src"), join(APP, "src-tauri", "src")])).toEqual([]);
-	});
+	for (const root of ["src", "src-tauri/src"]) {
+		const files = textFiles(join(APP, root));
+		it(`discovers source text files under ${root}/`, () => {
+			expect(files.length).toBeGreaterThan(0);
+		});
+
+		for (let start = 0; start < files.length; start += FINGERPRINT_BATCH_SIZE) {
+			const end = Math.min(start + FINGERPRINT_BATCH_SIZE, files.length);
+			it(`${root}/ files ${start + 1}–${end} hold no fingerprint of the source data`, () => {
+				expect(fingerprintHits(files.slice(start, end))).toEqual([]);
+			});
+		}
+	}
 
 	it("tauri.conf.json has no resources entry", () => {
 		const conf = JSON.parse(readFileSync(join(APP, "src-tauri", "tauri.conf.json"), "utf8"));
@@ -103,7 +112,7 @@ describe("map data guard", () => {
 		try {
 			FINGERPRINTS.forEach((fp, i) => writeFileSync(join(dir, `f${i}.ts`), `const x = "${fp}";`));
 			writeFileSync(join(dir, "clean.ts"), "const y = 1;");
-			const hits = fingerprintHits([dir]);
+			const hits = fingerprintHits(textFiles(dir));
 			expect(hits.length).toBe(FINGERPRINTS.length);
 			for (const fp of FINGERPRINTS) expect(hits.some((h) => h.endsWith(`: ${fp}`))).toBe(true);
 		} finally {

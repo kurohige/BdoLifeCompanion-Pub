@@ -50,6 +50,8 @@ export interface TooltipParse {
 	grade?: number;
 	facts: TooltipFacts;
 	text: ItemText;
+	/** Separate from prose so the importer can mirror a list retained from the gathering dump. */
+	obtainIngredients?: string[];
 	/** Each "A xN OR B xM" line found in the labelled block, as its options. */
 	substitutions: SubstitutionOption[][];
 	/** Labels the table does not know (their lines are in `text.notes`). */
@@ -130,6 +132,16 @@ const LABEL_TABLE: Record<TooltipLang, Record<string, Canonical>> = {
 /** A number after a label: "#1", "1", "I", "2-1", and a Spanish qualifier in brackets ("(común)", "(armas)"). */
 const NUM = String.raw`(?:\s*#?\s*(?:\d+(?:-\d+)?|[ivx]+))?(?:\s*\([^)]*\))?`;
 const re = (body: string): RegExp => new RegExp(`^${body}$`);
+const SET_EFFECT_LABEL: Record<TooltipLang, RegExp> = {
+	us: re(String.raw`(?:(?:[\w'’ -]+ )?\d+-)?set effect`),
+	es: re(String.raw`efecto (?:de|del) conjunto(?: \(\d+ piezas?\))?`),
+};
+
+/** A set-effect heading, optionally followed by its effect on the same line. */
+export function isSetEffectLine(line: string, lang: TooltipLang): boolean {
+	const label = line.replace(/^\s*-\s*/, "").split(":", 1)[0];
+	return SET_EFFECT_LABEL[lang].test(strip(label));
+}
 
 /** Numbered and variant labels, tested on the accent-free lower-case label after the exact table. Only sections the parser already has: no new section. */
 const LABEL_PATTERNS: Record<TooltipLang, Array<[RegExp, Canonical]>> = {
@@ -141,8 +153,8 @@ const LABEL_PATTERNS: Record<TooltipLang, Array<[RegExp, Canonical]>> = {
 		[re(String.raw`materials for \d+(?: scrolls)?`), "materials"],
 		[re(String.raw`.+ draught ingredients`), "ingredients"],
 		[re("exchange npc"), "exchange"],
-		// A set bonus ("4-Set Effect") and the bare quantity line under an exchange ("x2: Blueprint ...") are uses of the item: kept with their own label.
-		[re(String.raw`\d+-set effect`), "exchange"],
+		// Set bonuses and bare exchange quantities are shown as uses with their labels.
+		[SET_EFFECT_LABEL.us, "exchange"],
 		[re(String.raw`x\d+`), "exchange"],
 	],
 	es: [
@@ -158,7 +170,7 @@ const LABEL_PATTERNS: Record<TooltipLang, Array<[RegExp, Canonical]>> = {
 		[re("material sustituible|tipos de jarabes"), "alternative"],
 		[re(String.raw`intercambiar \d+|pnj de intercambio|exchange npc|trueques disponibles|rango de intercambio`), "exchange"],
 		[re("reutilizacion"), "cooldown"],
-		[re(String.raw`efecto (?:de|del) conjunto(?: \(\d+ piezas\))?`), "exchange"],
+		[SET_EFFECT_LABEL.es, "exchange"],
 		[re(String.raw`x\d+`), "exchange"],
 		[re("efecto especial"), "special function"],
 	],
@@ -204,6 +216,7 @@ export function parseWeightNumber(raw: string): number | undefined {
 
 const BLOCK_MARK = "\u0002";
 const QTY_MARK = "\u0001";
+const SECTION_MARK = "\u0004";
 
 function decodeEntities(s: string): string {
 	return s
@@ -222,6 +235,15 @@ function decodeEntities(s: string): string {
  * badge followed by " - Name" (the recipe tooltip's markup) becomes "Name xN".
  */
 export function htmlToBlocks(html: string): string[][] {
+	return readBlocks(html).map((block) => block.lines);
+}
+
+interface TooltipBlock {
+	lines: string[];
+	sectionBreaks: Set<number>;
+}
+
+function readBlocks(html: string): TooltipBlock[] {
 	let s = html
 		.replace(/<!--[\s\S]*?-->/g, "")
 		.replace(/<script[\s\S]*?<\/script>/gi, "")
@@ -233,25 +255,33 @@ export function htmlToBlocks(html: string): string[][] {
 	);
 	s = s
 		.replace(/<hr[^>]*>/gi, `\n${BLOCK_MARK}\n`)
+		.replace(/<br\s*\/?>\s*<br\s*\/?>(?:\s*<br\s*\/?>)*/gi, `\n${SECTION_MARK}`)
 		.replace(/<br\s*\/?>|<\/tr>|<\/p>|<\/div>|<\/li>/gi, "\n")
 		.replace(/<[^>]+>/g, "");
 	s = decodeEntities(s);
 
-	const blocks: string[][] = [[]];
+	let block: TooltipBlock = { lines: [], sectionBreaks: new Set() };
+	const blocks = [block];
+	let sectionBreak = false;
 	for (const raw of s.split("\n")) {
 		if (raw.includes(BLOCK_MARK)) {
-			blocks.push([]);
+			block = { lines: [], sectionBreaks: new Set() };
+			blocks.push(block);
+			sectionBreak = false;
 			continue;
 		}
-		let line = raw.replace(/\s+/g, " ").trim();
+		if (raw.startsWith(SECTION_MARK)) sectionBreak = true;
+		let line = raw.replace(SECTION_MARK, "").replace(/\s+/g, " ").trim();
 		if (!line) continue;
 		// The marker can follow an arrow ("→ <badge> - Name x1" in an exchange list): match it anywhere, drop what precedes it.
 		const q = line.match(new RegExp(`${QTY_MARK}(\\d+)${QTY_MARK}\\s*-?\\s*(.+)$`));
 		if (q) line = `${q[2].trim()} x${q[1]}`;
 		line = line.replaceAll(QTY_MARK, "").trim();
-		blocks[blocks.length - 1].push(line);
+		if (sectionBreak) block.sectionBreaks.add(block.lines.length);
+		block.lines.push(line);
+		sectionBreak = false;
 	}
-	return blocks.filter((b) => b.length > 0);
+	return blocks.filter((b) => b.lines.length > 0);
 }
 
 // ── Pieces ──
@@ -266,7 +296,13 @@ const FAIRY_LINE = /^Used as Fairy growth item \(EXP:[^)]*\)$/i;
 const OR_CONNECTOR = /(?<=\bx\s*[\d,]*\d)\s+(?:OR|or|o)\s+/;
 const INGREDIENT_LINE = /^(?:\[[^\]]+\]|[^:\[\]]+?)\s+x\s*[\d,]*\d(?:\s+(?:OR|or|o)\s+(?:\[[^\]]+\]|[^:\[\]]+?)\s+x\s*[\d,]*\d)*$/;
 /** The one-line ingredient summary above the lore ("Cooking Ingredients: Grain x5 + ...", Spanish "Ingredientes: [A] x5, ..."). */
-const SUMMARY_LINE = /^(?:cooking ingredients|ingredients|crafting materials|materials|ingredientes|componentes|materiales)\s*:\s*.+\bx\s*\d+/i;
+const SUMMARY_LABEL = "(?:cooking ingredients|ingredients|crafting materials|materials|ingredientes|componentes|materiales)";
+const SUMMARY_LINE = new RegExp(String.raw`^${SUMMARY_LABEL}\s*:\s*.+\bx\s*\d+`, "i");
+
+/** The dashed summary lists bracketed item names with quantities joined by "+". */
+const SUMMARY_ITEM = String.raw`\[[^\]]+\]\s+x\s*\d+(?:[.,]\d{3})*`;
+const DASHED_SUMMARY_LINE = new RegExp(String.raw`^-\s*${SUMMARY_LABEL}\s*:\s*${SUMMARY_ITEM}(?:\s*\+\s*${SUMMARY_ITEM})+$`, "i");
+
 /** A leading "Crafting Method: Simple Alchemy" (Spanish "Cómo obtener: Alquimia simple") above the lore: the method is already a note. */
 const METHOD_MARK = "\u0003";
 const METHOD_LINE = /^(?:crafting method|capture method|como fabricar|como capturar|como obtener)\s*:/i;
@@ -328,23 +364,35 @@ const NOTE_LABELS: Partial<Record<Canonical, string>> = { "crafting method": "Cr
 /**
  * Rewrites a block's labels to the English ones `parseGameDescription` knows and collects the
  * "Description" lines. Also: a "•" note (Spanish) becomes "※"; a label with no colon ("- Efecto")
- * counts as a label; so does a known one without its dash, which would otherwise be joined to the line before it
- * (not inside the description, whose lines stay apart); ingredient lines under "How to Obtain" are dropped (the recipe files hold
+ * counts as a label; so does a known one without its dash. Within a description, generic labels
+ * need an HTML section break. A set-effect heading is specific enough to stand on its own.
+ * Ingredient lines under "How to Obtain" are dropped (the recipe files hold
  * them); the Spanish "Duration"/"Cooldown" labels are remembered so the text keeps them.
  */
-function normaliseLabels(lines: string[], lang: TooltipLang): { lines: string[]; description: string[]; originals: OriginalLabels } {
+function normaliseLabels(block: TooltipBlock, lang: TooltipLang, obtainIngredients: string[]): { lines: string[]; description: string[]; originals: OriginalLabels } {
 	const out: string[] = [];
 	const description: string[] = [];
 	const originals: OriginalLabels = { notes: {} };
 	let current: Canonical | null = null;
-	for (let line of lines) {
+	for (let i = 0; i < block.lines.length; i++) {
+		let line = block.lines[i];
 		if (line.startsWith("•")) line = `※ ${line.slice(1).trim()}`;
 		if (line.startsWith("※")) {
 			current = null;
 			out.push(line);
 			continue;
 		}
-		const bare: RegExpMatchArray | null = current === "description" ? null : line.match(BARE_LABEL);
+		// A one-line quest reward can interrupt a description. The next paragraph
+		// resumes the weapon's upgrade instructions, outside the acquisition text.
+		if (current === "description" && !block.sectionBreaks.has(i) && block.sectionBreaks.has(i + 2) && !block.sectionBreaks.has(i + 1)) {
+			const heading = line.match(BARE_LABEL);
+			if (heading && !heading[2] && canonicalOf(heading[1], lang) === "obtain") {
+				out.push(`- How to Obtain: ${block.lines[++i]}`);
+				continue;
+			}
+		}
+		const allowsBare: boolean = current !== "description" || block.sectionBreaks.has(i) || isSetEffectLine(line, lang);
+		const bare: RegExpMatchArray | null = allowsBare ? line.match(BARE_LABEL) : null;
 		const m: RegExpMatchArray | null = line.match(LABELLED) ?? line.match(LABEL_ONLY) ?? (bare && canonicalOf(bare[1], lang) ? bare : null);
 		const canonical: Canonical | undefined = m ? canonicalOf(m[1], lang) : undefined;
 		if (m && canonical) {
@@ -369,7 +417,7 @@ function normaliseLabels(lines: string[], lang: TooltipLang): { lines: string[];
 			current = null;
 			out.push(line);
 		} else if (current === "description") description.push(line);
-		else if (current === "obtain" && INGREDIENT_LINE.test(line)) continue;
+		else if (current === "obtain" && INGREDIENT_LINE.test(line)) obtainIngredients.push(lang === "es" ? unbracket(line) : line);
 		else out.push(line);
 	}
 	return { lines: out, description, originals };
@@ -385,7 +433,7 @@ const USAGE_EFFECT = /^(?:usage effect|efecto de uso)\s*:?$/i;
  * Their lines are effect text, not story: they go to the effect list.
  */
 const ITEM_EFFECT_HEAD = /^(?:item effect|efecto de objeto)\s*:?$/i;
-const EFFECT_BLOCK = /^(?:item effect|efecto de objeto|efecto de conjunto\b|-\s*(?:enhancement effect|efecto de mejora))/i;
+const EFFECT_BLOCK = /^(?:item effect|efecto de objeto|-\s*(?:enhancement effect|efecto de mejora))/i;
 /** An "NPC:" title over one line that is the item's own name (an installable object: the NPC it spawns is itself). */
 const NPC_TITLE = /^npc\s*:?$/i;
 /** An equipment page's enhancement slots: a title ("Enhancement", "Reforzar") over "- Empty Slot" lines. */
@@ -441,15 +489,16 @@ export function parseTooltip(fullHtml: string, lang: TooltipLang, split: GameDes
 
 	const name = decodeEntities(nameMatch[1].replace(/<[^>]+>/g, "")).trim();
 	const gradeMatch = html.match(/class="item_title\s+item_grade_(\d+)"/i);
-	const blocks = htmlToBlocks(html);
-	const facts = headerFacts(html, blocks, lang);
+	const blocks = readBlocks(html);
+	const facts = headerFacts(html, blocks.map((block) => block.lines), lang);
 
 	const usageEffect: string[] = [];
-	const body: string[][] = [];
+	const body: TooltipBlock[] = [];
 	const effectBlocks: string[] = [];
 	const npcNotes: string[] = [];
 	const bareName = (s: string): string => strip(s.replace(/^-\s*/, "").replace(/[\[\]]/g, ""));
-	for (const b of blocks.slice(1)) {
+	for (const block of blocks.slice(1)) {
+		const b = block.lines;
 		if (isSkippedBlock(b, lang)) continue;
 		if (USAGE_EFFECT.test(b[0])) usageEffect.push(...b.slice(1));
 		else if (NPC_TITLE.test(b[0]) && b.length > 1) {
@@ -457,22 +506,24 @@ export function parseTooltip(fullHtml: string, lang: TooltipLang, split: GameDes
 			// is said nowhere else on the page: it stays, as a note in the page's own words.
 			for (const l of b.slice(1)) if (bareName(l) !== bareName(name)) npcNotes.push(`${b[0].replace(/\s*:?$/, "")}: ${l.replace(/^-\s*/, "")}`);
 		}
-		else if (EFFECT_BLOCK.test(b[0])) effectBlocks.push(...b.map((l, k) => (k === 0 && ITEM_EFFECT_HEAD.test(l) ? "" : l.replace(/^-\s*/, ""))).filter((l) => l !== ""));
-		else body.push(b);
+		else if (EFFECT_BLOCK.test(b[0]) || isSetEffectLine(b[0], lang)) effectBlocks.push(...b.map((l, k) => (k === 0 && ITEM_EFFECT_HEAD.test(l) ? "" : l.replace(/^-\s*/, ""))).filter((l) => l !== ""));
+		else body.push(block);
 	}
 	// The first block with a known label; a page with none keeps the first block that merely looks labelled.
-	const known = body.findIndex((b) => hasKnownLabel(b, lang));
-	const labelledAt = known !== -1 ? known : body.findIndex(hasLabels);
+	const known = body.findIndex((b) => hasKnownLabel(b.lines, lang));
+	const labelledAt = known !== -1 ? known : body.findIndex((b) => hasLabels(b.lines));
 	const text: ItemText = {};
 	const unknownLabels: string[] = [];
 	const substitutions: SubstitutionOption[][] = [];
+	const obtainIngredients: string[] = [];
 	const leadParts: string[] = [];
 	const loreParts: string[] = [];
 	const looseNotes: string[] = [];
 
-	body.forEach((lines, i) => {
+	body.forEach((block, i) => {
+		const { lines } = block;
 		if (i === labelledAt) {
-			const { lines: normalised, description, originals } = normaliseLabels(lines, lang);
+			const { lines: normalised, description, originals } = normaliseLabels(block, lang, obtainIngredients);
 			const parsed = split(normalised.join("\n"));
 			unknownLabels.push(...parsed.unknownLabels);
 			if (parsed.text.description) leadParts.push(parsed.text.description);
@@ -482,7 +533,11 @@ export function parseTooltip(fullHtml: string, lang: TooltipLang, split: GameDes
 					l.replace(/^(Duration|Cooldown):/, (_, k: string) => `${originals[k === "Duration" ? "duration" : "cooldown"] ?? k}:`),
 				);
 			}
-			if (parsed.text.obtain) text.obtain = parsed.text.obtain;
+			if (parsed.text.obtain) {
+				text.obtain = parsed.text.obtain;
+				// Jar of Plenty repeats the same method for two recipes whose ingredients live in processing.json.
+				if (idMatch[1] === "821474") text.obtain = text.obtain.replace(/^(.+) \1$/, "$1");
+			}
 			if (parsed.text.notes) {
 				text.notes = parsed.text.notes.map((n) => {
 					for (const [english, queue] of Object.entries(originals.notes)) {
@@ -503,7 +558,7 @@ export function parseTooltip(fullHtml: string, lang: TooltipLang, split: GameDes
 				const note = l.match(NOTE_LINE);
 				if (note) looseNotes.push(note[1].trim());
 			}
-			const kept = lines.filter((l) => !SUMMARY_LINE.test(l) && !NOTE_LINE.test(l) && !FAIRY_LINE.test(l)).map((l, k) => (k === 0 && METHOD_LINE.test(strip(l)) ? `${METHOD_MARK}${l}` : l));
+			const kept = lines.filter((l) => !SUMMARY_LINE.test(l) && !DASHED_SUMMARY_LINE.test(l) && !NOTE_LINE.test(l) && !FAIRY_LINE.test(l)).map((l, k) => (k === 0 && METHOD_LINE.test(strip(l)) ? `${METHOD_MARK}${l}` : l));
 			if (kept.length === 0) return;
 			if (labelledAt === -1 ? i === 0 : i < labelledAt) leadParts.push(kept.join("\n"));
 			else loreParts.push(kept.join("\n"));
@@ -581,6 +636,7 @@ export function parseTooltip(fullHtml: string, lang: TooltipLang, split: GameDes
 		facts,
 		text,
 		substitutions,
+		obtainIngredients,
 		unknownLabels,
 		usageEffect,
 	};

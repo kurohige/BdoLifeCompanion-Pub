@@ -74,21 +74,37 @@ export function createTrackerMarketPrices(
 		feedback.set(null);
 		loading.set(true);
 		try {
+			const sourceIds = new Set(items.map(({ source_id }) => source_id));
 			const result = await invoke<MarketPrice[]>("fetch_market_prices", {
 				region,
-				itemIds: items.map((item) => item.source_id).join(","),
+				itemIds: [...sourceIds].join(","),
 			});
 			if (active !== request) return;
 
-			const prices = new Map(result.map(({ id, price }) => [id, price]));
-			const next = new Map(get(values));
-			for (const { id, source_id } of items) {
-				const price = clampSavedInt(prices.get(source_id) ?? 0);
-				if (price <= 0 || request.edited.has(id) || (next.has(id) && !automatic.has(id))) continue;
-				automatic.add(id);
-				next.set(id, price);
+			if (!Array.isArray(result)) throw new Error("Invalid market price response");
+			const prices = new Map<number, number>();
+			for (const entry of result) {
+				if (!entry || !Number.isSafeInteger(entry.id) || entry.id <= 0 ||
+					!Number.isInteger(entry.price) || entry.price < 0) {
+					throw new Error("Invalid market price response");
+				}
+				if (sourceIds.has(entry.id)) prices.set(entry.id, clampSavedInt(entry.price));
 			}
-			values.set(next);
+
+			const previous = get(values);
+			let next: Map<string, number> | undefined;
+			for (const { id, source_id } of items) {
+				const price = prices.get(source_id);
+				// An omitted price can fall back to the last value from this market.
+				if (price === undefined || request.edited.has(id) || (previous.has(id) && !automatic.has(id))) continue;
+				if (price === 0) {
+					if (automatic.delete(id)) (next ??= new Map(previous)).delete(id);
+				} else if (price !== previous.get(id)) {
+					automatic.add(id);
+					(next ??= new Map(previous)).set(id, price);
+				}
+			}
+			if (next) values.set(next);
 		} catch (error) {
 			if (active === request) {
 				feedback.set("failed");

@@ -1,7 +1,16 @@
 import { describe, it, expect, vi } from "vitest";
 import { get } from "svelte/store";
-import { formatSpawnTime, nextBossSpawn, tickStore } from "./boss-timer";
+import {
+	formatCountdown,
+	formatCountdownClock,
+	formatCountdownMinSec,
+	formatSpawnTime,
+	nextBossSpawn,
+	previousBossSpawn,
+	tickStore,
+} from "./boss-timer";
 import { settingsStore } from "./settings";
+import * as bossData from "$lib/constants/boss-data";
 import {
 	BOSSES,
 	EU_SCHEDULE,
@@ -29,6 +38,75 @@ vi.mock("./settings", async () => {
 	return { settingsStore: writable({ server_region: "SA", market_region: "MENA", hidden_bosses: [] }) };
 });
 vi.mock("$lib/i18n/locale.svelte", () => ({ getCurrentLocale: () => "en" }));
+
+describe("boss timer ticks", () => {
+	it("shows one second until the countdown actually expires", () => {
+		for (const ms of [1, 999, 1000]) {
+			expect(formatCountdown(ms)).toBe("0m 01s");
+			expect(formatCountdownClock(ms)).toBe("00:00:01");
+			expect(formatCountdownMinSec(ms)).toBe("00:01");
+		}
+		expect(formatCountdownClock(59_001)).toBe("00:01:00");
+		expect(formatCountdown(0)).toBe("NOW!");
+		expect(formatCountdownClock(-1)).toBe("NOW!");
+		expect(formatCountdownMinSec(0)).toBe("00:00");
+	});
+
+	it("reuses each schedule within a minute and refreshes on clock and settings changes", () => {
+		const settings = get(settingsStore);
+		const tick = get(tickStore);
+		const boundary = Date.parse("2026-12-14T08:00:00Z");
+		const schedule = vi.spyOn(bossData, "getSchedule");
+		try {
+			settingsStore.set({ ...settings, server_region: "MENA", hidden_bosses: [] });
+			tickStore.set(boundary - 1500);
+			const next = get(nextBossSpawn)!;
+			const previous = get(previousBossSpawn)!;
+			expect(next.remainingMs).toBe(1500);
+			expect(next.spawn.bosses).toEqual(["nouver", "uturi"]);
+			schedule.mockClear();
+
+			tickStore.set(boundary - 500);
+			expect(get(nextBossSpawn)?.remainingMs).toBe(500);
+			expect(get(previousBossSpawn)?.elapsedMs).toBe(previous.elapsedMs + 1000);
+			expect(schedule).not.toHaveBeenCalled();
+
+			tickStore.set(boundary);
+			expect(get(nextBossSpawn)?.spawnDate.getTime()).toBeGreaterThan(boundary);
+			expect(get(previousBossSpawn)?.elapsedMs).toBe(0);
+			expect(schedule).toHaveBeenCalledTimes(2);
+
+			settingsStore.update((current) => ({ ...current, hidden_bosses: ["nouver"] }));
+			expect(get(previousBossSpawn)?.spawn.bosses).toEqual(["uturi"]);
+			expect(get(nextBossSpawn)?.spawn.bosses).not.toContain("nouver");
+			expect(schedule).toHaveBeenCalledTimes(4);
+
+			settingsStore.update((current) => ({ ...current, server_region: "SA" }));
+			get(nextBossSpawn);
+			get(previousBossSpawn);
+			expect(schedule.mock.calls.slice(-2)).toEqual([["SA"], ["SA"]]);
+			expect(schedule).toHaveBeenCalledTimes(6);
+
+			tickStore.set(boundary + 500);
+			get(nextBossSpawn);
+			get(previousBossSpawn);
+			expect(schedule).toHaveBeenCalledTimes(6);
+			tickStore.set(boundary + 100);
+			get(nextBossSpawn);
+			get(previousBossSpawn);
+			expect(schedule).toHaveBeenCalledTimes(8);
+
+			settingsStore.set({ ...settings, server_region: "MENA", hidden_bosses: [] });
+			tickStore.set(boundary - 500);
+			expect(get(nextBossSpawn)?.spawnDate.getTime()).toBe(boundary);
+			expect(get(previousBossSpawn)?.spawnDate.getTime()).toBeLessThan(boundary);
+		} finally {
+			schedule.mockRestore();
+			settingsStore.set(settings);
+			tickStore.set(tick);
+		}
+	});
+});
 
 /** The regions with an old UTC table (LEGACY_UTC). MENA came later and has its own tests below. */
 type LegacyRegion = keyof typeof LEGACY_UTC;
@@ -321,7 +399,7 @@ describe("roster", () => {
 	});
 });
 
-describe("MENA (UTC+3, assumed zone)", () => {
+describe("MENA (UTC+3, confirmed in game on 2026-12-23)", () => {
 	/** The soonest spawn of the whole MENA table from `ref`, as "instant|bosses". */
 	function nextMena(ref: string, rows: BossSpawn[] = MENA_SCHEDULE): string {
 		const hits = rows

@@ -9,6 +9,12 @@ import { formatNumber } from "./format";
 
 const n = formatNumber;
 
+export function unreadableInventoryRowsText(rows: number[]): string {
+	return rows.length === 1
+		? m.inventory_import_unreadable_one({ line: String(rows[0]) })
+		: m.inventory_import_unreadable({ count: n(rows.length), lines: rows.join(", ") });
+}
+
 /** "1 stop" / "14 stops" */
 export function stopsText(count: number): string {
 	return count === 1 ? m.bartering_logs_stops_count_one() : m.bartering_logs_stops_count({ count: n(count) });

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectItemNames, type ItemDataFiles } from "./item-id-resolution";
 import { repeatedIngredientIds } from "./recipe-ingredients";
+import { shipMaterialName, shipStageName } from "./ship-item-names";
 
 /**
  * Guards the item data cleaned up in Phase A (docs/ITEM_DATA_TODO.md): recipe
@@ -30,6 +31,11 @@ const data: ItemDataFiles = {
 	grinding: readJson("grinding/grindspots.json"),
 	hunting: readJson("hunting/huntingspots.json"),
 	gathering: readJson("gathering/gathering-items.json"),
+	barterItems: readJson("bartering/barter-items.json"),
+	landGoods: readJson("bartering/land-goods.json"),
+	shipUpgrades: readJson("bartering/ship-upgrades.json"),
+	shipMaterials: readJson("bartering/ship-material-recipes.json"),
+	treasures: readJson("treasures/treasures.json"),
 };
 const itemIds = readJson("items/item-ids.json") as {
 	ids: Record<string, number>;
@@ -81,13 +87,11 @@ describe("recipe alternatives", () => {
 });
 
 describe("a recipe lists a material once", () => {
-	// Known repeats, kept as the data source states them (the owner verifies in game). The app
-	// merges them into one summed slot at load (recipe-ingredients.ts), so they are harmless;
-	// a NEW repeat fails here so it gets looked at instead of slipping in unnoticed.
+	// The owner verified these two repeats in game on 2026-12-23.
+	// The app sums their quantities at load. New repeats fail here and need review.
 	const KNOWN_REPEATS = [
 		"alchemy: Sturdy Whale Tendon Elixir: Sturdy Forest Tread",
 		"alchemy: Sturdy Whale Tendon Potion: Sturdy Forest Tread",
-		"furniture: Bandless Coral Carpet: Flax Fabric",
 	];
 
 	it("only the pinned recipes repeat a material", () => {
@@ -115,6 +119,128 @@ describe("item-ids.json", () => {
 		}
 	});
 
+	it("keeps the confirmed grain group member IDs and current Spirit Stones", () => {
+		const facts = readJson("items/items.json").items;
+		const crops = ["wheat", "barley", "potato", "sweet potato", "corn"];
+		for (const [group, start] of [["flour", 7101], ["dough", 7201]] as const) {
+			const memberIds = Object.fromEntries(crops.map((crop, i) => [`${crop} ${group}`, start + i]));
+			expect(itemIds.groups[group].memberIds).toEqual(memberIds);
+			for (const [name, id] of Object.entries(memberIds)) {
+				expect(itemIds.ids[name]).toBe(id);
+				expect(facts[id].substitutionGroup).toBe(group === "flour" ? 6002 : 6003);
+			}
+		}
+		expect(itemIds.ids).toMatchObject({
+			"destruction spirit stone": 45298,
+			"guardian spirit stone": 45300,
+			"life spirit stone": 45302,
+			"sharp spirit stone of destruction": 45334,
+			"sharp spirit stone of protection": 45340,
+		});
+	});
+
+	it("links crystal outputs to the game ID on each alchemy recipe", () => {
+		const recipes = readJson("recipes/alchemy.json").recipes as { name: string; bdolytics_id: number }[];
+		const crystals = recipes.filter((r) => /^(Black Magic Crystal|Magic Crystal of Infinity) - /.test(r.name));
+		expect(crystals.length).toBeGreaterThanOrEqual(49);
+		for (const r of crystals) expect(itemIds.ids[r.name.toLowerCase()], r.name).toBe(r.bdolytics_id);
+	});
+
+	it("keeps the explicit barter, land goods and treasure IDs", () => {
+		for (const item of data.barterItems!.items) {
+			const resolved = itemIds.ids[item.name.toLowerCase()];
+			if (item.codexId) expect(resolved, item.name).toBe(item.codexId);
+			else expect(resolved, item.name).toBeGreaterThan(0);
+		}
+		for (const item of data.landGoods!.items) {
+			if (item.marketId) expect(itemIds.ids[item.name.toLowerCase()], item.name).toBe(item.marketId);
+			if (item.currentName) {
+				expect(item.marketId, item.name).toBeDefined();
+				expect(itemIds.ids[item.currentName.toLowerCase()], item.currentName).toBe(item.marketId);
+			}
+		}
+		for (const treasure of data.treasures!.treasures) {
+			for (const piece of treasure.pieces) expect(itemIds.ids[piece.name.toLowerCase()], piece.name).toBe(piece.itemId);
+		}
+		expect(itemIds.ids["[level 7] tarif magic pot"]).toBe(800236);
+		expect(itemIds.ids["trace of earth"]).toBe(5954);
+		expect(itemIds.ids["trace of forest"]).toBe(5960);
+		expect(data.landGoods!.items.find((item) => item.id === "trace_of_forest")?.currentName).toBe("Trace of Nature");
+		expect(itemIds.ids["trace of nature"]).toBe(5960);
+		const unmappedLandGoods = data.landGoods!.items
+			.filter((item) => itemIds.ids[item.name.toLowerCase()] === undefined)
+			.map((item) => item.name);
+		expect(unmappedLandGoods).toEqual(["Stone Jar"]);
+		expect(itemIds.unresolved).toContain("stone jar");
+	});
+
+	it("keeps the game item ID of each compass and map piece", () => {
+		const pieceIds = Object.fromEntries(
+			data.treasures!.treasures.flatMap((treasure) =>
+				treasure.pieces.map((piece) => [piece.id, piece.itemId]),
+			),
+		);
+		expect(pieceIds).toMatchObject({
+			compass_parts_hystria_1: 44277,
+			compass_parts_hystria_2: 44279,
+			compass_parts_aakman: 44278,
+			map_piece_sulfur_1: 44273,
+			map_piece_sulfur_2: 44275,
+			map_piece_pila_ku_1: 44274,
+			map_piece_pila_ku_2: 44276,
+		});
+	});
+
+	describe("imported item facts and text", () => {
+		const { items } = readJson("items/items.json") as {
+			items: Record<string, { weight?: number }>;
+		};
+		const english = readJson("items/text.en.json") as Record<string, { description?: string }>;
+		const spanish = readJson("items/text.es.json") as Record<string, { description?: string }>;
+
+		it("keeps the expected weight and both language descriptions for all barter items", () => {
+			const { items: barterItems, tierProperties } = data.barterItems!;
+			expect(barterItems).toHaveLength(123);
+			for (const item of barterItems) {
+				const id = itemIds.ids[item.name.toLowerCase()];
+				expect(id, item.name).toBeGreaterThan(0);
+				expect(items[id]?.weight, item.name).toBe(tierProperties[item.tier].weight);
+				expect(english[id]?.description?.trim(), item.name).toBeTruthy();
+				expect(spanish[id]?.description?.trim(), item.name).toBeTruthy();
+			}
+		});
+
+		it("keeps all seven map and compass pieces at 0.30 LT with both language descriptions", () => {
+			for (let id = 44273; id <= 44279; id++) {
+				expect(items[id]?.weight, String(id)).toBe(0.3);
+				expect(english[id]?.description?.trim(), String(id)).toBeTruthy();
+				expect(spanish[id]?.description?.trim(), String(id)).toBeTruthy();
+			}
+		});
+	});
+
+	it("resolves every ship stage and stage material with its variant and part", () => {
+		const id = (name: string) => itemIds.ids[name.toLowerCase()];
+		for (const path of data.shipUpgrades!.paths) {
+			expect(id(shipStageName(path.label)), path.label).toBeGreaterThan(0);
+			for (const stage of path.stages) {
+				expect(id(shipStageName(stage.name)), stage.name).toBeGreaterThan(0);
+				for (const mat of stage.materials) expect(id(shipMaterialName(mat.name, path.variant, stage.id)), mat.name).toBeGreaterThan(0);
+			}
+		}
+		expect(id(shipStageName("Panokseon Cheongun"))).toBe(49037);
+		expect(id(shipStageName("Carrack Advance (Falasi's Cannon)"))).toBe(49778);
+		expect(id(shipStageName("Carrack Advance"))).toBe(49029);
+		expect(id(shipStageName("Epheria Caravel: Brass Prow +10"))).toBe(49653);
+		expect(id(shipStageName("Epheria Galleass: Dragon Prow +10"))).toBe(49667);
+		expect(id(shipMaterialName("+10 Epheria Carrack: Chiro's Cannon", "volante"))).toBe(49766);
+		expect(id(shipMaterialName("Falasi's Epheria Carrack Parts Upgrade Permit", "valor"))).toBe(59467);
+		expect(id(shipMaterialName("+10 Panokseon: Byukgye's Plating", "panokseon"))).toBe(59409);
+		expect(id(shipMaterialName("Blueprint: Cheongun", "panokseon", "cheongun_sail"))).toBe(821359);
+		expect(shipMaterialName("Blueprint: Cheongun", "panokseon")).toBe("Blueprint: Cheongun");
+		expect(id("Blueprint: Cheongun")).toBeUndefined();
+	});
+
 	it("every group and every unresolved name is an item name the app uses", () => {
 		expect(Object.keys(itemIds.groups).filter((k) => !used.has(k))).toEqual([]);
 		expect(itemIds.unresolved.filter((k) => !used.has(k))).toEqual([]);
@@ -135,6 +261,23 @@ describe("item-ids.json", () => {
 			seen.add(k);
 		}
 	});
+});
+
+it("lists all 18 one-unit crystal choices on each legacy HAN Alchemy recipe", () => {
+	type Ingredient = { itemId: string; amount: number; alternatives?: Ingredient[] };
+	const recipes = readJson("recipes/alchemy.json").recipes as Array<{ name: string; ingredients: Ingredient[] }>;
+	const han = recipes.filter((recipe) => /^HAN Combined Magic Crystal - /i.test(recipe.name));
+	expect(han).toHaveLength(3);
+	for (const recipe of han) {
+		const [crystal, combined, scale] = recipe.ingredients;
+		const part = recipe.name.split(" - ")[1];
+		expect(recipe.ingredients).toHaveLength(3);
+		expect(combined).toEqual({ itemId: `Combined Magic Crystal - ${part}`, amount: 1 });
+		expect(scale).toEqual({ itemId: "Garmoth's Scale", amount: 3 });
+		const choices = [crystal, ...crystal.alternatives ?? []];
+		expect(choices.map((choice) => choice.amount)).toEqual(Array(18).fill(1));
+		expect(choices.map((choice) => itemIds.ids[choice.itemId.toLowerCase()])).toEqual(Array.from({ length: 18 }, (_, i) => 15801 + i));
+	}
 });
 
 describe("furniture.json", () => {

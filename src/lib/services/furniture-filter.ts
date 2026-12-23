@@ -82,37 +82,74 @@ export function regionsInOrder(workshops: WorkshopTable): string[] {
 	return out;
 }
 
-/** Recipe counts per menu option: each option replaces its own filter, every other filter applies. */
-export function regionCounts(recipes: readonly Recipe[], workshops: WorkshopTable, f: FurnitureFilter, kinds: KindTable, owned: MyWorkshops = NO_WORKSHOPS): Map<string, number> {
-	const counts = new Map<string, number>();
-	for (const region of regionsInOrder(workshops)) {
-		counts.set(region, recipes.filter((r) => recipePasses(r, workshops, { ...f, region }, kinds, owned)).length);
-	}
-	return counts;
-}
+/** Each option replaces its own filter. Supply craftable counts when Craftable now is active. */
+export function furnitureMenuCounts(
+	recipes: readonly Recipe[],
+	workshops: WorkshopTable,
+	f: FurnitureFilter,
+	kinds: KindTable,
+	owned: MyWorkshops = NO_WORKSHOPS,
+	craftableById?: ReadonlyMap<string, number>,
+) {
+	const regions = new Map<string, number>(regionsInOrder(workshops).map((region) => [region, 0]));
+	const types: Record<FurnitureWorkshopType, number> = { furniture: 0, "old-moon": 0, specialty: 0 };
+	const levels = new Map<number, number>(FURNITURE_LEVEL_OPTIONS.map((level) => [level, 0]));
+	const kindCounts = new Map<FurnitureKind, number>(FURNITURE_KINDS.map((kind) => [kind, 0]));
+	let regionAll = 0;
+	let typeAll = 0;
+	let levelAll = 0;
+	let kindAll = 0;
 
-export function typeCounts(recipes: readonly Recipe[], workshops: WorkshopTable, f: FurnitureFilter, kinds: KindTable, owned: MyWorkshops = NO_WORKSHOPS): Record<FurnitureWorkshopType, number> {
-	const out: Record<FurnitureWorkshopType, number> = { furniture: 0, "old-moon": 0, specialty: 0 };
-	for (const type of Object.keys(out) as FurnitureWorkshopType[]) {
-		out[type] = recipes.filter((r) => recipePasses(r, workshops, { ...f, type }, kinds, owned)).length;
-	}
-	return out;
-}
+	const eligibleRegions = new Set<string>();
+	const eligibleTypes = new Set<FurnitureWorkshopType>();
+	for (const recipe of recipes) {
+		if (f.manorOnly && !recipe.tags?.includes("manor")) continue;
+		if (craftableById && !((craftableById.get(recipe.id) ?? 0) > 0)) continue;
 
-export function kindCounts(recipes: readonly Recipe[], workshops: WorkshopTable, f: FurnitureFilter, kinds: KindTable, owned: MyWorkshops = NO_WORKSHOPS): Map<FurnitureKind, number> {
-	const counts = new Map<FurnitureKind, number>();
-	for (const kind of FURNITURE_KINDS) {
-		counts.set(kind, recipes.filter((r) => recipePasses(r, workshops, { ...f, kind }, kinds, owned)).length);
-	}
-	return counts;
-}
+		eligibleRegions.clear();
+		eligibleTypes.clear();
+		const kind = recipeKind(recipe, kinds);
+		const kindMatches = f.kind === "all" || kind === f.kind;
+		let minLevel = Infinity;
+		let matchesWithoutLevel = false;
+		let matchesWithoutKind = false;
 
-export function levelCounts(recipes: readonly Recipe[], workshops: WorkshopTable, f: FurnitureFilter, kinds: KindTable, owned: MyWorkshops = NO_WORKSHOPS): Map<number, number> {
-	const counts = new Map<number, number>();
-	for (const level of FURNITURE_LEVEL_OPTIONS) {
-		counts.set(level, recipes.filter((r) => recipePasses(r, workshops, { ...f, maxLevel: level }, kinds, owned)).length);
+		// Check the remaining filters on each entry before counting it toward a menu.
+		for (const entry of recipe.craftedAt ?? []) {
+			const workshop = workshops.get(entry.workshop);
+			if (!workshop || (f.mine && !entryInReach(entry, owned, workshops))) continue;
+			const regionMatches = f.region === "all" || workshop.region === f.region;
+			const typeMatches = f.type === "all" || workshop.type === f.type;
+			const levelMatches = f.maxLevel === "all" || entry.level <= f.maxLevel;
+
+			if (kindMatches && levelMatches && typeMatches) eligibleRegions.add(workshop.region);
+			if (kindMatches && levelMatches && regionMatches) eligibleTypes.add(workshop.type);
+			if (regionMatches && typeMatches) {
+				if (levelMatches) matchesWithoutKind = true;
+				if (kindMatches) {
+					matchesWithoutLevel = true;
+					if (entry.level < minLevel) minLevel = entry.level;
+				}
+			}
+		}
+
+		for (const region of eligibleRegions) regions.set(region, (regions.get(region) ?? 0) + 1);
+		for (const type of eligibleTypes) types[type]++;
+		if (eligibleRegions.size > 0) regionAll++;
+		if (eligibleTypes.size > 0) typeAll++;
+		if (matchesWithoutLevel) {
+			levelAll++;
+			for (const level of FURNITURE_LEVEL_OPTIONS) {
+				if (minLevel <= level) levels.set(level, (levels.get(level) ?? 0) + 1);
+			}
+		}
+		if (matchesWithoutKind) {
+			kindAll++;
+			kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
+		}
 	}
-	return counts;
+
+	return { regions, types, levels, kinds: kindCounts, regionAll, typeAll, levelAll, kindAll };
 }
 
 /** The distinct workshop types a region has (data order). */

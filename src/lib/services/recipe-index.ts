@@ -92,7 +92,8 @@ export function findRecipeById(
 
 /**
  * Recipes of one list that share a name: recipe id -> the ingredient that tells it apart from the
- * others, for the line under its row. Recipes with the same ingredients get no entry.
+ * others, for the line under its row. Fall back to a distinctive quantity when
+ * one recipe uses two of a shared ingredient instead of two different items.
  */
 export function sameNameDifferences(recipes: readonly Pick<Recipe, "id" | "name" | "ingredients">[]): Map<string, string> {
 	const byName = new Map<string, Pick<Recipe, "id" | "name" | "ingredients">[]>();
@@ -106,9 +107,14 @@ export function sameNameDifferences(recipes: readonly Pick<Recipe, "id" | "name"
 	for (const list of byName.values()) {
 		if (list.length < 2) continue;
 		for (const r of list) {
-			const others = new Set(list.filter((o) => o !== r).flatMap((o) => o.ingredients.map((i) => i.itemId)));
-			const own = r.ingredients.find((i) => !others.has(i.itemId));
-			if (own) out.set(r.id, own.itemId);
+			const others = list.filter((o) => o !== r).flatMap((o) => o.ingredients);
+			const own = r.ingredients.find((i) => !others.some((o) => o.itemId === i.itemId));
+			if (own) {
+				out.set(r.id, own.itemId);
+				continue;
+			}
+			const distinct = r.ingredients.find((i) => !others.some((o) => o.itemId === i.itemId && o.amount === i.amount));
+			if (distinct) out.set(r.id, `${distinct.amount} × ${distinct.itemId}`);
 		}
 	}
 	return out;

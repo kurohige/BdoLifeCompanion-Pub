@@ -231,7 +231,11 @@ export function createRealMap(L: LeafletNS, el: HTMLElement, opts: RealMapOption
 	function updateFloor() {
 		if (!allPoints.length || !el.clientWidth || !el.clientHeight) return;
 		map.setMinZoom(ABSOLUTE_MIN_ZOOM);
-		map.setMinZoom(zoomFloor(map.getBoundsZoom(boundsOf(allPoints), false, L.point(FIT_PADDING)), undefined, maxZoom));
+		const floor = zoomFloor(map.getBoundsZoom(boundsOf(allPoints), false, L.point(FIT_PADDING)), undefined, maxZoom);
+		// Raising Leaflet's minimum starts an animated zoom if the old view is below it.
+		// That animation swallows the resize fit. Clamp synchronously before setting the limit.
+		if (map.getZoom() < floor) map.setZoom(floor, { animate: false });
+		map.setMinZoom(floor);
 	}
 
 	function fitAll(animate: boolean) {
@@ -262,15 +266,10 @@ export function createRealMap(L: LeafletNS, el: HTMLElement, opts: RealMapOption
 
 	// Refit on resize until the user jumped (the RouteMapFitter behaviour).
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let first = true;
 	const ro = new ResizeObserver(() => {
 		map.invalidateSize({ animate: false });
 		updateFloor();
-		// The first callback fires on observe(); the initial fit covers it.
-		if (first) {
-			first = false;
-			return;
-		}
+		// The box can already have changed between the initial fit and first delivery.
 		clearTimeout(timer);
 		timer = setTimeout(() => {
 			if (!jumped) fitAll(false);

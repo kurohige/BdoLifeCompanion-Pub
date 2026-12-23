@@ -38,8 +38,8 @@ export interface GrindingSpot {
 export interface GrindingItem {
 	id: string;
 	name: string;
-	source_id: number;
-	grade: string;
+	source_id?: number;
+	grade?: string;
 	image: string;
 }
 
@@ -213,7 +213,7 @@ export async function fetchMarketPrices(): Promise<void> {
 	// Collect source_ids from selected spot items
 	const items = spot.loot
 		.map((itemId) => data.items[itemId])
-		.filter((item): item is GrindingItem => !!item && item.source_id > 0);
+		.filter((item): item is GrindingItem & { source_id: number } => !!item && (item.source_id ?? 0) > 0);
 
 	await lootMarket.refresh(items);
 }
@@ -266,12 +266,22 @@ export const grindingTimerProgress = derived(grindingTimerStore, ($timer) => {
 	return $timer.remainingSeconds / $timer.totalSeconds;
 });
 
+// Paused edits change the target, never the time already logged by the clock.
+// Keep that elapsed floor even while the user clears and retypes an input.
+function configureTimer(s: GrindingTimerState, minutes: number, seconds: number): GrindingTimerState {
+	const elapsed = s.totalSeconds - s.remainingSeconds;
+	// Idle edits set up the next run and preserve this run for Log Session.
+	if (!s.isRunning && !s.isPaused && elapsed > 0) return { ...s, minutes, seconds };
+	const totalSeconds = Math.max(elapsed, minutes * 60 + seconds);
+	return { ...s, minutes, seconds, totalSeconds, remainingSeconds: totalSeconds - elapsed, isFinished: false };
+}
+
 /** Set minutes input for grinding timer (ignored while running) */
 export function setGrindingTimerMinutes(value: number): void {
 	grindingTimerStore.update((s) => {
 		if (s.isRunning) return s;
 		const mins = Math.max(0, Math.min(999, value));
-		return { ...s, minutes: mins, totalSeconds: mins * 60 + s.seconds, remainingSeconds: mins * 60 + s.seconds, isFinished: false };
+		return configureTimer(s, mins, s.seconds);
 	});
 }
 
@@ -280,27 +290,16 @@ export function setGrindingTimerSeconds(value: number): void {
 	grindingTimerStore.update((s) => {
 		if (s.isRunning) return s;
 		const secs = Math.max(0, Math.min(59, value));
-		return { ...s, seconds: secs, totalSeconds: s.minutes * 60 + secs, remainingSeconds: s.minutes * 60 + secs, isFinished: false };
+		return configureTimer(s, s.minutes, secs);
 	});
 }
 
 /** Add minutes to the grinding timer (works while running/paused to extend sessions) */
 export function setGrindingTimerPreset(mins: number): void {
 	grindingTimerStore.update((s) => {
-		const addSecs = mins * 60;
-		if (s.isRunning || s.isPaused) {
-			// Add time to running/paused timer
-			return {
-				...s,
-				totalSeconds: s.totalSeconds + addSecs,
-				remainingSeconds: s.remainingSeconds + addSecs,
-			};
-		}
-		// Not running: add to current input values
-		const newTotal = s.minutes * 60 + s.seconds + addSecs;
-		const newMins = Math.floor(newTotal / 60);
-		const newSecs = newTotal % 60;
-		return { ...s, minutes: newMins, seconds: newSecs, totalSeconds: newTotal, remainingSeconds: newTotal, isFinished: false };
+		if (!s.isRunning && !s.isPaused) return configureTimer(s, s.minutes + mins, s.seconds);
+		const target = s.totalSeconds + mins * 60;
+		return configureTimer(s, Math.floor(target / 60), target % 60);
 	});
 }
 
@@ -308,6 +307,11 @@ export function setGrindingTimerPreset(mins: number): void {
 export function startGrindingTimer(): void {
 	const state = get(grindingTimerStore);
 	if (state.isRunning) return;
+	if (state.isPaused && state.remainingSeconds === 0) {
+		// The edited target has already been reached. No extra tick or alert.
+		grindingTimerStore.set({ ...state, isPaused: false, isFinished: state.totalSeconds > 0 });
+		return;
+	}
 
 	// If not resuming, initialize remaining from inputs
 	// (remaining 0 = finished; remaining < total while idle = stopped early)
@@ -383,22 +387,14 @@ export function stopGrindingTimer(): void {
 	}));
 }
 
-/**
- * Restart the grinding timer back to the beginning of its configured duration.
- * Preserves the minutes/seconds inputs and totalSeconds — only `remainingSeconds`
- * snaps back to `totalSeconds` and the running/paused/finished flags clear.
- * Use stopGrindingTimer() to fully zero the timer.
- */
+/** Discard elapsed time and restore the target shown in the inputs. */
 export function resetGrindingTimer(): void {
 	trackerTimerReset.update((revision) => revision + 1);
 	clearTimerInterval();
-	grindingTimerStore.update((s) => ({
-		...s,
-		remainingSeconds: s.totalSeconds,
-		isRunning: false,
-		isPaused: false,
-		isFinished: false,
-	}));
+	grindingTimerStore.update((s) => {
+		const totalSeconds = s.minutes * 60 + s.seconds;
+		return { ...s, totalSeconds, remainingSeconds: totalSeconds, isRunning: false, isPaused: false, isFinished: false };
+	});
 }
 
 /** Clean up the grinding timer interval on app unmount */

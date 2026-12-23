@@ -9,9 +9,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "svelte/compiler";
-import { buildItemIndex, type ItemUsage } from "./item-usage";
+import { buildItemIndex, replacementRowsFor, type ItemUsage } from "./item-usage";
 import { buildUnifiedCatalog } from "./ocr-matcher";
 import { validAlternatives } from "./recipe-stock";
+import { computeShipProgress } from "./ship-materials";
+import type { ShipUpgradesData } from "$lib/models/bartering";
 import type { Recipe } from "$lib/models/recipe";
 
 const lib = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -91,7 +93,9 @@ describe.skipIf(!present)("no keyed list repeats a key in the shipped data", () 
 		const all = (pick: (u: ItemUsage) => readonly unknown[]) => [...index.usage.values()].map(pick);
 		expectUnique("ItemPanel.svelte", "processedRows", all((u) => u.processedBy));
 		expectUnique("ItemPanel.svelte", "usedInRows", all((u) => u.usedIn));
-		expectUnique("ItemPanel.svelte", "usage.replaceableBy", all((u) => u.replaceableBy));
+		const replacements = [...index.usage.values()].map((u) => replacementRowsFor(u.replaceableBy));
+		expectUnique("ItemPanel.svelte", "replacementRows", replacements);
+		expectUnique("ItemPanel.svelte", "rep.ratios", replacements.flatMap((rows) => rows.map((row) => row.ratios)));
 		expectUnique("ItemPanel.svelte", "replacementGroups", all((u) => u.memberOf.map((key) => ({ key }))));
 		expectUnique("ItemPanel.svelte", "usage.dropsAt", all((u) => u.dropsAt));
 		expectUnique("ItemPanel.svelte", "group.members", [...index.groups.values()].map((g) => g.members));
@@ -112,8 +116,10 @@ describe.skipIf(!present)("no keyed list repeats a key in the shipped data", () 
 		const barter = read("/data/bartering/barter-items.json").items;
 		expectUnique("BarterInventory.svelte", "items", [barter]);
 		expectUnique("RouteTradePopover.svelte", "suggestions", [barter]);
-		const paths = read("/data/bartering/ship-upgrades.json").paths as { stages: { materials: unknown[] }[] }[];
-		expectUnique("ShipProgress.svelte", "currentPath.stages", paths.map((p) => p.stages));
+		const { paths } = read("/data/bartering/ship-upgrades.json") as ShipUpgradesData;
+		expectUnique("ShipProgress.svelte", "progress.stages", paths.map((p) =>
+			computeShipProgress(p, { variant: p.variant, materials: {}, completedStages: {} }).stages
+		));
 		expectUnique("ShipProgress.svelte", "stage.materials", paths.flatMap((p) => p.stages.map((s) => s.materials)));
 		const crafted = Object.values(read("/data/bartering/ship-material-recipes.json").recipes) as { ingredients: unknown[] }[];
 		expectUnique("ShipMaterialTotals.svelte", "total.ingredients", crafted.map((r) => r.ingredients));

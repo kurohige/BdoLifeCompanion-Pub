@@ -1,4 +1,4 @@
-import { writable, get } from "svelte/store";
+import { writable, get, readonly } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
 import { loadFile } from "$lib/services/disk-wait";
 import { generateId } from "$lib/utils/id";
@@ -190,6 +190,8 @@ export function getEffectiveNode(id: string): IslandNode | null {
 // ============== Current Route Session ==============
 
 export const currentRouteStore = writable<RouteSession | null>(null);
+const routeFinalizing = writable(false);
+export const routeFinalizingStore = readonly(routeFinalizing);
 export const currentRouteLoadingStore = writable<boolean>(true);
 
 /** Local timer tick — drives the elapsed display in RoutesView */
@@ -254,6 +256,7 @@ function startNewSession(): RouteSession {
 }
 
 export function pauseRoute(): void {
+	if (get(routeFinalizing)) return;
 	currentRouteStore.update((s) => {
 		if (!s || s.pausedAt !== null) return s;
 		return { ...s, pausedAt: Date.now() };
@@ -262,6 +265,7 @@ export function pauseRoute(): void {
 }
 
 export function resumeRoute(): void {
+	if (get(routeFinalizing)) return;
 	currentRouteStore.update((s) => {
 		if (!s || s.pausedAt === null) return s;
 		const addedPause = Date.now() - s.pausedAt;
@@ -292,6 +296,7 @@ export interface AddTradePayload {
 }
 
 export function addTrade(payload: AddTradePayload): void {
+	if (get(routeFinalizing)) return;
 	currentRouteStore.update((session) => {
 		const s = session ?? startNewSession();
 		const trade: Trade = {
@@ -314,6 +319,7 @@ export function addTrade(payload: AddTradePayload): void {
 }
 
 export function removeTrade(tradeId: string): void {
+	if (get(routeFinalizing)) return;
 	currentRouteStore.update((s) => {
 		if (!s) return s;
 		return { ...s, trades: s.trades.filter((t) => t.id !== tradeId) };
@@ -328,6 +334,7 @@ export function removeTrade(tradeId: string): void {
  * credit happens at finalizeRoute from the then-current qty.
  */
 export function setTradeQty(tradeId: string, qty: number): void {
+	if (get(routeFinalizing)) return;
 	const next = toPositiveInt(qty);
 	let changed = false;
 	currentRouteStore.update((s) => {
@@ -343,6 +350,11 @@ export function setTradeQty(tradeId: string, qty: number): void {
 }
 
 export function clearRoute(): void {
+	if (get(routeFinalizing)) return;
+	clearCurrentRoute();
+}
+
+function clearCurrentRoute(): void {
 	currentRouteStore.set(null);
 	// Write the empty state immediately rather than waiting for the debounce.
 	void saveCurrentRouteNow();
@@ -351,7 +363,7 @@ export function clearRoute(): void {
 export function refillParley(amount: number): { applied: number; capped: number } {
 	amount = toWholeNonNegative(amount); // parleyRefilled is saved as i64
 	const session = get(currentRouteStore);
-	if (!session) return { applied: 0, capped: 0 };
+	if (!session || get(routeFinalizing)) return { applied: 0, capped: 0 };
 	const totalCost = totalParleySpent(session);
 	const currentRem = Math.max(0, session.parleyMax + session.parleyRefilled - totalCost);
 	const headroom = session.parleyMax - currentRem;
@@ -370,6 +382,10 @@ export function getMasteryReduction(level: string, mastery: ParleyMasteryData | 
 	return mastery.levels.find((e) => e.level === level)?.reduction ?? 0;
 }
 
+function parleyCostPerUnit(base: number, reduction: number, vpMul: number): number {
+	return Math.floor(base * (1 - reduction) * vpMul);
+}
+
 export function effectiveParleyCost(
 	costKey: ParleyCostKey,
 	mastery: ParleyMasteryData | null,
@@ -380,24 +396,36 @@ export function effectiveParleyCost(
 	const base = mastery.baseCosts[costKey] ?? mastery.baseCosts.regular;
 	const reduction = getMasteryReduction(barterLevel, mastery);
 	const vpMul = hasValuePack ? 0.9 : 1.0;
-	return Math.floor(base * (1 - reduction) * vpMul);
+	return parleyCostPerUnit(base, reduction, vpMul);
+}
+
+/** Parley depends on the island's cost key, independent of its map position. */
+export function indexParleyCostKeys(data: IslandsData | null, layout: BarterMapLayout): ReadonlyMap<string, ParleyCostKey> {
+	const keys = new Map<string, ParleyCostKey>();
+	for (const nodes of [data?.nodes ?? [], layout.customNodes]) {
+		for (const node of nodes) {
+			if (!keys.has(node.id)) keys.set(node.id, node.parleyCostKey);
+		}
+	}
+	return keys;
 }
 
 /** Sum of effective parley spent across all trades in a session, using session-snapshot level/VP */
-export function totalParleySpent(session: RouteSession): number {
-	const mastery = get(parleyMasteryStore);
-	if (!mastery) return 0;
+export function totalParleySpent(
+	session: RouteSession,
+	mastery = get(parleyMasteryStore),
+	costKeys?: ReadonlyMap<string, ParleyCostKey>,
+): number {
+	if (!mastery || session.trades.length === 0) return 0;
+	const keys = costKeys ?? indexParleyCostKeys(get(islandsDataStore), get(barterMapLayoutStore));
+	const reduction = getMasteryReduction(session.barterLevelAtStart, mastery);
+	const vpMul = session.hasValuePackAtStart ? 0.9 : 1.0;
 	let total = 0;
 	for (const trade of session.trades) {
-		const node = getEffectiveNode(trade.nodeId);
-		if (!node) continue;
-		const perBarter = effectiveParleyCost(
-			node.parleyCostKey,
-			mastery,
-			session.barterLevelAtStart,
-			session.hasValuePackAtStart,
-		);
-		total += perBarter * trade.qty;
+		const key = keys.get(trade.nodeId);
+		if (key === undefined) continue;
+		const base = mastery.baseCosts[key] ?? mastery.baseCosts.regular;
+		total += parleyCostPerUnit(base, reduction, vpMul) * trade.qty;
 	}
 	return total;
 }
@@ -532,72 +560,74 @@ export async function migrateLegacyLog(): Promise<void> {
 }
 
 export async function finalizeRoute(label?: string): Promise<RouteLog | null> {
+	if (get(routeFinalizing)) return null;
 	const session = get(currentRouteStore);
 	if (!session || session.trades.length === 0) {
 		showToast(m.toast_no_trades_to_log(), "error");
 		return null;
 	}
-	const now = Date.now();
-	const durationSeconds = elapsedSeconds(session, now);
-	// totalQty is saved as i32, totalSilver as i64 (kept inside the safe integer range).
-	const totalSilver = toWholeNonNegative(session.trades.reduce((a, t) => a + t.silverPerUnit * t.qty, 0));
-	const totalQty = clampSavedInt(session.trades.reduce((a, t) => a + t.qty, 0));
-	const parleySpent = totalParleySpent(session);
-	const visitedNodeIds: string[] = [];
-	for (const t of session.trades) {
-		if (visitedNodeIds.at(-1) !== t.nodeId) visitedNodeIds.push(t.nodeId);
-	}
-	const log: RouteLog = {
-		id: session.id,
-		date: new Date(session.startedAt).toISOString().slice(0, 10),
-		startedAt: session.startedAt,
-		endedAt: now,
-		durationSeconds,
-		trades: session.trades,
-		totalSilver,
-		totalQty,
-		visitedNodeIds,
-		label: label?.trim() || undefined,
-		parleyMax: session.parleyMax,
-		parleySpent,
-		parleyRefilled: session.parleyRefilled,
-		barterLevelAtStart: session.barterLevelAtStart,
-		hasValuePackAtStart: session.hasValuePackAtStart,
-	};
+	routeFinalizing.set(true);
+	try {
+		const now = Date.now();
+		const durationSeconds = elapsedSeconds(session, now);
+		// totalQty is saved as i32, totalSilver as i64 (kept inside the safe integer range).
+		const totalSilver = toWholeNonNegative(session.trades.reduce((a, t) => a + t.silverPerUnit * t.qty, 0));
+		const totalQty = clampSavedInt(session.trades.reduce((a, t) => a + t.qty, 0));
+		const parleySpent = totalParleySpent(session);
+		const visitedNodeIds: string[] = [];
+		for (const t of session.trades) {
+			if (visitedNodeIds.at(-1) !== t.nodeId) visitedNodeIds.push(t.nodeId);
+		}
+		const log: RouteLog = {
+			id: session.id,
+			date: new Date(session.startedAt).toISOString().slice(0, 10),
+			startedAt: session.startedAt,
+			endedAt: now,
+			durationSeconds,
+			trades: session.trades,
+			totalSilver,
+			totalQty,
+			visitedNodeIds,
+			label: label?.trim() || undefined,
+			parleyMax: session.parleyMax,
+			parleySpent,
+			parleyRefilled: session.parleyRefilled,
+			barterLevelAtStart: session.barterLevelAtStart,
+			hasValuePackAtStart: session.hasValuePackAtStart,
+		};
 
-	// Save the log FIRST. If it cannot be written the route stays open (nothing
-	// is credited, nothing is cleared), so the user can retry without a double
-	// credit and without losing the trades.
-	routeLogsStore.update((logs) => [log, ...logs]);
-	const toldBefore = lastWriteFailed(ROUTE_LOG_PENDING_KEY);
-	if (!(await saveRouteLogs())) {
-		// The save tells the user once per run of failures; a route that stays open
-		// after the button was pressed needs its reason every time.
-		if (toldBefore) showSaveFailure(m.toast_save_failed({ label: m.recovered_label_route_log() }), ROUTE_LOG_PENDING_KEY);
-		routeLogsStore.update((logs) => logs.filter((l) => l.id !== log.id));
-		return null;
-	}
+		// Save the log FIRST. If it cannot be written the route stays open (nothing
+		// is credited, nothing is cleared), so the user can retry without a double
+		// credit and without losing the trades.
+		routeLogsStore.update((logs) => [log, ...logs]);
+		const toldBefore = lastWriteFailed(ROUTE_LOG_PENDING_KEY);
+		if (!(await saveRouteLogs())) {
+			// The save tells the user once per run of failures; a route that stays open
+			// after the button was pressed needs its reason every time.
+			if (toldBefore) showSaveFailure(m.toast_save_failed({ label: m.recovered_label_route_log() }), ROUTE_LOG_PENDING_KEY);
+			routeLogsStore.update((logs) => logs.filter((l) => l.id !== log.id));
+			return null;
+		}
 
-	// Apply inventory auto-sync — only known item ids get credited
-	const credits: { id: string; qty: number }[] = [];
-	for (const t of session.trades) {
-		if (t.receiveItemId) credits.push({ id: t.receiveItemId, qty: t.qty });
-	}
-	if (credits.length > 0) {
-		barterInventoryStore.update((inv) => {
-			const items = { ...inv.items };
-			for (const c of credits) {
-				items[c.id] = (items[c.id] ?? 0) + c.qty;
-			}
-			return { ...inv, items, lastUpdated: new Date().toISOString() };
-		});
-		// Persist inventory immediately after a route — bypasses the inventory store's debounce
-		void saveBarterInventoryNow();
-	}
+		// Only trades with a known item ID contribute to inventory.
+		if (session.trades.some((trade) => trade.receiveItemId)) {
+			barterInventoryStore.update((inv) => {
+				const items = { ...inv.items };
+				for (const { receiveItemId, qty } of session.trades) {
+					if (receiveItemId) items[receiveItemId] = clampSavedInt((items[receiveItemId] ?? 0) + qty);
+				}
+				return { ...inv, items, lastUpdated: new Date().toISOString() };
+			});
+			// Persist inventory immediately after a route — bypasses the inventory store's debounce
+			void saveBarterInventoryNow();
+		}
 
-	clearRoute();
-	showToast(m.toast_route_logged(), "success");
-	return log;
+		clearCurrentRoute();
+		showToast(m.toast_route_logged(), "success");
+		return log;
+	} finally {
+		routeFinalizing.set(false);
+	}
 }
 
 export function deleteRouteLog(id: string): void {

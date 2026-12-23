@@ -16,6 +16,7 @@
 	import { tick, untrack } from "svelte";
 	import type { Recipe, RecipeCategory } from "$lib/models";
 	import { listSignature, openHighlight, restoreAction, placeToSave, type OpenList } from "$lib/services/list-place";
+	import { exactRecipeMatchesFirst } from "$lib/services/exact-product-search";
 	import {
 		activeCatalogStore,
 		activeCategoryStore,
@@ -40,7 +41,7 @@
 	import { marketPricesStore, marketPricesRefreshingStore, refreshCategoryPrices } from "$lib/stores/market-prices";
 	import { resolveMarketRegion } from "$lib/stores/market-region";
 	import type { MarketRegion } from "$lib/services/persistence";
-	import { priceOf, craftSilver, productGameId, compareProfit, formatProfitCompact } from "$lib/services/market-prices";
+	import { priceOf, craftSilver, productGameId, sortByProfit, formatMarketPriceTime, formatProfitCompact } from "$lib/services/market-prices";
 	import { planRecipeConsumption } from "$lib/services/ingredient-allocation";
 	import { craftingLogStore } from "$lib/stores/crafting-log";
 	import { logCraft, undoLoggedCraft } from "$lib/services/craft-undo";
@@ -70,13 +71,9 @@
 		craftedAtRows,
 		distinctWorkshopCount,
 		filterFurniture,
+		furnitureMenuCounts,
 		isFurnitureFilterActive,
-		kindCounts,
-		levelCounts,
-		regionCounts,
-		regionsInOrder,
 		sortFurniture,
-		typeCounts,
 		typesInRegion,
 		workshopsInRegion,
 		type FurnitureFilter,
@@ -107,7 +104,7 @@
 		type ProcessingItem,
 		type ProcessingRow,
 	} from "$lib/services/processing-browse";
-	import { ingredientMatchReason } from "$lib/services/match-reason";
+	import { ingredientMatchReason, usesExactIngredient } from "$lib/services/match-reason";
 	import { sameNameDifferences } from "$lib/services/recipe-index";
 	import { allRecipesStore } from "$lib/stores/planner";
 	import { processingMethodLabel } from "$lib/utils/processing-labels";
@@ -123,7 +120,7 @@
 	import { formatQuantity } from "$lib/utils/quantity-format";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { formatListDate } from "$lib/utils/format";
-	import { fmtClock } from "$lib/utils/time";
+	import { startOfLocalDay } from "$lib/utils/note-format";
 	import { m } from "$lib/paraglide/messages";
 	import { otherMethodsMatchText, queueBatchesText, queueCraftsText } from "$lib/utils/count-labels";
 
@@ -286,18 +283,20 @@
 		if (previousMarket !== undefined && previousMarket !== region) switchedMarket = true;
 		previousMarket = region;
 	});
-	function priceTime(ms: number): string {
-		const d = new Date(ms);
-		const loc = getCurrentLocale();
-		const time = fmtClock(d, $settingsStore.clock_format_24h ?? true);
-		if (d.toDateString() === new Date().toDateString()) return time;
-		return `${formatListDate(d, loc, new Date())} ${time}`;
-	}
+	const localDayStart = $derived(startOfLocalDay($tickStore));
+	const pricesFromText = $derived(pricesFetchedAt === null ? null : m.market_prices_from({
+		time: formatMarketPriceTime(
+			pricesFetchedAt,
+			localDayStart,
+			$settingsStore.clock_format_24h ?? true,
+			(when, today) => formatListDate(when, getCurrentLocale(), today),
+		),
+	}));
 	const pricesStampText = $derived(
 		!marketRegion ? m.market_prices_invalid()
 			: refreshingCategory === pricesCategory && refreshingMarket === marketRegion ? m.market_prices_refreshing()
 			: failedCategories[`${marketRegion}:${pricesCategory}`] ? m.market_prices_failed()
-			: pricesFetchedAt !== null ? m.market_prices_from({ time: priceTime(pricesFetchedAt) })
+			: pricesFromText !== null ? pricesFromText
 			: switchedMarket ? m.market_prices_switched()
 			: m.market_prices_none()
 	);
@@ -374,16 +373,17 @@
 			: isAlchemy && $alchemyCrystalsOnlyStore
 				? $filteredRecipesStore.filter((r) => isCrystalName(r.name))
 				: $filteredRecipesStore;
-		// Sort by profit: a missing price sorts last; ties keep the list's own order (the sort is stable).
-		return $craftingSortStore === "profit"
-			? [...list].sort((a, b) => compareProfit(profitOf(a.name, a.bdolytics_id), profitOf(b.name, b.bdolytics_id)))
-			: list;
+		return $craftingSortStore === "profit" ? sortByProfit(list, profitOf) : list;
 	});
 	// Every recipe that passes search, favourites, "craftable now" and the Furniture filters; the list scrolls.
 	const matches = $derived.by(() => {
 		let list = baseList;
-		if ($craftingCraftableOnlyStore && !isProcessing) list = list.filter((r) => (craftableById.get(r.id) ?? 0) > 0);
-		return list;
+		if (isProcessing) return list;
+		if ($craftingCraftableOnlyStore) list = list.filter((r) => (craftableById.get(r.id) ?? 0) > 0);
+		const catalog = $activeCatalogStore;
+		return exactRecipeMatchesFirst(list, $searchTextStore, (r) => r.name, (r, query) =>
+			usesExactIngredient(r, query, (id) => catalog?.itemFor(id).name ?? id),
+		);
 	});
 
 	$effect(() => {
@@ -392,8 +392,14 @@
 
 	function scrollRowIntoView(idx: number, block: ScrollLogicalPosition = "nearest") {
 		requestAnimationFrame(() => {
-			const el = listRowsEl?.querySelector(`[data-idx="${idx}"]`) as HTMLElement | null;
-			el?.scrollIntoView({ block });
+			const rows = listRowsEl;
+			const el = rows?.querySelector(`[data-idx="${idx}"]`);
+			if (!rows || !el) return;
+			const bounds = rows.getBoundingClientRect();
+			const row = el.getBoundingClientRect();
+			if (block === "center") rows.scrollTop += row.top - bounds.top + (row.height - bounds.height) / 2;
+			else if (row.top < bounds.top) rows.scrollTop += row.top - bounds.top;
+			else if (row.bottom > bounds.bottom) rows.scrollTop += row.bottom - bounds.bottom;
 		});
 	}
 	function moveHighlight(idx: number) {
@@ -474,7 +480,7 @@
 		const typed = openedByTyping;
 		openedByTyping = false;
 		const selIdx = selId && !typed ? matches.findIndex((r) => r.id === selId) : -1;
-		const action = restoreAction($craftingListPlaceStore[category], listSig, selIdx);
+		const action = restoreAction(typed ? undefined : $craftingListPlaceStore[category], listSig, selIdx);
 		highlightIndex = openHighlight(typed, selIdx, highlightIndex);
 		void tick().then(() => {
 			if (!listRowsEl) return;
@@ -520,17 +526,12 @@
 	});
 
 	// Menu counts: each option shows how many recipes it would leave with the other filters applied.
-	const searchResult = $derived($filteredRecipesStore);
-	const regionOptions = $derived(isFurniture ? regionCounts(searchResult, workshops, furnitureFilter, furnitureKinds, owned) : new Map<string, number>());
-	const typeOptions = $derived(isFurniture ? typeCounts(searchResult, workshops, furnitureFilter, furnitureKinds, owned) : null);
-	const levelOptions = $derived(isFurniture ? levelCounts(searchResult, workshops, furnitureFilter, furnitureKinds, owned) : new Map<number, number>());
-	const kindOptions = $derived(isFurniture && hasKinds ? kindCounts(searchResult, workshops, furnitureFilter, furnitureKinds, owned) : new Map<FurnitureKind, number>());
-	const kindAllCount = $derived(isFurniture && hasKinds ? filterFurniture(searchResult, workshops, { ...furnitureFilter, kind: "all" }, furnitureKinds, owned).length : 0);
+	const furnitureCraftable = $derived($craftingCraftableOnlyStore ? craftableById : undefined);
+	const furnitureCounts = $derived(isFurniture
+		? furnitureMenuCounts($filteredRecipesStore, workshops, furnitureFilter, furnitureKinds, owned, furnitureCraftable)
+		: null);
 	// "Other" is offered only when something falls into it (or it is the chosen value).
-	const kindChoices = $derived(FURNITURE_KINDS.filter((k) => k !== "other" || (kindOptions.get(k) ?? 0) > 0 || furnitureFilter.kind === k));
-	const regionAllCount = $derived(isFurniture ? filterFurniture(searchResult, workshops, { ...furnitureFilter, region: "all" }, furnitureKinds, owned).length : 0);
-	const typeAllCount = $derived(isFurniture ? filterFurniture(searchResult, workshops, { ...furnitureFilter, type: "all" }, furnitureKinds, owned).length : 0);
-	const levelAllCount = $derived(isFurniture ? filterFurniture(searchResult, workshops, { ...furnitureFilter, maxLevel: "all" }, furnitureKinds, owned).length : 0);
+	const kindChoices = $derived(FURNITURE_KINDS.filter((k) => k !== "other" || (furnitureCounts?.kinds.get(k) ?? 0) > 0 || furnitureFilter.kind === k));
 	const furnitureActive = $derived(isFurnitureFilterActive(furnitureFilter));
 	const TYPE_ORDER: FurnitureWorkshopType[] = ["furniture", "old-moon", "specialty"];
 
@@ -559,7 +560,9 @@
 		}
 		const query = $searchTextStore.trim();
 		if (f.mine && query !== "" && baseList.length === 0) {
-			const other = filterFurniture($filteredRecipesStore, workshops, { ...f, mine: false }, furnitureKinds, owned).length;
+			const elsewhere = filterFurniture($filteredRecipesStore, workshops, { ...f, mine: false }, furnitureKinds, owned);
+			const craftable = furnitureCraftable;
+			const other = craftable ? elsewhere.filter((r) => (craftable.get(r.id) ?? 0) > 0).length : elsewhere.length;
 			if (other > 0) return { kind: "mine-search" as const, query, other };
 		}
 		if (f.region !== "all" && f.type !== "all" && !typesInRegion(workshops, f.region).includes(f.type)) {
@@ -731,10 +734,13 @@
 	function pickFromList(recipe: Recipe) {
 		selectedRecipeStore.set(recipe);
 		listOpen = false;
+		// A search can start at the bottom of the previous recipe.
+		searchWrapEl?.closest(".crafting-scroll")?.scrollTo({ top: 0 });
 	}
 	// A jump from the detail card (ingredient link, "used in" chip) clears the search: the list on
 	// reopening is the whole tab with the recipe highlighted.
 	function jumpToRecipe(recipe: Recipe) {
+		searchWrapEl?.closest(".crafting-scroll")?.scrollTo({ top: 0 });
 		// A recipe of another tab (an ingredient made by processing, a "used in" chip) opens in its own tab.
 		const category = $recipeIndexStore.get(recipe.id.toLowerCase())?.category;
 		if (category && category !== $activeCategoryStore) {
@@ -785,7 +791,7 @@
 
 	function clearSearch() {
 		searchTextStore.set("");
-		listOpen = true;
+		handleSearchInput();
 	}
 
 	// ── Cross-catalog lookups (navigate to an ingredient's own recipe) ──
@@ -1043,6 +1049,10 @@
 	// ── Craft queue (Phase 4) ──
 	function findRecipeById(recipeId: string): Recipe | null {
 		const searchId = recipeId.toLowerCase();
+		const indexed = $recipeIndexStore.get(searchId)?.recipe;
+		if (indexed?.id.toLowerCase() === searchId) return indexed;
+		// A recipe name can shadow another recipe’s ID in the Planner index.
+		if (!indexed) return null;
 		for (const catalog of $catalogsStore.values()) {
 			for (const recipe of catalog.recipes) {
 				if (recipe.id.toLowerCase() === searchId) return recipe;
@@ -1057,16 +1067,15 @@
 		return `${mins}m`;
 	}
 
-	const queueTotals = $derived.by(() => {
-		const sec = $craftQueueSecPerCraftStore;
-		const crafts = $craftQueueStore.reduce((sum, b) => sum + b.quantity, 0);
-		const totalSeconds = crafts * sec;
-		const finish = new Date($tickStore + totalSeconds * 1000);
-		return {
-			crafts,
-			duration: formatDuration(totalSeconds),
-			finish: finish.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit", hour12: false }),
-		};
+	const queueCrafts = $derived($craftQueueStore.reduce((sum, b) => sum + b.quantity, 0));
+	const queueSeconds = $derived(queueCrafts * $craftQueueSecPerCraftStore);
+	const queueDuration = $derived(formatDuration(queueSeconds));
+	// Only reformat when the displayed finish minute changes.
+	const finishMinute = $derived(Math.floor(($tickStore + queueSeconds * 1000) / 60_000));
+	const queueFinish = $derived.by(() => {
+		const finish = new Date(finishMinute * 60_000);
+		if (!Number.isFinite(finish.getTime())) return "—";
+		return finish.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit", hour12: false });
 	});
 
 	function handleQueueSelected() {
@@ -1084,6 +1093,8 @@
 	// Layout preference (7.3): detail-first pulls the detail card above the
 	// search wrapper (order 3); list-first keeps the spec's order 5.
 	const detailOrder = $derived($settingsStore.crafting_lead === "detail" ? 2 : 5);
+	let pageHeadHeight = $state(0);
+	let searchHeight = $state(0);
 </script>
 
 {#snippet sortChip()}
@@ -1103,11 +1114,11 @@
 	</label>
 {/snippet}
 
-<div class="screen" data-density={$settingsStore.crafting_density}>
+<div class="screen" class:planner-screen={$craftingSubTabStore === "planner"} data-density={$settingsStore.crafting_density} style:--page-head-height="{pageHeadHeight}px" style:--search-height="{searchHeight}px">
 	<!-- Slot 0 (status strip) now lives app-level above the nav rail -->
 
 	<!-- Slot 1 · page head -->
-	<header class="slot page-head gold-header" style="order:1">
+	<header class="slot page-head gold-header" style="order:1" bind:offsetHeight={pageHeadHeight}>
 		<div class="head-text">
 			<h2 class="page-title screen-title">{m.nav_crafting()}</h2>
 			{#if isProcessing}
@@ -1191,7 +1202,7 @@
 		</div>
 	{:else}
 		<!-- Slot 3 · search wrapper (holds the summoned list) -->
-		<div class="slot search-wrap" style="order:3" bind:this={searchWrapEl} onfocusin={handleWrapFocusIn} onfocusout={handleWrapFocusOut}>
+		<div class="slot search-wrap" style="order:3" bind:this={searchWrapEl} bind:offsetHeight={searchHeight} onfocusin={handleWrapFocusIn} onfocusout={handleWrapFocusOut}>
 			<div class="search-field furn">
 				<svg class="flex-none" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="var(--gold-ink)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
 					<circle cx="6" cy="6" r="4.6" /><path d="M9.5 9.5 13 13" />
@@ -1286,7 +1297,7 @@
 							title={m.processing_show_gear_title()}
 						>{m.processing_show_gear()}</button>
 					</div>
-				{:else if isFurniture}
+				{:else if furnitureCounts}
 					<!-- Filter row: a wrapping second line. Each chip is a native select drawn as a chip (the
 					     dimension at rest, the value when set), so the keyboard and screen readers get a real select.
 					     "In my workshops" (W4) is the last chip; nothing here fixes the number of chips. -->
@@ -1300,9 +1311,8 @@
 								value={furnitureFilter.region}
 								onchange={(e) => setFurnitureFilter({ region: e.currentTarget.value })}
 							>
-								<option value="all">{optionLabel(m.furniture_filter_region_all(), regionAllCount)}</option>
-								{#each regionsInOrder(workshops) as region (region)}
-									{@const n = regionOptions.get(region) ?? 0}
+								<option value="all">{optionLabel(m.furniture_filter_region_all(), furnitureCounts.regionAll)}</option>
+								{#each furnitureCounts.regions as [region, n] (region)}
 									<option value={region} disabled={n === 0 && furnitureFilter.region !== region}>{optionLabel(region, n)}</option>
 								{/each}
 							</select>
@@ -1316,9 +1326,9 @@
 								value={furnitureFilter.type}
 								onchange={(e) => setFurnitureFilter({ type: e.currentTarget.value as FurnitureFilter["type"] })}
 							>
-								<option value="all">{optionLabel(m.furniture_filter_type_all(), typeAllCount)}</option>
+								<option value="all">{optionLabel(m.furniture_filter_type_all(), furnitureCounts.typeAll)}</option>
 								{#each TYPE_ORDER as type (type)}
-									{@const n = typeOptions?.[type] ?? 0}
+									{@const n = furnitureCounts.types[type]}
 									<option value={type} disabled={n === 0 && furnitureFilter.type !== type}>{optionLabel(typeOptionLabel(type), n)}</option>
 								{/each}
 							</select>
@@ -1333,9 +1343,9 @@
 									value={furnitureFilter.kind}
 									onchange={(e) => setFurnitureFilter({ kind: e.currentTarget.value as FurnitureFilter["kind"] })}
 								>
-									<option value="all">{optionLabel(m.furniture_filter_kind_all(), kindAllCount)}</option>
+									<option value="all">{optionLabel(m.furniture_filter_kind_all(), furnitureCounts.kindAll)}</option>
 									{#each kindChoices as kind (kind)}
-										{@const n = kindOptions.get(kind) ?? 0}
+										{@const n = furnitureCounts.kinds.get(kind) ?? 0}
 										<option value={kind} disabled={n === 0 && furnitureFilter.kind !== kind}>{optionLabel(kindLabel(kind), n)}</option>
 									{/each}
 								</select>
@@ -1350,9 +1360,9 @@
 								value={String(furnitureFilter.maxLevel)}
 								onchange={(e) => setFurnitureFilter({ maxLevel: e.currentTarget.value === "all" ? "all" : Number(e.currentTarget.value) })}
 							>
-								<option value="all">{optionLabel(m.furniture_filter_level_all(), levelAllCount)}</option>
+								<option value="all">{optionLabel(m.furniture_filter_level_all(), furnitureCounts.levelAll)}</option>
 								{#each FURNITURE_LEVEL_OPTIONS as level (level)}
-									{@const n = levelOptions.get(level) ?? 0}
+									{@const n = furnitureCounts.levels.get(level) ?? 0}
 									<option value={String(level)} disabled={n === 0 && furnitureFilter.maxLevel !== level}>{optionLabel(m.furniture_filter_level_up_to({ level }), n)}</option>
 								{/each}
 							</select>
@@ -1643,7 +1653,7 @@
 						{/if}
 						<!-- Profit: the saved market price of one product, in full (the list shows it compact). -->
 						{#if cardProfit !== null}
-							<p class="hero-sub hero-profit" class:loss={cardProfit < 0}>{m.market_profit_value({ amount: profitFull(cardProfit) })}{pricesFetchedAt !== null ? ` · ${m.market_prices_from({ time: priceTime(pricesFetchedAt) })}` : ""}</p>
+							<p class="hero-sub hero-profit" class:loss={cardProfit < 0}>{m.market_profit_value({ amount: profitFull(cardProfit) })}{pricesFromText !== null ? ` · ${pricesFromText}` : ""}</p>
 						{:else}
 							<p class="hero-sub hero-profit" title={m.market_profit_none_title()}>{m.market_profit_none()}</p>
 						{/if}
@@ -1967,7 +1977,7 @@
 			<div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 flex-none">
 				<span class="eyebrow">{m.crafting_queued().toUpperCase()}</span>
 				<div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-					<span class="section-meta">{queueBatchesText($craftQueueStore.length)} · {queueCraftsText(queueTotals.crafts)}</span>
+					<span class="section-meta">{queueBatchesText($craftQueueStore.length)} · {queueCraftsText(queueCrafts)}</span>
 					<label class="sec-label">
 						<input
 							type="text"
@@ -2025,7 +2035,7 @@
 					{/each}
 				</div>
 				<div class="queue-footer">
-					<span class="section-meta">{m.crafting_queue_total_finishes({ duration: queueTotals.duration, time: queueTotals.finish })}</span>
+					<span class="section-meta">{m.crafting_queue_total_finishes({ duration: queueDuration, time: queueFinish })}</span>
 					<button type="button" class="queue-run" onclick={handleRunQueue}>{m.crafting_queue_run()}</button>
 				</div>
 			{/if}
@@ -2037,11 +2047,12 @@
 
 	<style>
 	.screen {
+		--crafting-gap: 11px;
 		display: flex;
 		flex-direction: column;
-		gap: 11px;
-		height: 100%;
-		min-height: 0;
+		gap: var(--crafting-gap);
+		flex: none;
+		min-height: 100%;
 		/* Narrow rules answer this column, not the viewport: the rail, the
 		   scratchpad dock and the font zoom all change its width. Shared
 		   breakpoints across views: <=460 narrow, <=330 tight. */
@@ -2050,9 +2061,10 @@
 		   the shell's scrollbar, which sits flush against this column. */
 		padding-right: 6px;
 	}
+	.planner-screen { height: 100%; }
 	/* Compact density (7.3) — spec: comfortable gap:11/pad:15 vs compact gap:7/pad:12,
 	   scaled to the post-legibility comfortable values (pad 17). */
-	.screen[data-density="compact"] { gap: 7px; }
+	.screen[data-density="compact"] { --crafting-gap: 7px; }
 	.screen[data-density="compact"] .detail-card { padding: 13px; }
 	.screen[data-density="compact"] .ing-grid { gap: 5px; margin-top: 7px; }
 	.screen[data-density="compact"] .ing-row { padding: 6px 10px; }
@@ -2066,6 +2078,9 @@
 
 	/* ── Page head ── */
 	.screen .page-head {
+		position: sticky;
+		top: 0;
+		z-index: 8;
 		padding: 10px 12px;
 		flex-wrap: wrap;
 	}
@@ -2116,7 +2131,18 @@
 	.head-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
 
 	/* ── Search field ── */
-	.search-wrap { position: relative; }
+	.search-wrap {
+		position: sticky;
+		top: var(--page-head-height);
+		/* In detail-first mode the field follows the recipe. Keep it in reach
+		   at the bottom until the recipe has scrolled past. */
+		bottom: 0;
+		z-index: 7;
+	}
+	.search-wrap:has(.summoned) {
+		/* Make room below the field for the entire popup in either layout. */
+		bottom: calc(100cqh - var(--page-head-height) - var(--crafting-gap) - var(--search-height));
+	}
 	.search-field {
 		display: flex;
 		align-items: center;
@@ -2186,8 +2212,8 @@
 		top: calc(100% + 8px);
 		left: 0;
 		right: 0;
-		/* Scrolls inside itself; the page below never grows by hundreds of rows. */
-		max-height: clamp(260px, 62vh, 520px);
+		/* The shell's scrollport is the nearest container that measures height. */
+		max-height: min(clamp(260px, 62vh, 520px), calc(100cqh - var(--page-head-height) - var(--crafting-gap) - var(--search-height) - 8px));
 		z-index: 6;
 		display: flex;
 		flex-direction: column;

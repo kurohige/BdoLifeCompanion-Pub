@@ -338,6 +338,7 @@ export {
 	weeklyTasksProgressStore,
 	loadWeeklyTasksProgress,
 	checkWeeklyRollover,
+	adjustHighestStage,
 	setHighestStage,
 	toggleCompletedThisWeek,
 	markFirstClear,

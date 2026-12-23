@@ -20,7 +20,7 @@
 
 1. Download the [portable ZIP](https://github.com/kurohige/BdoLifeCompanion-Pub/releases/latest) and extract the whole folder. Keep `map/` beside the executable.
 2. Run `lifeskill-companion-by-jhidal.exe`. The app is unsigned, so Windows may display a SmartScreen warning.
-3. In **Settings → Game**, choose **Server Region** for boss alerts and **Market Region** for prices. Both support NA, EU, SEA, SA and MENA. The MENA boss schedule currently assumes UTC+3.
+3. In **Settings → Game**, choose **Server Region** for boss alerts and **Market Region** for prices. Both support NA, EU, SEA, SA and MENA. The MENA boss schedule uses UTC+3.
 
 **Upgrading?** Close the app and back up your old `data/` folder. Extract the new release separately, replace its sample `data/` with your backup and keep the new `map/`.
 
@@ -28,9 +28,15 @@
 
 <p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
-## What's new in v2.10.0
+## What's new in v2.11.0
 
-Explore 2D and 3D maps, look up fish by zone and check SA and MENA market prices. Modern Gold brings light and dark themes to the main window, maps and widgets. [See the changes, known issues and upcoming work](CHANGELOG.md#v2100--2026-12-21).
+Check whether your workshops can make an item, see which substitutes cover a full batch and set Scratchpad reminders in Spanish. This release also corrects 53 furniture recipes and updates loot in 15 grinding zones. [Read the full changelog](CHANGELOG.md#v2110--2026-12-24).
+
+## What's next
+
+This is the last release before I start work on optional Discord integration. I’ll begin with personal notifications and keep the early builds local while I test them. Later, I’d like to add a community bot. I’m also planning session comparisons, recurring reminders and a way to search across the app.
+
+**v2.11.0 has no Discord integration.** You can keep using it without a Discord account. [Tell me which alerts or other features would help you most](https://github.com/kurohige/BdoLifeCompanion-Pub/issues).
 
 <p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
@@ -85,7 +91,7 @@ Under **Settings → General → Display**, choose **Parchment**, **Dark** or **
 - **Alternative Ingredients** — Recipes with "or" ingredients are marked so you know your options, and search also finds a recipe through its alternatives. Logging a craft uses your alternatives when the listed ingredient runs out.
 - **My Workshops** — Set the level of each of your workshop houses, and the Furniture tab can show only what they can craft.
 - **Market Profit** — "Refresh prices" fetches Central Market prices (only when you click), shows each recipe's profit and sorts by it.
-- **Crafting Planner** — Build a dependency tree for what you want to craft, down to raw materials if you like (the "Include processing" switch). It checks your inventory, calculates what you still need, and gives you a shopping list and step-by-step crafting order.
+- **Crafting Planner** — Build a dependency tree for what you want to craft, down to raw materials if you like (the "Include processing" switch). It counts complete batches from each ingredient separately, calculates what you still need, and gives you a shopping list and step-by-step crafting order.
 - **Craft Queue** — Line up batches with a time estimate and see what each one is short of.
 - **Inventory Tracker** — Keep track of how many of each item you have. Supports CSV import/export for backup or spreadsheet use.
 - **Crafting Log** — Log your crafts with crafted count, yield and estimated silver, and undo a log for a few seconds if you made a mistake. A live session tracker shows crafts per hour while you work.
@@ -142,7 +148,7 @@ Search by fish or select a zone on the map. A fish's share within a catch group 
 
 ### Scratchpad
 
-- **Notes, checklists and reminders** in their own always-on-top window. `Ctrl+N` opens it inside the app and `Ctrl+Alt+N` brings it forward from any program. Reminders understand a time, such as `/remind in 20m feed the horse`.
+- **Notes, checklists and reminders** in their own always-on-top window. `Ctrl+N` opens it inside the app and `Ctrl+Alt+N` brings it forward from any program. Try `/remind in 20m feed the horse` or `/remind mañana a las 9:00 revisar nodos`.
 
 </details>
 

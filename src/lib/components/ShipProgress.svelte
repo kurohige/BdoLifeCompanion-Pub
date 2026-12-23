@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ItemDetailButton from "./ItemDetailButton.svelte";
+	import { computeShipProgress } from "$lib/services/ship-materials";
+	import { shipStageName, shipMaterialName } from "$lib/services/ship-item-names";
 	import {
 		shipUpgradesStore,
 		shipStatsStore,
@@ -36,38 +39,7 @@
 			?? { variant: selectedVariant, materials: {}, completedStages: {} }
 	);
 
-	// Calculate stage progress percentage
-	function stageProgress(stage: { materials: { id: string; needed: number }[] }): number {
-		if (!stage.materials.length) return 0;
-		let totalNeeded = 0;
-		let totalHave = 0;
-		for (const mat of stage.materials) {
-			totalNeeded += mat.needed;
-			const have = Math.min(currentProgress.materials[mat.id] ?? 0, mat.needed);
-			totalHave += have;
-		}
-		return totalNeeded > 0 ? Math.round((totalHave / totalNeeded) * 100) : 0;
-	}
-
-	let overallProgress = $derived.by(() => {
-		if (!currentPath) return 0;
-		let totalNeeded = 0;
-		let totalHave = 0;
-		for (const stage of currentPath.stages) {
-			if (currentProgress.completedStages[stage.id]) {
-				for (const mat of stage.materials) {
-					totalNeeded += mat.needed;
-					totalHave += mat.needed;
-				}
-			} else {
-				for (const mat of stage.materials) {
-					totalNeeded += mat.needed;
-					totalHave += Math.min(currentProgress.materials[mat.id] ?? 0, mat.needed);
-				}
-			}
-		}
-		return totalNeeded > 0 ? Math.round((totalHave / totalNeeded) * 100) : 0;
-	});
+	let progress = $derived(computeShipProgress(currentPath, currentProgress));
 
 	function handleMaterialChange(materialId: string, value: string) {
 		const qty = parseInt(value || "0", 10);
@@ -76,11 +48,6 @@
 
 	function toggleCollapse(stageId: string, currentlyCollapsed: boolean) {
 		shipStageCollapsedStore.update((c) => ({ ...c, [stageId]: !currentlyCollapsed }));
-	}
-
-	/** A stage counts as "tracked" once any of its materials has progress. */
-	function isTracked(stage: { materials: { id: string }[] }): boolean {
-		return stage.materials.some((m) => (currentProgress.materials[m.id] ?? 0) > 0);
 	}
 
 	const VARIANT_OPTIONS: { value: CarrackVariant; label: string; ship: string }[] = [
@@ -142,8 +109,9 @@
 
 		{#if currentPath}
 			<div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-fs-body">
-				<span class="text-muted-foreground">
+				<span class="text-muted-foreground flex items-center gap-1">
 					{BASE_SHIP_LABELS[currentPath.baseShip] ?? currentPath.baseShip} &rarr; {currentPath.label}
+					<ItemDetailButton name={shipStageName(currentPath.label)} note={PATH_DESCRIPTIONS[currentPath.variant]()} />
 				</span>
 				<span class="text-[var(--ink-faint)]">{PATH_DESCRIPTIONS[currentPath.variant]()}</span>
 			</div>
@@ -152,12 +120,12 @@
 			<div class="mt-2">
 				<div class="flex items-center justify-between text-fs-body mb-1">
 					<span class="text-muted-foreground">{m.bartering_ships_overall_progress()}</span>
-					<span class="font-mono font-bold text-foreground">{overallProgress}%</span>
+					<span class="font-mono font-bold text-foreground">{progress.overallPercent}%</span>
 				</div>
 				<div class="w-full h-2 bg-surface-lowest rounded-full overflow-hidden">
 					<div
 						class="h-full rounded-full transition-all duration-300 bg-primary"
-						style="width: {overallProgress}%"
+						style="width: {progress.overallPercent}%"
 					></div>
 				</div>
 				<div class="flex justify-between text-fs-meta text-[var(--ink-faint)] mt-1">
@@ -172,55 +140,47 @@
 
 	<!-- Stages -->
 	{#if currentPath}
-		{#each currentPath.stages as stage (stage.id)}
-			{@const progress = stageProgress(stage)}
-			{@const isCompleted = currentProgress.completedStages[stage.id] ?? false}
+		{#each progress.stages as { stage, percent, isCompleted, isTracked } (stage.id)}
 			<!-- Default: collapsed. Only stages with entered material progress open themselves. -->
-			{@const isCollapsed = collapsed[stage.id] ?? (isCompleted || !isTracked(stage))}
+			{@const isCollapsed = collapsed[stage.id] ?? (isCompleted || !isTracked)}
 			<div class="paper-card overflow-hidden {isCompleted ? 'opacity-60' : ''}">
 				<!-- Stage Header -->
-				<button
-					onclick={() => toggleCollapse(stage.id, isCollapsed)}
-					aria-expanded={!isCollapsed && !isCompleted}
-					class="ship-stage-head w-full px-3 py-2 flex items-center gap-2 hover:bg-white/[0.02] transition-colors cursor-pointer"
-				>
-					<span class="text-fs-body {isCollapsed ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
-
-					<!-- Completed checkbox -->
-					<!-- svelte-ignore a11y_no_static_element_interactions -->
-					<span
+				<div class="ship-stage-head w-full px-3 py-2 flex items-center gap-2" class:expanded={!isCollapsed && !isCompleted}>
+					<button
+						type="button"
 						role="checkbox"
 						aria-checked={isCompleted}
-						tabindex="0"
-						onclick={(e: MouseEvent) => { e.stopPropagation(); toggleShipStage(selectedVariant, stage.id); }}
-						onkeydown={(e: KeyboardEvent) => { if (e.key === ' ' || e.key === 'Enter') { e.stopPropagation(); toggleShipStage(selectedVariant, stage.id); } }}
+						aria-label={`${stage.pieceName} · ${isCompleted ? m.bartering_ships_mark_incomplete() : m.bartering_ships_mark_complete()}`}
+						onclick={() => toggleShipStage(selectedVariant, stage.id)}
 						class="w-4 h-4 rounded border flex items-center justify-center text-fs-body shrink-0 cursor-pointer
-							{isCompleted
-								? 'bg-primary/20 border-primary/40 text-primary'
-								: 'hover:border-primary/40'}"
+							{isCompleted ? 'bg-primary/20 border-primary/40 text-primary' : 'hover:border-primary/40'}"
 						title={isCompleted ? m.bartering_ships_mark_incomplete() : m.bartering_ships_mark_complete()}
 					>
 						{#if isCompleted}&#10003;{/if}
-					</span>
+					</button>
+					<ItemDetailButton name={shipStageName(stage.name)} image={stage.image} size={40} note={stage.name} />
+					<button type="button" class="ship-toggle flex flex-1 items-center gap-2 min-w-0 text-left"
+						onclick={() => toggleCollapse(stage.id, isCollapsed)}
+						disabled={isCompleted}
+						aria-expanded={!isCollapsed && !isCompleted}
+					>
+						<span aria-hidden="true" class="text-fs-body {isCollapsed || isCompleted ? 'rotate-0' : 'rotate-90'} transition-transform inline-block">&#9654;</span>
+						<span class="text-fs-body font-headline font-bold text-foreground ship-stage-name flex-1 min-w-0 break-words">{stage.pieceName}</span>
 
-					{#if stage.image}
-						<img src={"/" + stage.image} alt="" class="w-10 h-10 rounded-lg object-contain shrink-0 icon-frame" />
-					{/if}
-					<span class="text-fs-body font-headline font-bold text-foreground ship-stage-name flex-1 min-w-0 break-words text-left">{stage.pieceName}</span>
-
-					<!-- Progress -->
-					<div class="ship-stage-progress flex items-center gap-2 shrink-0">
-						<div class="ship-minibar w-10 h-1.5 bg-surface-lowest rounded-full overflow-hidden">
-							<div
-								class="h-full rounded-full bg-primary"
-								style="width: {isCompleted ? 100 : progress}%"
-							></div>
+						<!-- Progress -->
+						<div class="ship-stage-progress flex items-center gap-2 shrink-0">
+							<div class="ship-minibar w-10 h-1.5 bg-surface-lowest rounded-full overflow-hidden">
+								<div
+									class="h-full rounded-full bg-primary"
+									style="width: {percent}%"
+								></div>
+							</div>
+							<span class="text-fs-meta font-mono {percent >= 100 ? 'text-foreground' : 'text-muted-foreground'} min-w-[4ch] shrink-0 text-right">
+								{percent}%
+							</span>
 						</div>
-						<span class="text-fs-meta font-mono {isCompleted || progress >= 100 ? 'text-foreground' : 'text-muted-foreground'} min-w-[4ch] shrink-0 text-right">
-							{isCompleted ? 100 : progress}%
-						</span>
-					</div>
-				</button>
+					</button>
+				</div>
 
 				<!-- Materials List -->
 				{#if !isCollapsed && !isCompleted}
@@ -236,9 +196,7 @@
 									{badge.code}
 								</span>
 
-								{#if mat.image}
-									<img src={"/" + mat.image} alt="" class="w-9 h-9 rounded-md object-contain shrink-0 icon-frame" />
-								{/if}
+								<ItemDetailButton name={shipMaterialName(mat.name, selectedVariant, stage.id)} image={mat.image} size={36} note={stage.name + " · " + badge.title()} />
 
 								<span class="text-fs-body text-foreground flex-1 min-w-[6rem] break-words {done ? 'line-through' : ''}">{mat.name}</span>
 
@@ -348,7 +306,7 @@
 	}
 	/* Smallest window: no room for a name beside the percentage, which takes a second line. */
 	@container ship (max-width: 220px) {
-		.ship-stage-head { flex-wrap: wrap; row-gap: 0.25rem; }
+		.ship-toggle { flex-wrap: wrap; row-gap: 0.25rem; }
 		.ship-stage-progress { flex-basis: 100%; justify-content: flex-end; }
 	}
 	/* Below ~460 px the comparison table would squeeze its columns, so it becomes
@@ -386,8 +344,8 @@
 	}
 
 	.ship-root > .paper-card:first-child { background: linear-gradient(110deg, var(--gold-wash), transparent), var(--card-bg); }
-	.ship-stage-head[aria-expanded="true"], .material-row:focus-within { background: var(--gold-wash); }
+	.ship-stage-head.expanded, .material-row:focus-within { background: var(--gold-wash); }
 	.ship-stage-head:hover, .ship-choice:hover { background: var(--gold-selected); }
-	.ship-stage-head:focus-visible { outline-offset: -3px; }
+	.ship-toggle:focus-visible { outline-offset: 2px; }
 	.material-row + .material-row { border-top: 1px solid var(--divider); }
 </style>

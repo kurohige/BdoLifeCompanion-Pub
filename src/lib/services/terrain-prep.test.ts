@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { MapTerrainInfo } from "$lib/models/world-map";
 import {
 	HEIGHT_SCALE,
+	MAX_LAKE_SAMPLES,
 	fillLakeHoles,
 	prepareTerrain,
 	rampGapEdges,
@@ -70,6 +71,20 @@ describe("sea clamp and height scale", () => {
 });
 
 describe("fillLakeHoles", () => {
+	it.each([MAX_LAKE_SAMPLES - 1, MAX_LAKE_SAMPLES, MAX_LAKE_SAMPLES + 1])(
+		"only fills a fully enclosed hole of %i samples if it fits the limit",
+		(size) => {
+			const width = size + 2;
+			const data = new Uint16Array(width * 3).fill(500);
+			data.fill(NT, width + 1, width + 1 + size);
+			const result = fillLakeHoles(data, width, 3, NT, SEA);
+			const filled = size <= MAX_LAKE_SAMPLES;
+			expect(result.holes).toBe(filled ? 1 : 0);
+			expect(result.samples).toBe(filled ? size : 0);
+			expect(result.data.slice(width + 1, width + 1 + size)).toEqual(new Uint16Array(size).fill(filled ? 500 : NT));
+		},
+	);
+
 	it("fills a hole inside land flat at the lowest height of its rim", () => {
 		const g = grid([
 			[500, 500, 500, 500, 500, 500],

@@ -1,5 +1,8 @@
 <script lang="ts">
+	import ItemDetailButton from "./ItemDetailButton.svelte";
 	import QuantityInput from "./ui/QuantityInput.svelte";
+	import { openItemPanel } from "$lib/stores/item-info";
+
 	import {
 		barterItemsStore,
 		barterInventoryStore,
@@ -9,9 +12,24 @@
 	} from "$lib/stores";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatNumber } from "$lib/utils/format";
-	import { TIER_COLORS, type BarterTier } from "$lib/models/bartering";
+	import { TIER_COLORS, type BarterTier, type BarterItemDef, type BarterItemsData, type LandGoodsData } from "$lib/models/bartering";
 	import { m } from "$lib/paraglide/messages";
 	import { itemsText } from "$lib/utils/count-labels";
+
+	async function loadLandGoods(): Promise<LandGoodsData> {
+		const response = await fetch("/data/bartering/land-goods.json");
+		if (!response.ok) throw new Error(String(response.status));
+		return response.json();
+	}
+	let landGoods = $state<Promise<LandGoodsData>>();
+	function goodsNote(item: BarterItemDef, data: BarterItemsData) {
+		const props = data.tierProperties[String(item.tier)];
+		const silver = item.greatOcean ? data.t5GreatOceanNpcSellPrice : props.npcSellPrice;
+		const values = { tier: item.tier, weight: formatNumber(props.weight) };
+		return silver > 0
+			? m.bartering_goods_detail({ ...values, silver: formatNumber(silver) })
+			: m.bartering_goods_no_sale(values);
+	}
 
 	// label is a thunk so it re-translates when locale changes
 	const TIERS = ([7, 6, 5, 4, 3, 2, 1] as const).map((tier) => ({
@@ -99,6 +117,32 @@
 		</div>
 	</div>
 
+	<details class="paper-card overflow-hidden" ontoggle={(e) => { if (e.currentTarget.open) landGoods ??= loadLandGoods(); }}>
+		<summary class="px-3 py-2 text-fs-body font-headline font-bold cursor-pointer">{m.bartering_land_goods()}</summary>
+		{#if landGoods}
+			{#await landGoods}
+				<p class="px-3 py-2 text-fs-meta" role="status">{m.chrome_loading()}</p>
+			{:then data}
+				{#each data.items as good (good.id)}
+					{@const note = m.bartering_land_amounts({ one: formatNumber(good.amountPer1), ten: formatNumber(good.amountPer10) })}
+					<button
+						type="button"
+						class="stock-row w-full flex flex-wrap items-center justify-between gap-x-3 px-3 py-1.5 text-left"
+						aria-label={m.item_panel_open({ name: good.name })}
+						onclick={(e) => openItemPanel(good.currentName ?? good.name, e.currentTarget, {
+							detail: { note: good.currentName ? `${good.name} · ${note}` : note },
+						})}
+					>
+						<span class="text-fs-body text-foreground">{good.name}</span>
+						<span class="text-fs-meta text-muted-foreground">{note}</span>
+					</button>
+				{/each}
+			{:catch}
+				<button type="button" class="paper-input px-3 py-2" onclick={() => landGoods = loadLandGoods()}>{m.chrome_guard_retry()}</button>
+			{/await}
+		{/if}
+	</details>
+
 	<!-- Tier Sections -->
 	{#if $barterItemsStore}
 		{#each TIERS as { tier, label, color, border }}
@@ -130,9 +174,7 @@
 						{#each items as item (item.id)}
 							{@const qty = $barterInventoryStore.items[item.id] ?? 0}
 							<div class="stock-row flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1.5 border-l-2 {border} hover:bg-white/[0.02] transition-colors">
-								{#if item.image}
-									<img src="/{item.image}" alt={item.name} class="w-8 h-8 shrink-0 rounded icon-frame" />
-								{/if}
+								<ItemDetailButton name={item.name} image={item.image} note={goodsNote(item, $barterItemsStore)} />
 								<span class="text-fs-body text-foreground flex-1 min-w-[9rem]">{item.name}</span>
 								<div class="flex items-center gap-2 ml-auto max-w-full">
 									<button

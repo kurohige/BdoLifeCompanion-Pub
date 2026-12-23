@@ -181,6 +181,7 @@ export function parseCostLine(text: string): { building: number[]; total: number
  * Parse one region tab. `rename` maps a sheet item or material name to the game's name.
  * `dangling` collects amounts that have no material name beside them (a sheet typo): they
  * are skipped here and reported by the import, never silently.
+ * `corrections` records owner-verified sheet corrections applied to the parsed rows.
  */
 export function parseFurnitureTab(
 	tab: string,
@@ -188,6 +189,7 @@ export function parseFurnitureTab(
 	csv: string,
 	rename: (name: string) => string = (n) => n,
 	dangling: string[] = [],
+	corrections: string[] = [],
 ): SheetSection[] {
 	const rows = parseCsv(csv);
 	const sections: SheetSection[] = [];
@@ -266,7 +268,14 @@ export function parseFurnitureTab(
 				continue;
 			}
 			if (!/^\d+$/.test(amountText) || Number(amountText) <= 0) fail(line, `"${item}": material "${name}" has no valid amount ("${amountText}")`);
-			materials.push({ name: rename(name), amount: Number(amountText) });
+			const amount = Number(amountText);
+			// The owner checked the fourth slot in game on 2026-12-23.
+			if (item === "Bandless Coral Carpet" && i === 12 && name === "Flax Fabric" && amount === 30) {
+				materials.push({ name: "Flax Thread", amount });
+				corrections.push(`${tab} line ${line}: ${item}, material 4: 30 Flax Fabric → 30 Flax Thread (verified in game on 2026-12-23).`);
+			} else {
+				materials.push({ name: rename(name), amount });
+			}
 		}
 		if (materials.length === 0) fail(line, `"${item}" has no materials`);
 		level!.rows.push({ item, materials, line });

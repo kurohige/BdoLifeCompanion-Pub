@@ -282,63 +282,80 @@ export async function exportInventoryToCSV(): Promise<boolean> {
 /**
  * Import inventory from CSV file
  */
-export async function importInventoryFromCSV(merge: boolean = false): Promise<boolean> {
+export async function importInventoryFromCSV(merge = false): Promise<{
+	applied: boolean;
+	unreadableRows: number[];
+	caseClashRows: number[];
+} | null> {
 	try {
 		const filePath = await open({
 			filters: [{ name: "CSV Files", extensions: ["csv"] }],
 			multiple: false,
 		});
 
-		if (!filePath || Array.isArray(filePath)) return false;
+		if (!filePath || Array.isArray(filePath)) return null;
 
 		const content = await readTextFile(filePath);
-		const lines = content.split(/\r?\n/).filter(line => line.trim());
+		const lines = content.split(/\r?\n/);
+		const firstRow = lines.findIndex(line => line.trim());
+		const hasHeader = /^(?:"item(?:id)?"|item(?:id)?)\s*,\s*(?:"quantity"|quantity)$/i.test(lines[firstRow]?.trim() ?? "");
+		const unreadableRows: number[] = [];
+		const spellings = new Map<string, { names: Set<string>; rows: number[] }>();
 
-		// Skip header if present
-		const startIndex = lines[0]?.toLowerCase().includes("item") ? 1 : 0;
+		const rows: { itemId: string; quantity: number }[] = [];
 
-		const mergedKeys = new Set<string>();
-		const newInventory = merge ? new Map(get(inventoryStore)) : new Map<string, number>();
-
-		for (let i = startIndex; i < lines.length; i++) {
+		for (let i = hasHeader ? firstRow + 1 : 0; i < lines.length; i++) {
 			const line = lines[i].trim();
 			if (!line) continue;
 
-			// Parse CSV line (handle quoted values)
-			let itemId: string;
-			let quantity: number;
+			// Inventory exports contain one item and one integer quantity per line.
+			const match = /^(?:"((?:[^"]|"")*)"|([^",]*)),\s*(?:"([+-]?\d+)"|([+-]?\d+))\s*$/.exec(line);
+			const itemId = (match?.[1]?.replace(/""/g, '"') ?? match?.[2] ?? "").trim();
+			if (!itemId || !match) {
+				unreadableRows.push(i + 1);
+				continue;
+			}
+			const quantity = Number(match[3] ?? match[4]);
+			if (quantity <= 0) continue;
 
-			if (line.startsWith('"')) {
-				// Quoted item name
-				const endQuote = line.indexOf('",', 1);
-				if (endQuote === -1) continue;
-				itemId = line.slice(1, endQuote).replace(/""/g, '"');
-				quantity = parseInt(line.slice(endQuote + 2), 10);
+			const spelling = itemId.toLowerCase();
+			const group = spellings.get(spelling);
+			if (group) {
+				group.names.add(itemId);
+				group.rows.push(i + 1);
 			} else {
-				// Simple case
-				const parts = line.split(",");
-				if (parts.length < 2) continue;
-				itemId = parts[0].trim();
-				quantity = parseInt(parts[1].trim(), 10);
+				spellings.set(spelling, { names: new Set([itemId]), rows: [i + 1] });
 			}
 
-			if (itemId && !isNaN(quantity) && quantity > 0) {
-				const key = stockKey(itemId, get(itemKeysStore), newInventory);
-				// An old-name or id row and the item's own row add together even when replacing.
-				if (key !== inventoryKey(itemId)) mergedKeys.add(key);
-				if (merge || mergedKeys.has(key)) {
-					newInventory.set(key, clampSavedInt((newInventory.get(key) ?? 0) + quantity));
-				} else {
-					newInventory.set(key, clampSavedInt(quantity));
-				}
+			rows.push({ itemId, quantity });
+		}
+
+		const mergedKeys = new Set<string>();
+		const newInventory = merge ? new Map(get(inventoryStore)) : new Map<string, number>();
+		for (const { itemId, quantity } of rows) {
+			const normalized = inventoryKey(itemId);
+			const key = stockKey(itemId, get(itemKeysStore), newInventory);
+			// An old-name or id row and the item's own row add together even when replacing.
+			if (key !== normalized || spellings.get(itemId.toLowerCase())!.names.size > 1) mergedKeys.add(key);
+			if (merge || mergedKeys.has(key)) {
+				newInventory.set(key, clampSavedInt((newInventory.get(key) ?? 0) + quantity));
+			} else {
+				newInventory.set(key, clampSavedInt(quantity));
 			}
 		}
 
-		inventoryStore.set(newInventory);
-		debouncedSave();
-		return true;
+		const applied = spellings.size > 0 || unreadableRows.length === 0;
+		if (applied) {
+			inventoryStore.set(newInventory);
+			debouncedSave();
+		}
+		const caseClashRows = [...spellings.values()]
+			.filter(group => group.names.size > 1)
+			.flatMap(group => group.rows)
+			.sort((a, b) => a - b);
+		return { applied, unreadableRows, caseClashRows };
 	} catch (error) {
 		console.error("Failed to import inventory:", error);
-		return false;
+		return null;
 	}
 }

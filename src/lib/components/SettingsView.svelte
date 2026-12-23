@@ -37,6 +37,8 @@
 	import { clearAllData, dismissClearFailure } from "$lib/services/clear-data";
 	import { invoke } from "@tauri-apps/api/core";
 	import { appVersionStore, settingsTabStore } from "$lib/stores";
+	import { catalogsStore } from "$lib/stores/recipes";
+	import { countAvailableFavorites } from "$lib/services/available-favorites";
 	import { settingsFocusFieldStore } from "$lib/stores/ui-state";
 	import { toastStackHeightStore } from "$lib/stores/toast";
 	import { tick } from "svelte";
@@ -62,6 +64,14 @@
 
 	let { resolvedTheme }: { resolvedTheme: ResolvedTheme } = $props();
 	const validMarket = $derived(isMarketRegion($settingsStore.market_region));
+	const availableRecipeIds = $derived.by(() => {
+		const ids = new Set<string>();
+		for (const catalog of $catalogsStore.values()) {
+			for (const recipe of catalog.recipes) ids.add(recipe.id);
+		}
+		return ids;
+	});
+	const availableFavoritesCount = $derived(countAvailableFavorites($settingsStore.favorites, availableRecipeIds));
 	const marketLabels = {
 		NA: m.settings_game_region_na,
 		EU: m.settings_game_region_eu,
@@ -914,7 +924,7 @@
 				<!-- Statistics -->
 				<div class="data-stats grid grid-cols-2 gap-1.5">
 					<div class="bg-secondary rounded p-1 text-center">
-						<p class="text-fs-body font-bold text-primary">{$settingsStore.favorites.length}</p>
+						<p class="text-fs-body font-bold text-primary">{availableFavoritesCount}</p>
 						<p class="text-fs-meta text-muted-foreground">{m.settings_data_favorites()}</p>
 					</div>
 					<div class="bg-secondary rounded p-1 text-center">

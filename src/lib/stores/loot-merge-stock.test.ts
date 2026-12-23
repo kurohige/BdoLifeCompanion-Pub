@@ -208,7 +208,7 @@ describe("stock an older version saved under loot ids", () => {
 	it("a CSV file adds an id row to the item's own row, in either order", async () => {
 		vi.mocked(open).mockResolvedValue("x.csv" as never);
 		vi.mocked(readTextFile).mockResolvedValue("Item,Quantity\nwolf_blood,3\nWolf Blood,4\nTrace of Nature,1\ntrace_of_nature,2\nfishers_elixir,5\n");
-		expect(await importInventoryFromCSV(false)).toBe(true);
+		expect((await importInventoryFromCSV(false))?.applied).toBe(true);
 		expect(stock()).toEqual({ "wolf blood": 7, "trace of nature": 3, fishers_elixir: 5 });
 	});
 });

@@ -48,6 +48,20 @@ describe("a slot an alternative covers", () => {
 		expect(isSlotShort(BEER.ingredients[0], BEER, stock)).toBe(false);
 	});
 
+	it("counts whole batches by ingredient without pooling partial stacks", () => {
+		const r = recipe([BEER.ingredients[0]]);
+		expect(calculateCanCraft(r, inv({ wheat: 2, corn: 3 }))).toBe(0);
+		expect(calculateCanCraft(r, inv({ wheat: 7, corn: 8, starch: 4 }))).toBe(2);
+		expect(calculateCanCraft(r, inv({ wheat: 7, corn: 8, starch: 5 }))).toBe(3);
+	});
+
+	it("counts each physical stock once even if alternatives repeat under another case", () => {
+		const r = recipe([{ itemId: "A", amount: 4, alternatives: [
+			{ itemId: "a", amount: 4 }, { itemId: "B", amount: 2 }, { itemId: "b", amount: 2 },
+		] }]);
+		expect(calculateCanCraft(r, inv({ a: 6, b: 3 }))).toBe(2);
+	});
+
 	it("stays short when nothing covers it", () => {
 		const partial = inv({ wheat: 3, "mineral water": 30, "leavening agent": 8 });
 		expect(calculateCanCraft(BEER, partial)).toBe(0);

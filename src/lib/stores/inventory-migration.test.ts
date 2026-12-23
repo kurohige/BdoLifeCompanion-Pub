@@ -92,11 +92,36 @@ describe("inventory rename migration", () => {
 	it("sums an old-name row from a CSV import onto the new name", async () => {
 		vi.mocked(open).mockResolvedValue("x.csv" as never);
 		vi.mocked(readTextFile).mockResolvedValue('Item,Quantity\n"Khalk\'s Elixir",3\nPerfume of Khalk,4\nImperfect Alchemy Stone,2\n');
-		expect(await importInventoryFromCSV(false)).toBe(true);
+		expect(await importInventoryFromCSV(false)).toEqual({ applied: true, unreadableRows: [], caseClashRows: [] });
 		const inv = get(inventoryStore);
 		expect(inv.get("perfume of khalk")).toBe(7);
 		expect(inv.get("imperfect alchemy stone of destruction")).toBe(2);
 		expect(inv.has("khalk's elixir")).toBe(false);
+	});
+
+	it("reports original CSV lines skipped or sharing capitalization", async () => {
+		vi.mocked(open).mockResolvedValue("x.csv");
+		vi.mocked(readTextFile).mockResolvedValue(
+			'\nItem,Quantity\nBeer,2\n\nBad,3x\nbeer,5\n"broken,3\nSalt,"4\n"Item, ""Special""","6"\n',
+		);
+		expect(await importInventoryFromCSV()).toEqual({
+			applied: true,
+			unreadableRows: [5, 7, 8],
+			caseClashRows: [3, 6],
+		});
+		expect([...get(inventoryStore)]).toEqual([["beer", 7], ['item, "special"', 6]]);
+	});
+
+	it.each([
+		["Item,Quantity\nBeer,broken", 2],
+		['"Item,Quantity', 1],
+		['Item,Quantity"', 1],
+	] as const)("keeps existing stock when replacement is unreadable: %s", async (csv, line) => {
+		vi.mocked(open).mockResolvedValue("x.csv");
+		vi.mocked(readTextFile).mockResolvedValue(csv);
+		inventoryStore.set(new Map([["beer", 7]]));
+		expect(await importInventoryFromCSV()).toEqual({ applied: false, unreadableRows: [line], caseClashRows: [] });
+		expect([...get(inventoryStore)]).toEqual([["beer", 7]]);
 	});
 });
 

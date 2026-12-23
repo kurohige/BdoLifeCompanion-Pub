@@ -8,8 +8,10 @@ import {
 	directUsedInCount,
 	gcd,
 	imageCandidates,
+	ingredientGroupsFor,
 	obtainFor,
 	replacementGroupsFor,
+	replacementRowsFor,
 	showDropsFor,
 	usageFor,
 	type CatalogInput,
@@ -159,7 +161,7 @@ describe("can be replaced by", () => {
 		expect(usageFor(index, "Blood 2").replaceableBy).toEqual([]);
 	});
 
-	it("keeps two ratios of the same name as two rows", () => {
+	it("keeps each ratio and count within one row for the same substitute", () => {
 		const idx = buildItemIndex(
 			input({
 				catalogs: [
@@ -168,15 +170,15 @@ describe("can be replaced by", () => {
 						recipes: [
 							r("a", "A", [{ itemId: "Old", amount: 6, alternatives: [{ itemId: "New", amount: 2 }] }]),
 							r("b", "B", [{ itemId: "Old", amount: 6, alternatives: [{ itemId: "New", amount: 6 }] }]),
+							r("c", "C", [{ itemId: "Old", amount: 3, alternatives: [{ itemId: "NEW", amount: 1 }] }]),
 						],
 					},
 				],
 			}),
 		);
-		// Same name: the smaller ratio (1 for every 3) sorts first.
-		expect(usageFor(idx, "Old").replaceableBy.map((x) => [x.amount, x.per])).toEqual([
-			[1, 3],
-			[1, 1],
+		const rows = replacementRowsFor(usageFor(idx, "Old").replaceableBy);
+		expect(rows.map(({ key, name, ratios }) => [key, name, ratios.map(({ amount, per, recipes }) => [amount, per, recipes])])).toEqual([
+			["new", "New", [[1, 3, 2], [1, 1, 1]]],
 		]);
 	});
 
@@ -184,6 +186,27 @@ describe("can be replaced by", () => {
 		expect(gcd(12, 36)).toBe(12);
 		expect(gcd(24, 72)).toBe(24);
 		expect(gcd(5, 3)).toBe(1);
+	});
+});
+
+describe("ingredient groups on recipe outputs", () => {
+	it("takes each choice's amount from that slot, preferring explicit choices over suggestions", () => {
+		const index = buildItemIndex(input({
+			catalogs: [{ category: "cooking", recipes: [
+				r("bread", "Bread", [
+					{ itemId: "Starch", amount: 5, alternatives: [{ itemId: "Potato", amount: 2 }] },
+					{ itemId: "Blood 2", amount: 3, alternatives: [{ itemId: "Deer Blood", amount: 0 }] },
+					{ itemId: "Mineral Water", amount: 1 },
+				]),
+			] }],
+		}));
+		const groups = ingredientGroupsFor(index, usageFor(index, "Bread").madeBy);
+		expect(groups.map(({ group, amount, choices }) => [group.label, amount, choices])).toEqual([
+			["Starch", 5, [{ key: "potato", name: "Potato", amount: 2 }]],
+			["Blood 2", 3, index.groups.get("blood 2")?.members],
+		]);
+		expect(groups[1].choices.every((choice) => choice.amount === undefined)).toBe(true);
+		expect(ingredientGroupsFor(index, usageFor(index, "Mineral Water").madeBy)).toEqual([]);
 	});
 });
 
@@ -290,6 +313,15 @@ describe("the real recipe data", () => {
 		hunting: readJson("hunting/huntingspots.json"),
 	});
 
+	it("shows one Purified Water row with all five real ratios and their recipe counts", () => {
+		const rows = replacementRowsFor(usageFor(index, "Mineral Water").replaceableBy);
+		const water = rows.filter((row) => row.key === "purified water");
+		expect(water).toHaveLength(1);
+		expect(water[0].ratios.map(({ amount, per, recipes }) => [amount, per, recipes])).toEqual([
+			[1, 3, 3], [2, 5, 1], [3, 7, 1], [1, 2, 10], [1, 1, 1],
+		]);
+	});
+
 	it("matches the old usedInCounts for every recipe output", () => {
 		const old = new Map<string, number>();
 		for (const c of catalogs) for (const rec of c.recipes) for (const ing of rec.ingredients) {
@@ -309,6 +341,11 @@ describe("the real recipe data", () => {
 		const beer = usageFor(index, "Beer");
 		expect(beer.madeBy?.category).toBe("cooking");
 		expect(index.groups.get("starch")?.members.map((m) => m.name)).toEqual(["Potato", "Corn", "Barley", "Sweet Potato", "Wheat"]);
+		const [starch] = ingredientGroupsFor(index, beer.madeBy);
+		expect(starch.amount).toBe(5);
+		expect(starch.choices.map(({ name, amount }) => [name, amount])).toEqual([
+			["Potato", 5], ["Corn", 5], ["Barley", 5], ["Sweet Potato", 5], ["Wheat", 5],
+		]);
 		const potato = usageFor(index, "Potato");
 		expect(potato.usedIn.find((e) => e.name === "Beer")?.asAlternativeFor).toBe("Starch");
 		expect(potato.gathered).toBe(true);
@@ -321,6 +358,18 @@ describe("the real recipe data", () => {
 		expect(w.memberOf).toContain("blood 2");
 		expect(w.dropsAt.length).toBeGreaterThan(0);
 		expect(w.usedIn.every((e) => e.asAlternativeFor === "Blood 2")).toBe(true);
+	});
+
+	it("uses the potion's explicit acquisition text over the generic gathering label", () => {
+		const potion = usageFor(index, "MP Potion (Small)");
+		expect(obtainFor(potion)).toEqual({ kind: "gathered" });
+		for (const lang of ["en", "es"]) {
+			const obtain = readJson(`items/text.${lang}.json`)[520].obtain;
+			expect(obtain).toBeTruthy();
+			expect(obtainFor(potion, obtain)).toBeNull();
+		}
+		expect(imageCandidates(index, potion.name)).toContain("gathering/items/mp_potion_small.png");
+		expect(obtainFor(usageFor(index, "Potato"), "Example obtain text")).toEqual({ kind: "gathered" });
 	});
 
 	it("never produces a ratio with a zero side, or a group among its own replacements", () => {

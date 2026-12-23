@@ -652,7 +652,7 @@
 			<!-- Main Content Area -->
 			<main class="flex-1 flex overflow-hidden min-w-0 relative" bind:clientWidth={mainWidth}>
 				<!-- Scrollable content — top row is the status strip (boss row), per spec 5a -->
-				<div class="flex-1 overflow-auto flex flex-col min-h-0 min-w-0">
+				<div class="flex-1 overflow-auto flex flex-col min-h-0 min-w-0" class:crafting-scroll={activeTab === "crafting"}>
 					{#if loading}
 						<div class="shell-loading text-center py-8" role="status">
 							<p class="timer-accent text-fs-body">{m.chrome_loading()}</p>
@@ -775,6 +775,7 @@
 <ToastContainer />
 
 <style>
+	.crafting-scroll { container-type: size; }
 	.click-through-border {
 		border: 2px solid hsl(var(--accent) / 0.6);
 		animation: click-through-pulse 1.5s ease-in-out infinite;

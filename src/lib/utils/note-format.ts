@@ -8,6 +8,43 @@
 import { m } from "$lib/paraglide/messages";
 import type { Note } from "$lib/models/notes";
 
+const DAY_MS = 86_400_000;
+
+function localFormatter(options: Intl.DateTimeFormatOptions) {
+	const byLocale = new Map<string | undefined, Intl.DateTimeFormat>();
+	return (localAsUtc: number, locale?: string): string => {
+		if (Number.isNaN(localAsUtc)) return "Invalid Date";
+		let formatter = byLocale.get(locale);
+		if (!formatter) {
+			formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
+			if (byLocale.size >= 8) byLocale.clear();
+			byLocale.set(locale, formatter);
+		}
+		return formatter.format(localAsUtc);
+	};
+}
+
+const formatClock = localFormatter({ hour: "2-digit", minute: "2-digit", hour12: false });
+const formatWeekday = localFormatter({ weekday: "short" });
+
+/** Project fresh local fields into UTC so cached formatters don't hold a system zone. */
+function localAsUtc(ms: number): number {
+	const local = new Date(ms);
+	const utc = new Date(0);
+	utc.setUTCFullYear(local.getFullYear(), local.getMonth(), local.getDate());
+	return utc.setUTCHours(local.getHours(), local.getMinutes());
+}
+
+function calendarDaysBetween(localWhen: number, localNow: number): number {
+	return Math.floor(localWhen / DAY_MS) - Math.floor(localNow / DAY_MS);
+}
+
+export function reminderDay(when: number, now: number): "today" | "tomorrow" | "date" {
+	const days = calendarDaysBetween(localAsUtc(when), localAsUtc(now));
+	if (days === 0) return "today";
+	if (days === 1) return "tomorrow";
+	return "date";
+}
 
 export interface DueChip {
 	text: string;
@@ -22,11 +59,7 @@ export function dueChip(note: Note, now: number, locale?: string): DueChip | nul
 	if (note.when == null) return null;
 	const diff = note.when - now;
 	if (diff <= 0) {
-		const t = new Date(note.when).toLocaleTimeString(locale, {
-			hour: "2-digit",
-			minute: "2-digit",
-			hour12: false,
-		});
+		const t = formatClock(localAsUtc(note.when), locale);
 		return { text: m.scratchpad_was_due({ time: t }), overdue: true };
 	}
 	// Far off (owner, 2026-12-13): a clock time reads better than "in 13h 31m".
@@ -43,11 +76,12 @@ export const FAR_DUE_MS = 6 * 3_600_000;
 
 /** "at 18:30" today, "tomorrow 09:00", else "Mon 09:00" (weekday in the app's locale). */
 export function farDueText(when: number, now: number, locale?: string): string {
-	const time = new Date(when).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
-	const days = Math.round((startOfLocalDay(when) - startOfLocalDay(now)) / 86_400_000);
+	const localWhen = localAsUtc(when);
+	const time = formatClock(localWhen, locale);
+	const days = calendarDaysBetween(localWhen, localAsUtc(now));
 	if (days <= 0) return m.scratchpad_due_at({ time });
 	if (days === 1) return m.scratchpad_due_tomorrow({ time });
-	const day = new Date(when).toLocaleDateString(locale ?? "en", { weekday: "short" });
+	const day = formatWeekday(localWhen, locale ?? "en");
 	return m.scratchpad_due_on({ day, time });
 }
 

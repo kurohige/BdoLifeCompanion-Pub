@@ -5,12 +5,19 @@
 
 import type { ProcessingMethod, RecipeCategory } from "./recipe.js";
 
+/** Physical items reserved for whole batches, separate from editable direct stock. */
+export interface PlannedSubstitute {
+	name: string;
+	quantity: number;
+}
+
 /** Recursive dependency tree node */
 export interface PlannerNode {
 	id: string;
 	name: string;
 	/** The item name its stock is read and written under. Never the id: a recipe's id can mean another item. */
 	stockName: string;
+	substitutes?: PlannedSubstitute[];
 	image?: string;
 	category?: RecipeCategory;
 	quantityNeeded: number;
@@ -32,6 +39,7 @@ export interface StepIngredient {
 	name: string;
 	/** See PlannerNode.stockName. */
 	stockName: string;
+	substitutes?: PlannedSubstitute[];
 	amount: number;
 	totalAmount: number;
 }
@@ -57,6 +65,7 @@ export interface ShoppingListItem {
 	name: string;
 	/** See PlannerNode.stockName. */
 	stockName: string;
+	substitutes?: PlannedSubstitute[];
 	image?: string;
 	quantityNeeded: number;
 	inventoryQuantity: number;

@@ -53,6 +53,34 @@ describe("buildPlan", () => {
 		const plan = buildPlan({ ...base, scope: "crafting" });
 		expect(new Set(plan.requests.map((r) => r.tier))).toEqual(new Set<Tier>(["crafting"]));
 		expect(plan.requests).toHaveLength(8);
+		expect(plan.outOfScopeIds).toEqual([]);
+	});
+
+	it("reports pending explicit ids excluded by scope, including a partial match", () => {
+		const input = { ...base, only: new Set([2, 4, 5]) };
+		const crafting = buildPlan({ ...input, scope: "crafting" });
+		expect(crafting.requests.map((r) => r.id)).toEqual([2, 2]);
+		expect(crafting.outOfScopeIds).toEqual([4, 5]);
+		expect(buildPlan(input).outOfScopeIds).toEqual([]);
+	});
+
+	it("ignores cached or fulfilled ids and pending requests in unselected languages", () => {
+		const plan = buildPlan({
+			...base,
+			scope: "crafting",
+			langs: ["us"],
+			only: new Set([3, 4, 5]),
+			cached: { us: new Set([3]), es: new Set() },
+			haveText: { us: new Set([4, 5]), es: new Set() },
+		});
+		expect(plan.requests).toEqual([]);
+		expect(plan.outOfScopeIds).toEqual([]);
+	});
+
+	it("ignores explicit crafting ids omitted by the limit alone", () => {
+		const plan = buildPlan({ ...base, scope: "crafting", langs: ["us"], only: new Set([1, 2]), limit: 1 });
+		expect(plan.requests.map((r) => r.id)).toEqual([1]);
+		expect(plan.outOfScopeIds).toEqual([]);
 	});
 
 	it("skips ids that already have English text but still wants them in Spanish", () => {

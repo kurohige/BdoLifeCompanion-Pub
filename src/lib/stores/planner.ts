@@ -9,9 +9,11 @@ import { writable, derived, get } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
 import { loadFile } from "$lib/services/disk-wait";
 import { toPositiveInt } from "$lib/utils/quantity";
-import type { Recipe, RecipeCategory } from "$lib/models/recipe.js";
+import { stockAlternatives } from "$lib/services/recipe-stock";
+import type { IngredientRef, Recipe, RecipeCategory } from "$lib/models/recipe.js";
 import type {
 	PlannerNode,
+	PlannedSubstitute,
 	CraftingStep,
 	ShoppingListItem,
 	CraftingPlan,
@@ -92,6 +94,51 @@ function takeHeld(
 	const taken = Math.max(0, Math.min(wanted, left));
 	remaining.set(key, left - taken);
 	return taken;
+}
+
+/**
+ * Reserve only complete alternative batches, after accounting for whole batches
+ * the listed stock can cover. takeHeld then applies direct stock (including a
+ * partial amount) to the remaining demand. Never change the inventory itself.
+ */
+function reserveSubstitutes(
+	ingredient: IngredientRef,
+	stockName: string,
+	crafts: number,
+	inventory: Map<string, number>,
+	remaining: Map<string, number>,
+): { covered: number; substitutes?: PlannedSubstitute[] } {
+	if (!ingredient.alternatives?.length || crafts <= 0 || ingredient.amount <= 0) return { covered: 0 };
+	const available = (key: string) => remaining.get(key) ?? inventory.get(key) ?? 0;
+	const primary = inventoryKey(stockName);
+	let needed = crafts - Math.floor(available(primary) / ingredient.amount);
+	if (needed <= 0) return { covered: 0 };
+
+	let covered = 0;
+	const substitutes: PlannedSubstitute[] = [];
+	for (const item of stockAlternatives(ingredient)) {
+		const key = inventoryKey(item.itemId);
+		if (key === primary) continue;
+		const batches = Math.min(needed, Math.floor(available(key) / item.amount));
+		if (batches <= 0) continue;
+		const quantity = batches * item.amount;
+		remaining.set(key, available(key) - quantity);
+		substitutes.push({ name: item.itemId, quantity });
+		covered += batches * ingredient.amount;
+		needed -= batches;
+		if (needed === 0) break;
+	}
+	return substitutes.length ? { covered, substitutes } : { covered: 0 };
+}
+
+/** A repeated leaf or step can use the same substitute on several branches. */
+function mergeSubstitutes(target: { substitutes?: PlannedSubstitute[] }, child: PlannerNode): void {
+	for (const item of child.substitutes ?? []) {
+		const list = (target.substitutes ??= []);
+		const existing = list.find((other) => inventoryKey(other.name) === inventoryKey(item.name));
+		if (existing) existing.quantity += item.quantity;
+		else list.push({ ...item });
+	}
 }
 
 /** Find item display info (name + image) across all catalogs */
@@ -194,6 +241,7 @@ function resolveTree(
 	remaining: Map<string, number>,
 	includeProcessing = true,
 	pool: Map<string, { demand: number; crafts: number }> = new Map(),
+	covered = 0,
 ): PlannerNode {
 	// Circular dependency detection
 	if (visited.has(recipe.id)) {
@@ -206,7 +254,7 @@ function resolveTree(
 			quantityNeeded: quantity,
 			quantityPerCraft: 0,
 			inventoryQuantity: getHeldQuantity(recipe.name, inventory),
-			deficit: quantity - takeHeld(recipe.name, quantity, inventory, remaining),
+			deficit: quantity - covered - takeHeld(recipe.name, quantity - covered, inventory, remaining),
 			isLeaf: true,
 			isRecipe: false,
 			children: [],
@@ -218,7 +266,7 @@ function resolveTree(
 	const entry = lookupRecipe(recipe.id, index);
 	const category = entry?.category;
 	const inventoryQty = getHeldQuantity(recipe.name, inventory);
-	const taken = takeHeld(recipe.name, quantity, inventory, remaining);
+	const taken = covered + takeHeld(recipe.name, quantity - covered, inventory, remaining);
 
 	// Cascading deduction: if we have some of this recipe, reduce child quantities
 	const effectiveQuantity = inventoryAware ? quantity - taken : quantity;
@@ -256,10 +304,14 @@ function resolveTree(
 		// ingredient "X" resolves. An ingredient that resolves to the recipe being
 		// expanded is the plain item to obtain, not a cycle: fall through to a leaf.
 		// Real multi-step cycles (A -> B -> A) still trip the visited guard above.
-		if (childEntry && childEntry.recipe.id !== recipe.id) {
+		const subrecipe = childEntry && childEntry.recipe.id !== recipe.id ? childEntry : undefined;
+		const { covered, substitutes } = inventoryAware
+			? reserveSubstitutes(ingredient, subrecipe?.recipe.name ?? ingredient.itemId, crafts, inventory, remaining)
+			: { covered: 0 };
+		if (subrecipe) {
 			// Craftable recipe — recurse
 			const child = resolveTree(
-				childEntry.recipe,
+				subrecipe.recipe,
 				childQuantity,
 				index,
 				catalogs,
@@ -269,14 +321,16 @@ function resolveTree(
 				remaining,
 				includeProcessing,
 				pool,
+				covered,
 			);
+			if (substitutes) child.substitutes = substitutes;
 			child.quantityPerCraft = ingredient.amount;
 			children.push(child);
 		} else {
 			// Leaf node — raw material
 			const itemInfo = findItemInfo(ingredient.itemId, catalogs);
 			const leafInvQty = getHeldQuantity(ingredient.itemId, inventory);
-			const leafTaken = takeHeld(ingredient.itemId, childQuantity, inventory, remaining);
+			const leafTaken = takeHeld(ingredient.itemId, childQuantity - covered, inventory, remaining);
 
 			children.push({
 				id: ingredient.itemId,
@@ -286,7 +340,8 @@ function resolveTree(
 				quantityNeeded: childQuantity,
 				quantityPerCraft: ingredient.amount,
 				inventoryQuantity: leafInvQty,
-				deficit: childQuantity - leafTaken,
+				deficit: childQuantity - covered - leafTaken,
+				...(substitutes && { substitutes }),
 				isLeaf: true,
 				isRecipe: false,
 				children: [],
@@ -325,15 +380,15 @@ function aggregateLeaves(
 		const existing = result.get(key);
 		if (existing) {
 			existing.quantityNeeded += node.quantityNeeded;
-			existing.deficit = Math.max(
-				0,
-				existing.quantityNeeded - existing.inventoryQuantity,
-			);
+			// The tree has already allocated held stock across recipe nodes and leaves.
+			existing.deficit += node.deficit;
+			mergeSubstitutes(existing, node);
 		} else {
 			result.set(key, {
 				itemId: node.id,
 				name: node.name,
 				stockName: node.stockName,
+				...(node.substitutes && { substitutes: node.substitutes.map((item) => ({ ...item })) }),
 				image: node.image,
 				quantityNeeded: node.quantityNeeded,
 				inventoryQuantity: node.inventoryQuantity,
@@ -370,27 +425,26 @@ function computeDepths(
 function collectSteps(
 	node: PlannerNode,
 	result: Map<string, CraftingStep>,
+	inventoryAware: boolean,
 ): void {
 	if (!node.isRecipe) return;
 
 	// Collect children first (deeper levels)
 	for (const child of node.children) {
-		collectSteps(child, result);
+		collectSteps(child, result, inventoryAware);
 	}
 
+	const quantity = inventoryAware ? node.deficit : node.quantityNeeded;
 	const key = node.id.toLowerCase();
 	const existing = result.get(key);
 	if (existing) {
 		// Same recipe in multiple branches — aggregate quantities
-		existing.quantity += node.quantityNeeded;
+		existing.quantity += quantity;
 		if (node.crafts !== undefined) existing.crafts = (existing.crafts ?? 0) + node.crafts;
-		for (const ing of existing.ingredients) {
-			const matchChild = node.children.find(
-				(c) => c.id.toLowerCase() === ing.itemId.toLowerCase(),
-			);
-			if (matchChild) {
-				ing.totalAmount += matchChild.quantityNeeded;
-			}
+		// Tree expansion preserves the recipe's ingredient order, including repeated slots.
+		for (const [index, child] of node.children.entries()) {
+			existing.ingredients[index].totalAmount += child.quantityNeeded;
+			mergeSubstitutes(existing.ingredients[index], child);
 		}
 	} else {
 		result.set(key, {
@@ -398,11 +452,12 @@ function collectSteps(
 			recipeName: node.name,
 			category: node.category!,
 			image: node.image,
-			quantity: node.quantityNeeded,
+			quantity,
 			ingredients: node.children.map((child) => ({
 				itemId: child.id,
 				name: child.name,
 				stockName: child.stockName,
+				...(child.substitutes && { substitutes: child.substitutes.map((item) => ({ ...item })) }),
 				amount: child.quantityPerCraft,
 				totalAmount: child.quantityNeeded,
 			})),
@@ -464,15 +519,15 @@ export const shoppingListStore = derived(plannerTreeStore, ($tree) => {
 
 /** Ordered crafting steps (deepest first = craft first) with completion status */
 export const craftingStepsStore = derived(
-	[plannerTreeStore, activePlanStore],
-	([$tree, $plan]) => {
+	[plannerTreeStore, activePlanStore, inventoryAwareStore],
+	([$tree, $plan, $inventoryAware]) => {
 		if (!$tree || !$plan) return [];
 
 		const depths = new Map<string, number>();
 		computeDepths($tree, 0, depths);
 
 		const stepsMap = new Map<string, CraftingStep>();
-		collectSteps($tree, stepsMap);
+		collectSteps($tree, stepsMap, $inventoryAware);
 
 		const steps = Array.from(stepsMap.values());
 		for (const step of steps) {

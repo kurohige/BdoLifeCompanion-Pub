@@ -1,21 +1,17 @@
 import type { WeeklyTaskProgress } from "$lib/models/weekly-tasks";
 import { getCurrentWeekStartIso } from "$lib/utils/reset";
 
-/** True for a key written before the reset-day fix: a Monday date (new keys are Sundays). */
-function isLegacyMondayKey(key: string): boolean {
-	const d = new Date(`${key}T00:00:00Z`);
-	return !isNaN(d.getTime()) && d.getUTCDay() === 1;
-}
+const DAY_MS = 86_400_000;
 
 /**
  * Roll weekly progress over to the week containing `now`.
  *
  * - key equals the current week key: kept as is.
  * - legacy Monday key (saved before the fix, week ran Mon-Sun): the entry belongs to
- *   whichever real (Sunday-based) week the file was last saved in, read from
- *   `lastResetCheck`. Same week as now: kept and re-keyed. Otherwise reset.
- *   Without a usable `lastResetCheck`, a Monday key M is taken as week M-1 (right for
- *   every save from Monday to Saturday).
+ *   the real (Sunday-based) week the file was last saved in if that save falls
+ *   within the entry's old week. Same week as now: kept and re-keyed. Otherwise
+ *   reset. Without a save time in that interval, Monday key M is taken as week
+ *   M-1 (right for every save from Monday to Saturday).
  * - a reset keeps `firstClearStages` (first-clear rewards are one-time, not weekly).
  * - any other key (older Sunday key, empty): reset.
  */
@@ -25,21 +21,21 @@ export function rollWeeklyProgress(
 	lastResetCheck?: string,
 ): { tasks: WeeklyTaskProgress[]; changed: boolean } {
 	const currentWeek = getCurrentWeekStartIso(now);
-	let changed = false;
+	// Keep the same array when all entries already belong to this week.
+	if (tasks.every((t) => t.weekStartIso === currentWeek)) return { tasks, changed: false };
 
-	const savedAt = lastResetCheck ? new Date(lastResetCheck) : null;
-	const savedWeek = savedAt && !isNaN(savedAt.getTime()) ? getCurrentWeekStartIso(savedAt) : null;
+	const savedAt = lastResetCheck ? Date.parse(lastResetCheck) : NaN;
 
 	const out = tasks.map((t) => {
 		if (t.weekStartIso === currentWeek) return t;
-		changed = true;
-		if (isLegacyMondayKey(t.weekStartIso)) {
-			let belongsTo = savedWeek;
-			if (!belongsTo) {
-				const m = new Date(`${t.weekStartIso}T00:00:00Z`);
-				m.setUTCDate(m.getUTCDate() - 1);
-				belongsTo = m.toISOString().split("T")[0];
-			}
+		const keyDate = new Date(`${t.weekStartIso}T00:00:00Z`);
+		if (keyDate.getUTCDay() === 1) {
+			const monday = keyDate.getTime();
+			// A save on the last day of the old week belongs to the new Sunday week.
+			const sunday = monday + 6 * DAY_MS;
+			const belongsTo = getCurrentWeekStartIso(
+				savedAt >= sunday && savedAt < sunday + DAY_MS ? new Date(sunday) : keyDate,
+			);
 			if (belongsTo === currentWeek) return { ...t, weekStartIso: currentWeek };
 		}
 		return {
@@ -49,5 +45,5 @@ export function rollWeeklyProgress(
 			weekStartIso: currentWeek,
 		};
 	});
-	return { tasks: out, changed };
+	return { tasks: out, changed: true };
 }

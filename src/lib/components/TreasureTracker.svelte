@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ItemDetailButton from "./ItemDetailButton.svelte";
 	import {
 		treasureDataStore,
 		treasureProgressStore,
@@ -48,7 +49,7 @@
 	}
 
 	// Overall stats across all treasures
-	const overallStats = $derived(() => {
+	const overallStats = $derived.by(() => {
 		if (!$treasureDataStore) return { total: 0, obtained: 0, totalHours: 0, avgHours: 0, remaining: 0 };
 
 		let total = 0;
@@ -130,25 +131,25 @@
 		<div class="treasure-stats grid grid-cols-4 gap-2 shrink-0">
 			<div class="paper-stats p-2 text-center">
 				<p class="text-fs-figure font-bold font-mono text-foreground">
-					{overallStats().obtained}/{overallStats().total}
+					{overallStats.obtained}/{overallStats.total}
 				</p>
 				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_pieces()}</p>
 			</div>
 			<div class="paper-stats p-2 text-center">
 				<p class="text-fs-figure font-bold font-mono text-foreground">
-					{overallStats().totalHours.toFixed(1)}h
+					{overallStats.totalHours.toFixed(1)}h
 				</p>
 				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_total_hours()}</p>
 			</div>
 			<div class="paper-stats p-2 text-center">
 				<p class="text-fs-figure font-bold font-mono text-foreground">
-					{overallStats().avgHours.toFixed(1)}h
+					{overallStats.avgHours.toFixed(1)}h
 				</p>
 				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_avg_piece()}</p>
 			</div>
 			<div class="paper-stats p-2 text-center">
 				<p class="text-fs-figure font-bold font-mono text-foreground">
-					~{overallStats().remaining.toFixed(0)}h
+					~{overallStats.remaining.toFixed(0)}h
 				</p>
 				<p class="text-fs-meta text-muted-foreground">{m.treasure_stat_est_left()}</p>
 			</div>
@@ -225,9 +226,7 @@
 									</button>
 
 									<!-- Piece Icon -->
-									{#if piece.image}
-										<img src={"/" + piece.image} alt="" class="w-8 h-8 object-contain shrink-0 icon-frame" />
-									{/if}
+									<ItemDetailButton name={piece.name} image={piece.image} note={[treasure.name, piece.zone].filter(Boolean).join(" · ")} />
 
 									<!-- Piece Name -->
 									<span class="treasure-name text-fs-body flex-1 min-w-0 truncate {prog.obtained ? 'line-through text-muted-foreground' : 'text-foreground'}">

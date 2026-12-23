@@ -10,7 +10,7 @@
  */
 
 import type { AlternativeIngredient, IngredientRef, Recipe } from "$lib/models/recipe";
-import { getHeldQuantity } from "./inventory-keys";
+import { getHeldQuantity, inventoryKey } from "./inventory-keys";
 
 export type Inventory = ReadonlyMap<string, number>;
 
@@ -29,14 +29,24 @@ export function validAlternatives(ingredient: IngredientRef): AlternativeIngredi
 	return out;
 }
 
-/** Crafts one slot allows: the best of the listed item and its alternatives. */
+/** One choice per inventory key. Display-only group members have no recipe rate. */
+export function stockAlternatives(ingredient: IngredientRef): AlternativeIngredient[] {
+	const seen = new Set([inventoryKey(ingredient.itemId)]);
+	return validAlternatives(ingredient).filter(({ itemId, amount }) => {
+		const key = inventoryKey(itemId);
+		if (seen.has(key) || !Number.isFinite(amount)) return false;
+		seen.add(key);
+		return true;
+	});
+}
+
+/** Each item must supply whole crafts by itself. Leftovers never combine across choices. */
 export function craftsFromSlot(ingredient: IngredientRef, inventory: Inventory): number {
-	const required = ingredient.amount;
-	let best = required > 0 ? Math.floor(heldOf(inventory, ingredient.itemId) / required) : 0;
-	for (const alt of validAlternatives(ingredient)) {
-		best = Math.max(best, Math.floor(heldOf(inventory, alt.itemId) / alt.amount));
-	}
-	return best;
+	const direct = ingredient.amount > 0 ? Math.floor(heldOf(inventory, ingredient.itemId) / ingredient.amount) : 0;
+	if (!ingredient.alternatives?.length) return direct;
+	return stockAlternatives(ingredient).reduce(
+		(total, item) => total + Math.floor(heldOf(inventory, item.itemId) / item.amount), direct,
+	);
 }
 
 /** How many times the recipe can be crafted from the inventory (the smallest slot wins). */

@@ -8,8 +8,13 @@
  * and only take the new name. The searches still find an item by its old name (`nameMatches`).
  */
 
+import { clampSavedInt } from "$lib/utils/quantity";
+
 /** Removed recipe id -> kept recipe id and name. */
 export const RENAMED_RECIPES: Record<string, { id: string; name: string }> = {
+	// The WON, BON and JIN Glorious Crystals of Courage and Olucas' Crystal for Ignore
+	// Knockback Resistance were retired without successors (owner, 2026-12-22). Saved references
+	// to them keep their ids and names.
 	elixir_of_deep_sea: { id: "perfume_of_deep_sea", name: "Perfume of Deep Sea" },
 	khalk_s_elixir: { id: "perfume_of_khalk", name: "Perfume of Khalk" },
 	spirit_perfume_elixir: { id: "perfume_of_spirits", name: "Perfume of Spirits" },
@@ -144,14 +149,15 @@ interface BatchLike {
 
 /** Craft queue: batches moved to the kept recipe; two batches that now share a recipe are added together. */
 export function remapQueue<T extends BatchLike>(batches: T[]): T[] {
-	const out: T[] = [];
+	const byRecipe = new Map<string, T>();
 	for (const b of batches) {
-		const next = { ...b, recipeId: renamedRecipeId(b.recipeId), recipeName: renamedRecipeName(b.recipeName) };
-		const same = out.find((o) => o.recipeId === next.recipeId);
-		if (same) same.quantity += next.quantity;
-		else out.push(next);
+		const recipeId = renamedRecipeId(b.recipeId);
+		const same = byRecipe.get(recipeId);
+		// Two valid saved quantities can exceed the Rust i32 limit together.
+		if (same) same.quantity = clampSavedInt(same.quantity + b.quantity);
+		else byRecipe.set(recipeId, { ...b, recipeId, recipeName: renamedRecipeName(b.recipeName) });
 	}
-	return out;
+	return [...byRecipe.values()];
 }
 
 /** Inventory-key form for matching: case, curly apostrophes, dropped apostrophes and underscores all fold together. */

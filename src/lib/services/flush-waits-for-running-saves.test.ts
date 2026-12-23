@@ -59,6 +59,7 @@ import {
 	deleteRouteLog,
 	finalizeRoute,
 	loadBarterMapLayout,
+	routeFinalizingStore,
 	routeLogsStore,
 } from "$lib/stores/bartering-routes";
 import { addCraftingSession, craftingLogStore } from "$lib/stores/crafting-log";
@@ -70,6 +71,8 @@ import { lootSettingsStore } from "$lib/stores/loot-settings";
 import { refreshCategoryPrices } from "$lib/stores/market-prices";
 import { setHoursSpent, treasureProgressStore } from "$lib/stores/treasure";
 import { checkWeeklyRollover, weeklyTasksProgressStore } from "$lib/stores/weekly-tasks";
+
+import { MAX_WHOLE_QTY } from "$lib/utils/quantity";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const run = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -288,6 +291,39 @@ describe("order of the writes of one file", () => {
 	});
 });
 
+it("locks the current route until a slow log write finishes and credits it once", async () => {
+	slow.set("save_barter_route_log", 2000);
+	trade();
+	const original = get(currentRouteStore);
+	const saved = finalizeRoute();
+	expect(get(routeFinalizingStore)).toBe(true);
+	await run(1000);
+	expect(await finalizeRoute()).toBeNull();
+	trade();
+	clearRoute();
+	expect(get(currentRouteStore)).toBe(original);
+	expect(get(barterInventoryStore).items).toEqual({});
+
+	await run(1000);
+	expect(await saved).toMatchObject({ id: original!.id });
+	expect(calls("save_barter_route_log")).toBe(1);
+	expect(disk.get("save_barter_route_log").logs).toHaveLength(1);
+	expect(disk.get("save_barter_inventory").data.items).toEqual({ thing: 1 });
+	expect(get(currentRouteStore)).toBeNull();
+	expect(get(routeFinalizingStore)).toBe(false);
+	trade();
+	expect(get(currentRouteStore)?.trades).toHaveLength(1);
+});
+
+it("saves auto-credited inventory within the Rust i32 range", async () => {
+	barterInventoryStore.update((inv) => ({ ...inv, items: { thing: MAX_WHOLE_QTY - 1 } }));
+	trade();
+	trade();
+	expect(await finalizeRoute()).not.toBeNull();
+	await run(0);
+	expect(disk.get("save_barter_inventory").data.items).toEqual({ thing: MAX_WHOLE_QTY });
+});
+
 it("a finished route that cannot be saved stays open and says so every time", async () => {
 	failing.add("save_barter_route_log");
 	const coins = get(barterInventoryStore);
@@ -298,6 +334,11 @@ it("a finished route that cannot be saved stays open and says so every time", as
 	}
 	expect(get(currentRouteStore)!.trades).toHaveLength(1);
 	expect(get(barterInventoryStore)).toBe(coins);
+	expect(get(routeFinalizingStore)).toBe(false);
+	failing.delete("save_barter_route_log");
+	expect(await finalizeRoute()).not.toBeNull();
+	expect(get(currentRouteStore)).toBeNull();
+	expect(get(barterInventoryStore).items).toEqual({ thing: 1 });
 });
 
 describe("a write that never ends", () => {

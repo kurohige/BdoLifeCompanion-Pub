@@ -78,6 +78,8 @@ export function parseGameDescription(raw: string): ParsedDescription {
 		.split("\n")
 		.map((l) => l.trim())
 		.filter((l) => l.length > 0);
+	// Gathering records such as Smoked Food start directly with an undashed effect.
+	if (/^Effects?\s*:/i.test(lines[0] ?? "")) lines[0] = "- " + lines[0];
 
 	const lead: string[] = [];
 	const sections: Section[] = [];
@@ -205,6 +207,9 @@ const SECTION_LABEL = /(\((?:[IVX]+|\d+)\):|\b[IVX]{1,4}:)[ \t]+(?=[A-Z\[])/g;
 export function splitIngredientLines(text: string): string {
 	const head = LIST_HEAD.exec(text);
 	if (!head) return text;
+	// A translated introduction can continue past the list head on its own line.
+	const [intro, ...rows] = text.split("\n");
+	if (!/\bx\d+/.test(intro) && rows.length >= 2 && rows.every((row) => / x[\d,]+$/.test(row) && row.match(/\bx\d+/g)?.length === 1)) return text;
 	const cut = head.index + head[0].length;
 	const tail = text.slice(cut);
 	if ((tail.match(/\bx\d+/g) ?? []).length < 2) return text;

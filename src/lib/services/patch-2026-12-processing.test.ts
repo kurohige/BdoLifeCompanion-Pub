@@ -44,6 +44,12 @@ describe("applyPatchOverrides", () => {
 describe("processing.json after the patch corrections", () => {
 	const byId = new Map(processing.map((r) => [r.id, r]));
 
+	it("resolves Jar of Plenty in the item name index", () => {
+		const itemIds = read("tauri-svelte/static/data/items/item-ids.json");
+		expect(itemIds.ids["jar of plenty"]).toBe(821474);
+		expect(itemIds.unresolved).not.toContain("jar of plenty");
+	});
+
 	it("re-applying the patch file changes nothing: the data already carries it", () => {
 		const again = applyPatchOverrides(structuredClone(processing), { ...patch, add: [] });
 		expect(again.removed).toEqual([]);

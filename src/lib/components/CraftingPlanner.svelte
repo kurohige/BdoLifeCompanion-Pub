@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Recipe, RecipeCategory } from "$lib/models";
-	import type { PlannerNode, CraftingStep } from "$lib/models/planner";
+	import type { PlannerNode, CraftingStep, PlannedSubstitute } from "$lib/models/planner";
 	import {
 		allRecipesStore,
 		recipeIndexStore,
@@ -100,6 +100,7 @@
 			? rankGoalRecipes($allRecipesStore, $plannerRecipeSearchStore, goalNameOf, 15)
 			: [],
 	);
+	const goalListVisible = $derived(showRecipeDropdown && filteredGoalRecipes.length > 0);
 
 	// Two recipes for one item have one name: the row says which ingredient each one uses.
 	const sameName = $derived(sameNameDifferences($allRecipesStore.filter((r) => r.category !== "furniture").map((r) => r.recipe)));
@@ -112,11 +113,13 @@
 
 	$effect(() => {
 		const idx = recipeHighlightIndex;
-		if (!showRecipeDropdown || !recipeDropdownEl) return;
-		requestAnimationFrame(() => {
-			const el = recipeDropdownEl?.querySelector(`[data-idx="${idx}"]`) as HTMLElement | null;
+		const dropdown = recipeDropdownEl;
+		if (!goalListVisible || !dropdown) return;
+		const frame = requestAnimationFrame(() => {
+			const el = dropdown.querySelector(`[data-idx="${idx}"]`);
 			el?.scrollIntoView({ block: "nearest" });
 		});
+		return () => cancelAnimationFrame(frame);
 	});
 
 	// Rows take the highlight on mousemove, not mouseenter: a list that changes under a resting mouse fires
@@ -127,7 +130,7 @@
 	}
 
 	function handleGoalSearchKeyDown(e: KeyboardEvent) {
-		const hit = goalListKey({ open: showRecipeDropdown, index: recipeHighlightIndex }, e.key, filteredGoalRecipes.length);
+		const hit = goalListKey({ open: showRecipeDropdown, index: recipeHighlightIndex }, e.key, filteredGoalRecipes.length, e);
 		if (!hit) return;
 		e.preventDefault();
 		setGoalList(hit.state);
@@ -369,6 +372,14 @@
 	]);
 </script>
 
+{#snippet fromStock(items: PlannedSubstitute[] | undefined)}
+	{#if items?.length}
+		<span class="plan-substitutes text-fs-meta">
+			{m.crafting_planner_substitutes({ items: items.map((item) => item.name + " ×" + fq(item.quantity)).join(" · ") })}
+		</span>
+	{/if}
+{/snippet}
+
 <div class="planner flex flex-col h-full min-h-0 gap-2">
 	<!-- ═══ Plan Selector Row ═══ -->
 	<div class="plan-bar">
@@ -422,7 +433,9 @@
 
 	<!-- ═══ New Plan: Recipe Search ═══ -->
 	{#if creatingPlan}
-		<div class="relative">
+		<div class="relative" onfocusout={(e) => {
+			if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) showRecipeDropdown = false;
+		}}>
 			<label for="goal-search" class="text-fs-meta font-bold text-muted-foreground">
 				{m.crafting_planner_search_label()}
 			</label>
@@ -432,33 +445,36 @@
 				bind:value={$plannerRecipeSearchStore}
 				onfocus={() => (showRecipeDropdown = true)}
 				oninput={() => setGoalList(goalListTyped())}
-				onblur={() => setTimeout(() => (showRecipeDropdown = false), 200)}
 				onkeydown={handleGoalSearchKeyDown}
 				data-app-search
 				placeholder={m.crafting_planner_search_placeholder()}
 				role="combobox"
-				aria-expanded={showRecipeDropdown && filteredGoalRecipes.length > 0}
+				aria-expanded={goalListVisible}
 				aria-autocomplete="list"
-				aria-controls="goal-search-listbox"
-				aria-activedescendant={showRecipeDropdown && filteredGoalRecipes.length > 0 ? `goal-match-${recipeHighlightIndex}` : undefined}
+				aria-controls={goalListVisible ? "goal-search-listbox" : undefined}
+				aria-activedescendant={goalListVisible ? `goal-match-${recipeHighlightIndex}` : undefined}
 				class="w-full bg-input text-foreground border border-border rounded px-2 py-1 text-fs-body focus:outline-hidden focus:ring-1 focus:ring-primary"
 			/>
 
-			{#if showRecipeDropdown && filteredGoalRecipes.length > 0}
+			{#if goalListVisible}
 				<div
 					bind:this={recipeDropdownEl}
 					id="goal-search-listbox"
 					role="listbox"
+					tabindex="-1"
 					class="absolute z-50 w-full mt-1 paper-dropdown rounded max-h-[200px] overflow-auto"
 				>
 					{#each filteredGoalRecipes as { recipe, category, via }, i (recipe.id)}
 						{@const uses = via ?? sameName.get(recipe.id) ?? null}
 						<button
+							type="button"
 							id="goal-match-{i}"
 							role="option"
+							tabindex="-1"
 							aria-selected={i === recipeHighlightIndex}
 							data-idx={i}
-							onmousedown={() => handleSelectGoal(recipe, category)}
+							onmousedown={(e) => { if (e.button === 0) e.preventDefault(); }}
+							onclick={() => handleSelectGoal(recipe, category)}
 							onmousemove={() => (recipeHighlightIndex = i)}
 							class="w-full flex items-center gap-2 px-2 py-1.5 text-left transition-colors border-b border-border last:border-b-0 {i === recipeHighlightIndex ? 'bg-primary/20 text-foreground' : 'hover:bg-secondary'}"
 						>
@@ -645,6 +661,7 @@
 										×{fq(node.quantityPerCraft)}
 									</span>
 								{/if}
+								{@render fromStock(node.substitutes)}
 								{#if node.method}
 									<span class="tree-method text-fs-meta text-muted-foreground">{methodLine(node.method, node.crafts)}</span>
 								{/if}
@@ -731,8 +748,9 @@
 						</button>
 
 						<!-- Name -->
-						<span title={item.name} class="shop-name flex-1 min-w-0 text-fs-body truncate {fulfilled ? 'line-through text-muted-foreground' : ''}">
-							{item.name}
+						<span title={item.name} class="shop-name flex-1 min-w-0 text-fs-body truncate">
+							<span class={fulfilled ? "line-through text-muted-foreground" : ""}>{item.name}</span>
+							{@render fromStock(item.substitutes)}
 						</span>
 
 						<div class="shop-nums">
@@ -857,7 +875,10 @@
 									{#each step.ingredients as ing, ingIndex (`${ingIndex}:${ing.itemId}`)}
 										{@const invQty = getHeldQuantity(ing.stockName, $inventoryStore)}
 										<div class="step-ing flex items-center gap-1 text-fs-meta text-muted-foreground">
-											<span class="step-ing-name truncate" title={ing.name}>{ing.name} ×{fq(ing.amount)}</span>
+											<span class="step-ing-name truncate" title={ing.name}>
+												{ing.name} ×{fq(ing.amount)}
+												{@render fromStock(ing.substitutes)}
+											</span>
 											<span class="text-fs-body ml-auto shrink-0">{m.crafting_planner_have_inline()}</span>
 											<QuantityInput
 												value={invQty}
@@ -1064,6 +1085,13 @@
 
 	/* Tree rows: the name keeps one truncated line when wide. */
 	.tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.plan-substitutes {
+		display: block;
+		color: var(--gold-ink);
+		white-space: normal;
+		overflow-wrap: anywhere;
+		line-height: 1.3;
+	}
 	.tree-method { display: block; line-height: 1.2; }
 	.tree-nums { display: contents; }
 

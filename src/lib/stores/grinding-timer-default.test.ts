@@ -15,6 +15,12 @@ import {
 	selectedSpotStore,
 	endGrindingSession,
 	startGrindingTimer,
+	pauseGrindingTimer,
+	resetGrindingTimer,
+	setGrindingTimerPreset,
+	setGrindingTimerMinutes,
+	setGrindingTimerSeconds,
+	grindingTimerDisplay,
 	stopGrindingTimer,
 	grindingTimerProgress,
 } from "./grinding";
@@ -88,4 +94,114 @@ describe("Stop ends the run", () => {
 		stopGrindingTimer();
 		vi.useRealTimers();
 	});
+});
+
+describe("shared Grinding and Hunting timer extensions", () => {
+	it.each([false, true])("keeps the configured and actual duration in sync (paused=%s)", (paused) => {
+		vi.useFakeTimers();
+		const original = get(grindingTimerStore);
+		try {
+			grindingTimerStore.set({ ...original, minutes: 5, seconds: 3, totalSeconds: 303, remainingSeconds: 303 });
+			startGrindingTimer();
+			vi.advanceTimersByTime(2000);
+			if (paused) pauseGrindingTimer();
+			setGrindingTimerPreset(5);
+			expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 603, remainingSeconds: 601 });
+			resetGrindingTimer();
+			expect(get(grindingTimerDisplay)).toBe("10:03");
+			startGrindingTimer();
+			expect(get(grindingTimerStore).remainingSeconds).toBe(603);
+		} finally {
+			stopGrindingTimer();
+			grindingTimerStore.set(original);
+			vi.useRealTimers();
+		}
+	});
+});
+
+it("retains elapsed time through a cleared field and a paused duration edit", () => {
+	const original = get(grindingTimerStore);
+	try {
+		grindingTimerStore.set({ ...original, minutes: 5, seconds: 0, totalSeconds: 300, remainingSeconds: 210, isPaused: true });
+		setGrindingTimerMinutes(0);
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 90, remainingSeconds: 0, isPaused: true });
+		setGrindingTimerMinutes(4);
+		setGrindingTimerSeconds(15);
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 255, remainingSeconds: 165, isPaused: true });
+		setGrindingTimerMinutes(1);
+		startGrindingTimer();
+		expect(get(grindingTimerStore)).toMatchObject({ isFinished: true, isRunning: false, totalSeconds: 90, remainingSeconds: 0 });
+		resetGrindingTimer();
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 75, remainingSeconds: 75 });
+	} finally {
+		stopGrindingTimer();
+		grindingTimerStore.set(original);
+	}
+});
+
+it("adds the full preset after a paused target is edited below elapsed time", () => {
+	const original = get(grindingTimerStore);
+	try {
+		grindingTimerStore.set({ ...original, minutes: 5, seconds: 0, totalSeconds: 300, remainingSeconds: 210, isPaused: true });
+		setGrindingTimerMinutes(1);
+		setGrindingTimerPreset(15);
+		expect(get(grindingTimerStore)).toMatchObject({
+			minutes: 16, seconds: 30, totalSeconds: 990, remainingSeconds: 900, isPaused: true,
+		});
+		resetGrindingTimer();
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 990, remainingSeconds: 990 });
+	} finally {
+		stopGrindingTimer();
+		grindingTimerStore.set(original);
+	}
+});
+
+it.each(["stop", "expire"] as const)("logs the Hunting run after %s and idle target edits", (end) => {
+	vi.useFakeTimers();
+	const original = get(grindingTimerStore);
+	try {
+		huntingSelectedSpotStore.set({ id: "h", name: "Spot", source_id: 1, image: "", loot: [] } as never);
+		huntingLogStore.set([]);
+		resetGrindingTimer();
+		setGrindingTimerMinutes(0);
+		setGrindingTimerSeconds(5);
+		startGrindingTimer();
+		vi.advanceTimersByTime(end === "stop" ? 2000 : 5000);
+		if (end === "stop") stopGrindingTimer();
+
+		setGrindingTimerMinutes(1);
+		setGrindingTimerSeconds(7);
+		setGrindingTimerPreset(5);
+		endHuntingSession();
+		expect(get(huntingLogStore)[0].durationSeconds).toBe(end === "stop" ? 2 : 5);
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 367, remainingSeconds: 367 });
+	} finally {
+		stopGrindingTimer();
+		grindingTimerStore.set(original);
+		vi.useRealTimers();
+	}
+});
+
+it("starts from the edited target and discards the previous unlogged duration", () => {
+	vi.useFakeTimers();
+	const original = get(grindingTimerStore);
+	try {
+		resetGrindingTimer();
+		setGrindingTimerMinutes(0);
+		setGrindingTimerSeconds(10);
+		startGrindingTimer();
+		vi.advanceTimersByTime(2000);
+		stopGrindingTimer();
+
+		setGrindingTimerSeconds(20);
+		startGrindingTimer();
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 20, remainingSeconds: 20, isRunning: true });
+		vi.advanceTimersByTime(1000);
+		resetGrindingTimer();
+		expect(get(grindingTimerStore)).toMatchObject({ totalSeconds: 20, remainingSeconds: 20, isRunning: false });
+	} finally {
+		stopGrindingTimer();
+		grindingTimerStore.set(original);
+		vi.useRealTimers();
+	}
 });

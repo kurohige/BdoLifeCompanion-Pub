@@ -2,6 +2,7 @@
 	import {
 		weeklyTasksDataStore,
 		weeklyTasksProgressStore,
+		adjustHighestStage,
 		setHighestStage,
 		toggleCompletedThisWeek,
 		markFirstClear,
@@ -28,13 +29,15 @@
 	}
 
 	// Roll progress over if the weekly reset passes while the app is open.
-	// Re-checked on the shared tick (and on mount); a no-op while the week key matches.
+	// Re-check on mount and when the shared clock observes a new reset deadline.
+	let weeklyResetAt = $derived(getNextWeeklyReset(new Date($tickStore)).getTime());
 	$effect(() => {
-		void checkWeeklyRollover($tickStore);
+		void weeklyResetAt;
+		void checkWeeklyRollover();
 	});
 
 	// Weekly reset countdown (Sunday 00:00 UTC)
-	let weeklyResetMs = $derived(getNextWeeklyReset(new Date($tickStore)).getTime() - $tickStore);
+	let weeklyResetMs = $derived(weeklyResetAt - $tickStore);
 
 	let progressMap = $derived(
 		new Map($weeklyTasksProgressStore.map((p) => [p.taskId, p]))
@@ -76,21 +79,7 @@
 		const stage = Math.max(0, Math.min(task.stages.length, Math.trunc(input.valueAsNumber || 0)));
 		// At an unchanged boundary the store won't cause a new DOM write.
 		input.value = String(stage);
-		if (stage !== getProgress(task.id).highestStageCleared) setHighestStage(task.id, stage);
-	}
-
-	function incrementStage(task: WeeklyTaskDefinition) {
-		const p = visibleProgress(task);
-		if (p.highestStageCleared < task.stages.length) {
-			setHighestStage(task.id, p.highestStageCleared + 1);
-		}
-	}
-
-	function decrementStage(task: WeeklyTaskDefinition) {
-		const p = visibleProgress(task);
-		if (p.highestStageCleared > 0) {
-			setHighestStage(task.id, p.highestStageCleared - 1);
-		}
+		setHighestStage(task.id, stage);
 	}
 
 	function toggleFirstClear(taskId: string, stage: number) {
@@ -133,6 +122,7 @@
 						<button
 							onclick={() => toggleCompletedThisWeek(task.id)}
 							role="checkbox"
+							aria-label={`${task.name} · ${m.weekly_done_label()}`}
 							aria-checked={progress.completedThisWeek}
 							class="done-toggle flex items-center gap-1.5 text-fs-body text-foreground"
 							title={progress.completedThisWeek ? m.weekly_mark_incomplete() : m.weekly_mark_done()}
@@ -148,7 +138,7 @@
 
 				<!-- Stage Progress Bar -->
 				<div class="space-y-1">
-					<div class="stages" role="progressbar" aria-label={m.weekly_highest_cleared()} aria-valuenow={progress.highestStageCleared} aria-valuemax={task.stages.length}>
+					<div class="stages" role="progressbar" aria-label={`${task.name} · ${m.weekly_highest_cleared()}`} aria-valuenow={progress.highestStageCleared} aria-valuemax={task.stages.length}>
 						{#each task.stages as s (s.stage)}
 							{@const cleared = s.stage <= progress.highestStageCleared}
 							{@const isBoss = s.category === "boss"}
@@ -180,14 +170,14 @@
 					<span class="text-fs-meta text-muted-foreground">{m.weekly_highest_cleared()}</span>
 					<div class="flex items-center gap-1">
 						<button
-							onclick={() => decrementStage(task)}
-							aria-label={`− ${m.weekly_highest_cleared()}`}
+							onclick={() => adjustHighestStage(task.id, -1, task.stages.length)}
+							aria-label={`− ${m.weekly_highest_cleared()} · ${task.name}`}
 							disabled={progress.highestStageCleared <= 0}
 							class="w-6 h-6 flex items-center justify-center text-fs-body paper-input rounded hover:bg-white/5"
 						>-</button>
 						<input
 							type="number"
-							aria-label={m.weekly_highest_cleared()}
+							aria-label={`${task.name} · ${m.weekly_highest_cleared()}`}
 							value={progress.highestStageCleared}
 							onchange={(e) => handleStageChange(task, e.currentTarget)}
 							min="0"
@@ -195,8 +185,8 @@
 							class="paper-input text-fs-body px-2 py-1 w-14 text-center font-mono no-spinner"
 						/>
 						<button
-							onclick={() => incrementStage(task)}
-							aria-label={`+ ${m.weekly_highest_cleared()}`}
+							onclick={() => adjustHighestStage(task.id, 1, task.stages.length)}
+							aria-label={`+ ${m.weekly_highest_cleared()} · ${task.name}`}
 							disabled={progress.highestStageCleared >= task.stages.length}
 							class="w-6 h-6 flex items-center justify-center text-fs-body paper-input rounded hover:bg-white/5"
 						>+</button>
@@ -204,6 +194,7 @@
 							variant="secondary"
 							size="sm"
 							onclick={() => setHighestStage(task.id, task.stages.length)}
+							aria-label={`${m.weekly_btn_max()} · ${task.name}`}
 							disabled={progress.highestStageCleared >= task.stages.length}
 						>{m.weekly_btn_max()}</Button>
 					</div>

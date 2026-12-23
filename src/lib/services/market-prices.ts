@@ -5,12 +5,16 @@
  */
 
 import type { MarketPricesFile } from "$lib/models/market-prices";
+import { fmtClock } from "$lib/utils/time";
 import { inventoryKey } from "./inventory-keys";
+
+// The Siege crystal tooltip explicitly excludes it from the Central Market.
+const NON_MARKET_PRODUCTS = new Set([768768]);
 
 /**
  * The game id of a recipe's product, by name (same key as the item panel).
- * Null when the name is unknown, or when the recipe's stored `bdolyticsId` is set
- * and disagrees with the id found: those recipes get no price until checked.
+ * Null when the name is unknown, the item cannot be sold on the market, or the
+ * recipe's stored `bdolyticsId` disagrees with the id found.
  */
 export function productGameId(
 	name: string,
@@ -18,7 +22,7 @@ export function productGameId(
 	bdolyticsId?: number,
 ): number | null {
 	const id = gameIds.get(inventoryKey(name));
-	if (id === undefined) return null;
+	if (id === undefined || NON_MARKET_PRODUCTS.has(id)) return null;
 	if (bdolyticsId !== undefined && bdolyticsId !== id) return null;
 	return id;
 }
@@ -42,9 +46,10 @@ export function mergeBatch(
 	answer: readonly { id: number; price: number }[],
 ): Record<string, number> {
 	const next = { ...prices };
-	for (const id of asked) delete next[String(id)];
+	const requested = new Set(asked);
+	for (const id of requested) delete next[String(id)];
 	for (const e of answer) {
-		if (e.price > 0) next[String(e.id)] = e.price;
+		if (requested.has(e.id) && Number.isFinite(e.price) && e.price > 0) next[String(e.id)] = e.price;
 	}
 	return next;
 }
@@ -86,9 +91,38 @@ export function compareProfit(
 	return dir === "desc" ? b - a : a - b;
 }
 
+/** Look up each recipe's price once; equal and missing prices keep their input order. */
+export function sortByProfit<T extends { name: string; bdolytics_id?: number }>(
+	recipes: readonly T[],
+	profitOf: (name: string, bdolyticsId?: number) => number | null,
+): T[] {
+	const priced = recipes.map((recipe) => ({ recipe, profit: profitOf(recipe.name, recipe.bdolytics_id) }));
+	priced.sort((a, b) => compareProfit(a.profit, b.profit));
+	return priced.map(({ recipe }) => recipe);
+}
+
+/** Show only the clock for today's prices. Older prices use the list date format too. */
+export function formatMarketPriceTime(
+	fetchedAt: number,
+	localDayStart: number,
+	use24h: boolean,
+	formatDate: (when: Date, now: Date) => string,
+): string {
+	const date = new Date(fetchedAt);
+	const today = new Date(localDayStart);
+	const time = fmtClock(date, use24h);
+	return date.toDateString() === today.toDateString() ? time : `${formatDate(date, today)} ${time}`;
+}
+
+// Rows in a recipe list share the current locale.
+let profitFormat: { locale: string; formatter: Intl.NumberFormat } | undefined;
+
 /** 950, 12.5K, 840K, 1.25M: three significant digits, decimal mark from `locale`. */
 export function formatProfitCompact(n: number, locale: string): string {
-	const fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+	if (profitFormat?.locale !== locale) {
+		profitFormat = { locale, formatter: new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }) };
+	}
+	const fmt = profitFormat.formatter;
 	if (n < 1000) return fmt.format(n);
 	const units: [number, string][] = [
 		[1e6, "M"],

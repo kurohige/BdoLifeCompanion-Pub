@@ -20,6 +20,7 @@ vi.mock("three", async (orig) => {
 		info = { memory: {} };
 		pr = 1;
 		renders = 0;
+		uploads: THREE.Texture[] = [];
 		lastScene: unknown = null;
 		setPixelRatio(p: number) {
 			this.pr = p;
@@ -28,6 +29,11 @@ vi.mock("three", async (orig) => {
 			return this.pr;
 		}
 		setSize() {}
+		clearDepth() {}
+		initTexture(tex: THREE.Texture) {
+			this.uploads.push(tex);
+			tex.onUpdate?.(tex);
+		}
 		render(scene: unknown) {
 			this.renders++;
 			this.lastScene = scene;
@@ -39,7 +45,7 @@ vi.mock("three", async (orig) => {
 });
 
 import { createMap3D, isPlainSea, seaFrameGeometry } from "./real-map-3d-engine.svelte";
-import type { SavedView } from "$lib/models/world-map";
+import type { MapMarker, SavedView } from "$lib/models/world-map";
 
 class FakeDoc extends EventTarget {}
 const doc = new FakeDoc();
@@ -119,6 +125,7 @@ beforeAll(() => {
 		body: new FakeEl(),
 	});
 	g.window = win;
+	g.getComputedStyle = () => ({ getPropertyValue: () => "" });
 	g.requestAnimationFrame = (cb: (t: number) => void) => {
 		rafQ.set(++rafId, cb);
 		return rafId;
@@ -148,9 +155,9 @@ afterEach(() => {
 	vi.spyOn(performance, "now").mockImplementation(() => now);
 });
 
-function frames(n: number) {
+function frames(n: number, intervalMs = 16.7) {
 	for (let i = 0; i < n; i++) {
-		now += 16.7;
+		now += intervalMs;
 		const q = [...rafQ.values()];
 		rafQ = new Map();
 		for (const cb of q) cb(now);
@@ -163,7 +170,7 @@ const settle = async () => {
 };
 
 /** A 2 x 2 tile world (2048 map px), flat at sea level. */
-function makeEngine(o: { onMapHover?: (pt: unknown) => void } = {}) {
+function makeEngine(o: { onMapHover?: (pt: unknown) => void; detail?: boolean } = {}) {
 	const W = 513;
 	const terrain = {
 		width: W,
@@ -191,6 +198,7 @@ function makeEngine(o: { onMapHover?: (pt: unknown) => void } = {}) {
 			{
 				transform: { worldPerSector: 12800, pxPerSector: 42.5, imageWidth: 2048, imageHeight: 2048 },
 				levels: [
+					...(o.detail ? [{ id: "0", mapPxPerTile: 512, imagePx: 1542, cols: 4, rows: 4 }] : []),
 					{ id: "1", mapPxPerTile: 1024, imagePx: 771, cols: 2, rows: 2 },
 					{ id: "2", mapPxPerTile: 2048, imagePx: 386, cols: 1, rows: 1 },
 				],
@@ -200,7 +208,7 @@ function makeEngine(o: { onMapHover?: (pt: unknown) => void } = {}) {
 	const el = new FakeEl();
 	const e = createMap3D(el as unknown as HTMLElement, {
 		manifest: manifest as never,
-		terrain: terrain as never,
+		prepared: { terrain, holes: 0, holeSamples: 0, lowered: 0, maxSample: 1000 },
 		tileUrl: (lv, x, y) => `tile:${lv}/${x}_${y}`,
 		onSelect: () => {},
 		onPaneClick: () => {},
@@ -261,6 +269,71 @@ function sceneParts(e: ReturnType<typeof createMap3D>) {
 	const sea = scene.children.find((c) => c instanceof THREE.Mesh && (c.material as THREE.Material).name === "real-map-sea") as THREE.Mesh;
 	return { scene, sea };
 }
+
+describe("3D engine: barter markers", () => {
+	it("stacks visited markers above overlapping pin hit targets even when a pin is open or hovered", () => {
+		const { e, el } = makeEngine();
+		const pin: MapMarker = {
+			id: "pin", name: "Island", tier: 3, region: "inner",
+			x: e.controls.target.x, y: e.controls.target.z,
+			count: 0, isLast: false, isOpen: true, isCustom: false,
+		};
+		const visited = { ...pin, id: "visited", count: 1, isOpen: false };
+		e.setMarkers([pin, visited]);
+		frames(1);
+		const layer = (el.children as FakeEl[]).find((child) => child.className === "m3d-markers")!;
+		const [pinHolder, visitedHolder] = layer.children as FakeEl[];
+		const z = (holder: FakeEl) => Number(holder.style.zIndex);
+		const openOrder = z(pinHolder);
+		expect(pinHolder.style.transform).toBe(visitedHolder.style.transform);
+		expect(z(visitedHolder)).toBeGreaterThan(openOrder);
+
+		pinHolder.dispatchEvent(new Event("pointerenter"));
+		frames(1);
+		expect(z(pinHolder)).toBeGreaterThan(openOrder);
+		expect(z(visitedHolder)).toBeGreaterThan(z(pinHolder));
+
+		e.setMarkers([{ ...pin, count: 1 }, visited]);
+		frames(1);
+		expect(z(pinHolder)).toBeGreaterThan(z(visitedHolder));
+		e.setMarkers([pin, visited]);
+		frames(1);
+		expect(z(visitedHolder)).toBeGreaterThan(z(pinHolder));
+		expect(z(pinHolder)).toBeGreaterThan(openOrder);
+
+		pinHolder.dispatchEvent(new Event("pointerleave"));
+		frames(1);
+		expect(z(pinHolder)).toBe(openOrder);
+		e.destroy();
+	});
+
+	it("keeps the pin tip at the DOM marker and drops the mesh when the stop is visited", () => {
+		const { e, el } = makeEngine();
+		const marker: MapMarker = {
+			id: "pin", name: "Island", tier: 3, region: "inner",
+			x: e.controls.target.x, y: e.controls.target.z,
+			count: 0, isLast: false, isOpen: false, isCustom: false,
+		};
+		e.setMarkers([marker]);
+		frames(1);
+		const pinScene = sceneParts(e).scene;
+		const body = pinScene.children.find((child) => child instanceof THREE.InstancedMesh)!;
+		expect(body.count).toBe(1);
+		const layer = (el.children as FakeEl[]).find((child) => child.className === "m3d-markers")!;
+		const holder = layer.children[0] as FakeEl;
+		const [x, y] = holder.style.transform.match(/-?\d+\.\d+/g)!.map(Number);
+		const matrix = new THREE.Matrix4();
+		body.getMatrixAt(0, matrix);
+		expect(matrix.elements[12]).toBeCloseTo(x, 1);
+		expect(-matrix.elements[13]).toBeCloseTo(y, 1);
+		e.setMarkers([{ ...marker, count: 1, isLast: true }]);
+		frames(1);
+		expect(sceneParts(e).sea).toBeDefined();
+		expect(layer.children[0]).toBe(holder);
+		e.destroy();
+		expect(pinScene.children).toHaveLength(0);
+	});
+});
 
 describe("3D engine: the user's tilt", () => {
 	it("survives a remount: a saved view carries it, a compact fit after it keeps it", () => {
@@ -559,6 +632,136 @@ describe("3D engine: the sea past the world edge", () => {
 		// The frame is the only geometry with 16 vertices.
 		for (const g of geo.mock.contexts) if ((g as THREE.BufferGeometry).getAttribute("position")?.count === 16) freed.push("geo");
 		expect(freed.sort()).toEqual(["geo", "mat"]);
+	});
+});
+
+describe("3D engine: wheel zoom", () => {
+	it.each([
+		{ direction: "in", deltaY: -120, sign: -1 },
+		{ direction: "out", deltaY: 120, sign: 1 },
+	])("redraws after an isolated wheel zoom $direction", ({ deltaY, sign }) => {
+		const { e, el } = makeEngine();
+		try {
+			frames(20);
+			const before = e.stats().frames;
+			frames(2);
+			expect(e.stats().frames).toBe(before);
+			const distance = view3d(e).distance;
+			el.dispatchEvent(ev("wheel", { deltaY, deltaMode: 0, clientX: 400, clientY: 300 }));
+			expect(Math.sign(view3d(e).distance - distance)).toBe(sign);
+			expect(e.stats().frames).toBe(before);
+			frames(1);
+			expect(e.stats().frames).toBe(before + 1);
+			frames(2);
+			expect(e.stats().frames).toBe(before + 1);
+		} finally {
+			e.destroy();
+		}
+	});
+});
+
+describe("3D engine: camera jump timing", () => {
+	it("measures consecutive animation frames and retains the result through idle time", () => {
+		const { e } = makeEngine();
+		frames(20);
+		e.run({ seq: 1, kind: "island", id: "island", x: 1600, y: 1600, shiftPx: 0 }, () => undefined);
+		frames(1, 25);
+		expect(e.stats().jumpFrameSamples).toBe(0);
+		frames(1, 5);
+		frames(1, 22);
+		expect(e.stats()).toMatchObject({
+			jumpFrameSamples: 2,
+			jumpWorstFrameMs: 22,
+			jumpFramesOver144HzBudget: 1,
+		});
+		frames(100, 5);
+		const completed = e.stats();
+		expect(completed.jumpFrameSamples).toBe(82);
+		frames(30, 50);
+		expect(e.stats()).toMatchObject({
+			jumpFrameSamples: completed.jumpFrameSamples,
+			jumpWorstFrameMs: 22,
+			jumpFramesOver144HzBudget: 1,
+		});
+		e.destroy();
+	});
+
+	it("resets measurements when a new animation replaces an active one", () => {
+		const { e } = makeEngine();
+		e.fitRect(COMPACT);
+		frames(2, 20);
+		expect(e.stats().jumpFramesOver144HzBudget).toBe(1);
+		e.fitRect(COMPACT);
+		frames(1, 30);
+		expect(e.stats()).toMatchObject({
+			jumpFrameSamples: 0,
+			jumpWorstFrameMs: 0,
+			jumpFramesOver144HzBudget: 0,
+		});
+		frames(1, 4);
+		expect(e.stats()).toMatchObject({
+			jumpFrameSamples: 1,
+			jumpWorstFrameMs: 4,
+			jumpFramesOver144HzBudget: 0,
+		});
+		e.destroy();
+	});
+});
+
+describe("3D engine: detailed tile uploads", () => {
+	function detailView() {
+		const closed = vi.fn();
+		fetchImpl = async (url) => {
+			if (!url.startsWith("tile:0/")) throw new Error("No other tiles");
+			return { ok: true, blob: async () => ({ url }) };
+		};
+		(globalThis as Record<string, unknown>).createImageBitmap = async () => ({ close: closed });
+		const { e } = makeEngine({ detail: true });
+		e.setView({ kind: "3d", target: [512, 0, 512], distance: 500, polar: 0.1, azimuth: 0 });
+		frames(4);
+		const uploads = (e.renderer as unknown as { uploads: THREE.Texture[] }).uploads;
+		return { e, closed, uploads };
+	}
+
+	it("admits a decoded burst one texture per frame and leaves the settled view idle", async () => {
+		const { e, closed, uploads } = detailView();
+		await settle();
+		expect(e.stats().loading).toBe(4);
+		expect(uploads).toHaveLength(0);
+		const refresh = vi.spyOn(e.tiles[0].mat.uniforms.uQHas.value, "set");
+		for (let count = 1; count <= 4; count++) {
+			frames(1);
+			expect(uploads).toHaveLength(count);
+			// setTileTexture resets the vector and writes four quadrant flags for this mesh.
+			expect(refresh).toHaveBeenCalledTimes(count * 2);
+		}
+		expect(closed).toHaveBeenCalledTimes(4);
+		const frameCount = e.stats().frames;
+		frames(8);
+		expect(e.stats().frames).toBe(frameCount);
+		e.destroy();
+		expect(closed).toHaveBeenCalledTimes(4);
+	});
+
+	it("closes queued tiles when a jump makes them unnecessary before upload", async () => {
+		const { e, closed, uploads } = detailView();
+		await settle();
+		expect(e.stats().loading).toBe(4);
+		e.setView({ kind: "3d", target: [1600, 0, 1600], distance: 16000, polar: 0.7, azimuth: 0 });
+		frames(1);
+		expect(closed).toHaveBeenCalledTimes(4);
+		expect(uploads).toHaveLength(0);
+		e.destroy();
+	});
+
+	it("closes queued tiles and cancels uploads when the map is destroyed", async () => {
+		const { e, closed, uploads } = detailView();
+		await settle();
+		expect(e.stats().loading).toBe(4);
+		e.destroy();
+		frames(2);
+		expect(closed).toHaveBeenCalledTimes(4);
+		expect(uploads).toHaveLength(0);
 	});
 });
 

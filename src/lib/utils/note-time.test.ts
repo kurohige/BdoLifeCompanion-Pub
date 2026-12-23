@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
-import { parseWhen } from "./note-time";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { parseWhen, resolveReminderClock } from "./note-time";
 import { parseCapture } from "./note-parser";
-import { sectionOf, startOfLocalDay, dueChip, farDueText, isOverdue } from "./note-format";
+import { sectionOf, startOfLocalDay, dueChip, farDueText, isOverdue, reminderDay } from "./note-format";
+import { m } from "$lib/paraglide/messages";
 import type { Note } from "$lib/models/notes";
 
 // Local-time construction keeps every expectation independent of the zone
@@ -21,6 +22,11 @@ describe("parseWhen: relative", () => {
 		["in 1h 30m", 90],
 		["in 1 day", 24 * 60],
 		["IN 5M", 5],
+		["en 20 minutos", 20],
+		["en 1 hora y 30 minutos", 90],
+		["en 20m", 20],
+		["en 1h 30m", 90],
+		["EN 1 DÍA", 24 * 60],
 	])("%s", (text, minutes) => {
 		expect(parseWhen(text, NOW)?.when).toBe(NOW + minutes * MIN);
 	});
@@ -28,6 +34,8 @@ describe("parseWhen: relative", () => {
 	it("rejects zero and more than a week", () => {
 		expect(parseWhen("in 0m", NOW)).toBeNull();
 		expect(parseWhen("in 8d", NOW)).toBeNull();
+		expect(parseWhen("en 0 minutos", NOW)).toBeNull();
+		expect(parseWhen("en 7 días y 1 minuto", NOW)).toBeNull();
 	});
 });
 
@@ -44,6 +52,10 @@ describe("parseWhen: clock", () => {
 		["tomorrow 9:00", local(14, 9)],
 		["tomorrow at 9am", local(14, 9)],
 		["tomorrow 12am", local(14, 0)],
+		["hoy a las 18:30", local(13, 18, 30)],
+		["a las 9:00", local(14, 9)],
+		["mañana a las 9:00", local(14, 9)],
+		["mañana 9:00", local(14, 9)],
 	])("%s", (text, expected) => {
 		expect(parseWhen(text, NOW)?.when).toBe(expected);
 	});
@@ -65,6 +77,8 @@ describe("parseWhen: clock", () => {
 		expect(parseWhen("at 18:75", NOW)).toBeNull();
 		expect(parseWhen("at 0pm", NOW)).toBeNull();
 		expect(parseWhen("at 13pm", NOW)).toBeNull();
+		expect(parseWhen("a las 25:00", NOW)).toBeNull();
+		expect(parseWhen("mañana a las 18:75", NOW)).toBeNull();
 	});
 });
 
@@ -87,6 +101,7 @@ describe("parseWhen: where the phrase may sit", () => {
 
 	it("never in the middle", () => {
 		expect(parseWhen("meet at 6pm by the stable", NOW)).toBeNull();
+		expect(parseWhen("revisar a las 18:30 en el establo", NOW)).toBeNull();
 	});
 
 	it("never a bare number or a word that only starts like a time", () => {
@@ -96,6 +111,66 @@ describe("parseWhen: where the phrase may sit", () => {
 		expect(parseWhen("tomorrow", NOW)).toBeNull();
 		expect(parseWhen("tomorrow buy reagents", NOW)).toBeNull();
 		expect(parseWhen("put it in 2 boxes", NOW)).toBeNull();
+		expect(parseWhen("guardar en 2 cajas", NOW)).toBeNull();
+		expect(parseWhen("revisar a las 9", NOW)).toBeNull();
+	});
+
+	it("strips a Spanish phrase at the end and preserves its spelling", () => {
+		expect(parseWhen("revisar nodos MAÑANA a las 9:00", NOW)).toEqual({
+			when: local(14, 9),
+			rest: "revisar nodos",
+			phrase: "MAÑANA a las 9:00",
+		});
+	});
+});
+
+describe("reminder dates", () => {
+	const initialZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+	it("reserves today and tomorrow for their own calendar days", () => {
+		const later = parseCapture("/remind in 3d stable", "cat", NOW)?.when;
+		expect(later).toBe(NOW + 3 * 24 * 60 * MIN);
+		expect(reminderDay(later!, NOW)).toBe("date");
+		expect(reminderDay(local(12, 18), NOW)).toBe("date");
+		expect(reminderDay(local(13, 9), NOW)).toBe("today");
+		expect(reminderDay(local(14, 23), NOW)).toBe("tomorrow");
+	});
+
+	afterEach(() => {
+		// On Windows, deleting TZ leaves Node using the last assigned zone.
+		vi.stubEnv("TZ", initialZone);
+		vi.unstubAllEnvs();
+	});
+
+	it("keeps the requested clock tomorrow after today's spring-forward gap has passed", () => {
+		vi.stubEnv("TZ", "America/New_York");
+		const noonAfterGap = Date.UTC(2026, 2, 8, 16);
+		const nextClock = Date.UTC(2026, 2, 9, 6, 30);
+		expect(new Date(noonAfterGap).getHours()).toBe(12);
+		expect(resolveReminderClock(2, 30, noonAfterGap)).toBe(nextClock);
+		expect(parseWhen("at 02:30", noonAfterGap)?.when).toBe(nextClock);
+
+		const noonBeforeGap = Date.UTC(2026, 2, 7, 17);
+		const clockInGap = Date.UTC(2026, 2, 8, 7, 30);
+		expect(parseWhen("tomorrow 02:30", noonBeforeGap)?.when).toBe(clockInGap);
+		expect(reminderDay(clockInGap, noonBeforeGap)).toBe("tomorrow");
+	});
+
+	it("formats far and overdue chips in the latest zone and the requested locale", () => {
+		const now = Date.UTC(2026, 11, 13, 14);
+		const when = Date.UTC(2026, 11, 16, 5);
+		const note = { when } as Note;
+		for (const zone of ["America/New_York", "America/Los_Angeles"]) {
+			vi.stubEnv("TZ", zone);
+			const date = new Date(when);
+			expect(date.getHours()).toBe(zone === "America/New_York" ? 0 : 21);
+			for (const locale of ["en", "es"]) {
+				const time = date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
+				const day = date.toLocaleDateString(locale, { weekday: "short" });
+				expect(farDueText(when, now, locale)).toBe(m.scratchpad_due_on({ day, time }));
+				expect(dueChip(note, when, locale)).toEqual({ text: m.scratchpad_was_due({ time }), overdue: true });
+			}
+		}
 	});
 });
 
@@ -133,6 +208,18 @@ describe("parseCapture with a time", () => {
 		expect(n?.when).toBe(local(13, 18));
 		expect(n?.title).toBe("Kzarka");
 		expect(n?.tag).toBe("#boss");
+	});
+
+	it("captures Spanish reminder text or keeps the invalid time as text", () => {
+		expect(parseCapture("/remind mañana a las 9:00 revisar nodos", "cat", NOW)).toMatchObject({
+			title: "revisar nodos",
+			when: local(14, 9),
+		});
+		expect(parseCapture("/remind a las 25:00", "cat", NOW)).toMatchObject({
+			title: "a las 25:00",
+			when: null,
+		});
+		expect(parseCapture("revisar nodos mañana a las 9:00", "cat", NOW)?.when).toBeUndefined();
 	});
 
 	it("/remind with only a time keeps the phrase as its title", () => {

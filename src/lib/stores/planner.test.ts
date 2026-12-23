@@ -70,12 +70,65 @@ function setup(
 const need = (name: string) =>
 	get(shoppingListStore).find((i) => i.name.toLowerCase() === name.toLowerCase());
 
+const step = (id: string) => get(craftingStepsStore).find((entry) => entry.recipeId === id);
+
 const base = () => [
 	recipe("goal", "Goal", [["A", 1], ["B", 1]]),
 	recipe("a", "A", [["X", 1]]),
 	recipe("b", "B", [["X", 1]]),
 	recipe("x", "X", [["Raw x", 10]]),
 ];
+
+describe("planner substitutes", () => {
+	function withOptions(id: string, name: string, primary = "Starch", amount = 5) {
+		const r = recipe(id, name, []);
+		return { ...r, ingredients: [{ itemId: primary, amount, alternatives: [
+			{ itemId: "Wheat", amount: 5 }, { itemId: "Barley", amount: 5 },
+		] }] };
+	}
+
+	it("uses complete batches only and keeps Have tied to the listed stock", () => {
+		const beer = withOptions("beer", "Beer");
+		setup([beer], { wheat: 2, barley: 3 }, ["beer", "Beer"]);
+		expect(need("Starch")?.deficit).toBe(5);
+		setup([beer], { wheat: 7, barley: 8, starch: 2 }, ["beer", "Beer"], 3);
+		const substitutes = [{ name: "Wheat", quantity: 5 }, { name: "Barley", quantity: 5 }];
+		expect(need("Starch")).toMatchObject({ inventoryQuantity: 2, quantityNeeded: 15, deficit: 3, substitutes });
+		expect(step("beer")?.ingredients[0].substitutes).toEqual(substitutes);
+		expect(get(inventoryStore).get("wheat")).toBe(7);
+		inventoryAwareStore.set(false);
+		expect(need("Starch")?.deficit).toBe(13);
+		expect(need("Starch")?.substitutes).toBeUndefined();
+	});
+
+	it("prefers direct batches, spends substitutes once and aggregates repeated leaves", () => {
+		const plan = [recipe("goal", "Goal", [["A", 1], ["B", 1]]), withOptions("a", "A"), withOptions("b", "B")];
+		setup(plan, { starch: 5, wheat: 10 }, ["goal", "Goal"], 2);
+		expect(need("Starch")).toMatchObject({ deficit: 5, substitutes: [{ name: "Wheat", quantity: 10 }] });
+		const branches = get(plannerTreeStore)!.children;
+		expect(branches.map((node) => node.children[0].substitutes)).toEqual([
+			[{ name: "Wheat", quantity: 5 }], [{ name: "Wheat", quantity: 5 }],
+		]);
+		expect(need("Starch")?.substitutes?.[0].quantity).toBe(10);
+	});
+
+	it("applies the slot ratio before expanding an intermediate and leaves the remainder for later needs", () => {
+		const goal = withOptions("goal", "Goal", "Mix", 3);
+		const mix = recipe("mix", "Mix", [["Wheat", 2]]);
+		setup([goal, mix], { wheat: 6, mix: 1 }, ["goal", "Goal"], 2);
+		expect(step("mix")?.quantity).toBe(2);
+		expect(need("Wheat")?.deficit).toBe(3);
+		expect(step("goal")?.ingredients[0].substitutes).toEqual([{ name: "Wheat", quantity: 5 }]);
+		setup([goal, mix], { wheat: 5 }, ["goal", "Goal"]);
+		expect(step("mix")).toBeUndefined();
+		expect(need("Wheat")?.deficit ?? 0).toBe(0);
+	});
+
+	it("never invents a rate from a group display list", () => {
+		setup([recipe("goal", "Goal", [["Meat", 3]])], { "deer meat": 50 }, ["goal", "Goal"]);
+		expect(need("Meat")?.deficit).toBe(3);
+	});
+});
 
 describe("planner held-stock deduction", () => {
 	beforeEach(() => {
@@ -103,6 +156,30 @@ describe("planner held-stock deduction", () => {
 	it("goal quantity 3, held 4 of X, needs 6 X total -> 2 X to craft", () => {
 		setup(base(), { x: 4 }, ["goal", "Goal"], 3);
 		expect(need("Raw x")?.deficit).toBe(20);
+		expect(step("x")?.quantity).toBe(2);
+	});
+
+	it("shows the goal deficit and gross ingredients only when inventory awareness is on", () => {
+		setup([recipe("goal", "Goal", [["Raw", 2]])], { goal: 3, raw: 1 }, ["goal", "Goal"], 5);
+		expect(step("goal")).toMatchObject({ quantity: 2, ingredients: [{ totalAmount: 4 }] });
+		expect(need("Raw")?.deficit).toBe(3);
+
+		inventoryAwareStore.set(false);
+		expect(step("goal")).toMatchObject({ quantity: 5, ingredients: [{ totalAmount: 10 }] });
+	});
+
+	it("omits crafting steps fully covered by inventory", () => {
+		setup(base(), { x: 2 }, ["goal", "Goal"]);
+		expect(step("x")).toBeUndefined();
+		setup(base(), { goal: 1 }, ["goal", "Goal"]);
+		expect(get(craftingStepsStore)).toEqual([]);
+	});
+
+	it("preserves quantities for repeated ingredient slots across branches", () => {
+		const recipes = base();
+		recipes[3] = recipe("x", "X", [["Raw x", 2], ["Raw x", 5]]);
+		setup(recipes, {}, ["goal", "Goal"]);
+		expect(step("x")?.ingredients.map(({ totalAmount }) => totalAmount)).toEqual([4, 10]);
 	});
 
 	it("a held raw leaf shared by two branches is counted once", () => {
@@ -140,6 +217,30 @@ describe("planner held-stock deduction", () => {
 		];
 		setup(recipes, {}, ["a", "A"]);
 		expect(JSON.stringify(get(plannerTreeStore))).toContain("(circular)");
+	});
+
+	it.each([
+		{ mode: "inventory-aware", inventoryAware: true, deficits: [2, 3], total: 5 },
+		{ mode: "gross", inventoryAware: false, deficits: [4, 6], total: 10 },
+	])("adds the allocated leaf deficits across cyclic branches in $mode mode", ({ inventoryAware, deficits, total }) => {
+		const recipes = [
+			recipe("goal", "Goal", [["A", 1]]),
+			recipe("a", "A", [["B", 1], ["C", 1]]),
+			recipe("b", "B", [["A", 2]]),
+			recipe("c", "C", [["A", 3]]),
+		];
+		setup(recipes, { a: 1 }, ["goal", "Goal"], 2);
+		inventoryAwareStore.set(inventoryAware);
+
+		const intermediate = get(plannerTreeStore)!.children[0];
+		expect(intermediate.deficit).toBe(1);
+		const leaves = intermediate.children.map((branch) => branch.children[0]);
+		expect(leaves.map(({ isLeaf, deficit }) => ({ isLeaf, deficit }))).toEqual(
+			deficits.map((deficit) => ({ isLeaf: true, deficit })),
+		);
+		expect(get(shoppingListStore)).toMatchObject([
+			{ itemId: "a", quantityNeeded: total, inventoryQuantity: 1, deficit: total },
+		]);
 	});
 
 	it("a [Party] recipe whose ingredient is the plain item gets a leaf, not (circular)", () => {
@@ -279,9 +380,11 @@ describe("planner processing", () => {
 		it("held processed stock is deducted once and never goes negative", () => {
 			setupMulti(shared(), { flour: 10 }, ["meal", "Meal"]);
 			expect(need("Wheat")?.quantityNeeded ?? 0).toBe(0);
+			expect(step("grinding_flour")).toBeUndefined();
 			setupMulti(shared(), { flour: 1 }, ["meal", "Meal"]); // 3 of 4 still needed -> 1 craft
 			expect(totalCrafts()).toBe(1);
 			expect(need("Wheat")?.quantityNeeded).toBe(3);
+			expect(step("grinding_flour")).toMatchObject({ quantity: 3, ingredients: [{ totalAmount: 3 }] });
 		});
 	});
 

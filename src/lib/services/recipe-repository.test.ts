@@ -107,13 +107,31 @@ describe("RecipeRepository furniture", () => {
 		expect((await new RecipeRepository().loadCategory("furniture")).kinds).toBeNull();
 	});
 
-	it("merges a material listed twice (Bandless Coral Carpet: Flax Fabric 200 + 30)", async () => {
+	it("keeps Bandless Coral Carpet's Flax Fabric and Flax Thread as separate materials", async () => {
 		stubFetch();
 		const catalog = await new RecipeRepository().loadCategory("furniture");
-		const r = catalog.recipes.find((x) => x.name === "Bandless Coral Carpet")!;
-		const flax = r.ingredients.filter((i) => i.itemId === "Flax Fabric");
-		expect(flax).toHaveLength(1);
-		expect(flax[0].amount).toBe(230);
+		const r = catalog.recipes.find((x) => x.name === "Bandless Coral Carpet");
+		expect(r?.ingredients).toEqual([
+			{ itemId: "Mystical Parchment", amount: 4 },
+			{ itemId: "Flax Fabric", amount: 200 },
+			{ itemId: "Trace of Nature", amount: 50 },
+			{ itemId: "Flax Thread", amount: 30 },
+			{ itemId: "Knitting Yarn", amount: 20 },
+		]);
+	});
+});
+
+describe("RecipeRepository alchemy", () => {
+	it.each([
+		["Sturdy Whale Tendon Elixir", 4],
+		["Sturdy Whale Tendon Potion", 2],
+	])("sums the repeated Sturdy Forest Tread slots for %s", async (name, amount) => {
+		stubFetch();
+		const catalog = await new RecipeRepository().loadCategory("alchemy");
+		const r = catalog.recipes.find((x) => x.name === name);
+		expect(r?.ingredients.filter((i) => i.itemId === "Sturdy Forest Tread")).toEqual([
+			{ itemId: "Sturdy Forest Tread", amount },
+		]);
 	});
 });
 

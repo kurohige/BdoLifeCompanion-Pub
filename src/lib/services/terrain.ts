@@ -137,6 +137,11 @@ export async function terrainFromBytes(info: MapTerrainInfo, bytes: ArrayBuffer)
 	return { width: info.width, height: info.height, data: new Uint16Array(bytes), info };
 }
 
+export async function terrainFromPacked(info: MapTerrainInfo, packed: ArrayBuffer): Promise<Terrain | null> {
+	const grid = await decodeHeightsV2(packed, info.width, info.height);
+	return grid ? terrainFromBytes(info, grid.buffer as ArrayBuffer) : null;
+}
+
 /**
  * Fetches `heights.v2.bin`, unpacks it and checks it. `urlFor` is the `bdomap` URL helper (the caller owns
  * `convertFileSrc`); `fetchFn` is only replaced in tests. Returns `null` when the manifest has no
@@ -152,9 +157,7 @@ export async function loadTerrain(
 	try {
 		const res = await fetchFn(urlFor(info.file, manifest.revision));
 		if (!res.ok) return null;
-		const grid = await decodeHeightsV2(await res.arrayBuffer(), info.width, info.height);
-		if (!grid) return null;
-		return await terrainFromBytes(info, grid.buffer as ArrayBuffer);
+		return await terrainFromPacked(info, await res.arrayBuffer());
 	} catch {
 		return null;
 	}

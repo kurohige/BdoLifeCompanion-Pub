@@ -127,7 +127,7 @@ function findPreviousSpawn(
 export function formatCountdown(ms: number): string {
 	if (ms <= 0) return "NOW!";
 
-	const totalSeconds = Math.floor(ms / 1000);
+	const totalSeconds = Math.ceil(ms / 1000);
 	const hours = Math.floor(totalSeconds / 3600);
 	const minutes = Math.floor((totalSeconds % 3600) / 60);
 	const seconds = totalSeconds % 60;
@@ -145,7 +145,7 @@ export function formatCountdown(ms: number): string {
  */
 export function formatCountdownClock(ms: number): string {
 	if (ms <= 0) return "NOW!";
-	const totalSeconds = Math.floor(ms / 1000);
+	const totalSeconds = Math.ceil(ms / 1000);
 	const hours = Math.floor(totalSeconds / 3600);
 	const minutes = Math.floor((totalSeconds % 3600) / 60);
 	const seconds = totalSeconds % 60;
@@ -155,7 +155,7 @@ export function formatCountdownClock(ms: number): string {
 /** Format milliseconds as `MM:SS` — the mini bar's 5-minute escalation line. */
 export function formatCountdownMinSec(ms: number): string {
 	if (ms <= 0) return "00:00";
-	const totalSeconds = Math.floor(ms / 1000);
+	const totalSeconds = Math.ceil(ms / 1000);
 	const minutes = Math.floor(totalSeconds / 60);
 	const seconds = totalSeconds % 60;
 	return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
@@ -168,14 +168,36 @@ export function formatSpawnTime(spawnDate: Date): string {
 	return spawnDate.toLocaleTimeString(getCurrentLocale(), { hour: "2-digit", minute: "2-digit" });
 }
 
+function cacheScheduleWithinMinute<T>(
+	find: (region: Region, now: Date, hidden: Set<BossId>) => T,
+) {
+	let cached: { region: Region; hiddenKey: string; tick: number; result: T } | undefined;
+
+	return (region: Region, tick: number, hidden: readonly BossId[]): T => {
+		const hiddenKey = hidden.join(",");
+		// Spawns occur on UTC minute boundaries. A backward clock jump forces a refresh.
+		if (!cached || cached.region !== region || cached.hiddenKey !== hiddenKey
+			|| tick < cached.tick || Math.floor(tick / 60_000) !== Math.floor(cached.tick / 60_000)) {
+			cached = { region, hiddenKey, tick, result: find(region, new Date(tick), new Set(hidden)) };
+		}
+		cached.tick = tick;
+		return cached.result;
+	};
+}
+
+const nextSchedule = cacheScheduleWithinMinute((region, now, hidden) => findNextSpawns(region, now, 5, hidden));
+const previousSchedule = cacheScheduleWithinMinute(findPreviousSpawn);
+
 // Derived store: next boss spawns (updates every second via tickStore)
 export const nextBossSpawns = derived(
 	[tickStore, settingsStore],
 	([$tick, $settings]) => {
 		const region = ($settings.server_region ?? "NA") as Region;
-		const hidden = new Set<BossId>(($settings.hidden_bosses ?? []) as BossId[]);
-		const now = new Date($tick);
-		return findNextSpawns(region, now, 5, hidden);
+		const hidden = ($settings.hidden_bosses ?? []) as BossId[];
+		return nextSchedule(region, $tick, hidden).map((info) => ({
+			...info,
+			remainingMs: info.spawnDate.getTime() - $tick,
+		}));
 	}
 );
 
@@ -187,9 +209,9 @@ export const previousBossSpawn = derived(
 	[tickStore, settingsStore],
 	([$tick, $settings]) => {
 		const region = ($settings.server_region ?? "NA") as Region;
-		const hidden = new Set<BossId>(($settings.hidden_bosses ?? []) as BossId[]);
-		const now = new Date($tick);
-		return findPreviousSpawn(region, now, hidden);
+		const hidden = ($settings.hidden_bosses ?? []) as BossId[];
+		const info = previousSchedule(region, $tick, hidden);
+		return info && { ...info, elapsedMs: $tick - info.spawnDate.getTime() };
 	}
 );
 

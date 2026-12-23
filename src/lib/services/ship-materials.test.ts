@@ -19,6 +19,7 @@ import type {
 } from "$lib/models/bartering";
 import {
 	computeShipMaterialTotals,
+	computeShipProgress,
 	massProcessBatches,
 	rollUpIngredients,
 } from "./ship-materials";
@@ -308,5 +309,41 @@ describe("rollUpIngredients", () => {
 		for (let i = 1; i < flat.length; i++) {
 			expect(flat[i - 1].amount).toBeGreaterThanOrEqual(flat[i].amount);
 		}
+	});
+});
+
+describe("ship progress", () => {
+	it("reserves 100% for completion when one Advance blueprint is missing", () => {
+		const progress = emptyProgress("advance");
+		for (const stage of advance.stages) {
+			for (const mat of stage.materials) progress.materials[mat.id] = mat.needed;
+		}
+		progress.materials.blueprint_falasi_cannon--;
+
+		const { stages, overallPercent } = computeShipProgress(advance, progress);
+		expect(stages[0]).toMatchObject({ percent: 99, isCompleted: false, isTracked: true });
+		expect(overallPercent).toBe(99);
+
+		progress.materials.blueprint_falasi_cannon++;
+		expect(computeShipProgress(advance, progress).stages[0].percent).toBe(100);
+		expect(computeShipProgress(advance, progress).overallPercent).toBe(100);
+	});
+
+	it("counts explicit completion without requiring entered material progress", () => {
+		const progress = emptyProgress("advance");
+		for (const stage of advance.stages) progress.completedStages[stage.id] = true;
+		const { stages, overallPercent } = computeShipProgress(advance, progress);
+		expect(stages[0]).toMatchObject({ percent: 100, isCompleted: true, isTracked: false });
+		expect(overallPercent).toBe(100);
+	});
+
+	it("caps material surpluses and leaves unstarted stages untracked", () => {
+		const progress = emptyProgress("advance");
+		progress.materials.blueprint_falasi_cannon = 999;
+		const { stages, overallPercent } = computeShipProgress(advance, progress);
+		expect(stages[0]).toMatchObject({ percent: 4, isTracked: true });
+		expect(stages[1]).toMatchObject({ percent: 0, isTracked: false });
+		expect(overallPercent).toBe(0);
+		expect(computeShipProgress(undefined, progress)).toEqual({ stages: [], overallPercent: 0 });
 	});
 });

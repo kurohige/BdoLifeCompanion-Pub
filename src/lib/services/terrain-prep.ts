@@ -23,6 +23,9 @@ export const HEIGHT_SCALE = 2;
  */
 export const GAP_RAMP_SLOPE = 0.5;
 
+/** Largest covered lake in the shipped grid is 100 samples. Larger gaps stay unfilled. */
+export const MAX_LAKE_SAMPLES = 128;
+
 /** World units per u16 step. */
 export function unitsPerStep(info: MapTerrainInfo): number {
 	return (info.hMax - info.hMin) / 65535;
@@ -54,7 +57,8 @@ export interface LakeFillResult {
  * their rim. A hole is a connected region (8 neighbours) of `noTerrain` samples that:
  *   - does not touch the edge of the grid, and
  *   - has only real terrain above the sea on its rim (no sample at or below `seaV`, which
- *     includes the deep-ocean fill).
+ *     includes the deep-ocean fill), and
+ *   - contains at most MAX_LAKE_SAMPLES samples.
  * Every sample of such a hole gets the rim's lowest value. Nothing outside the holes changes;
  * `data` itself is not modified.
  */
@@ -108,7 +112,7 @@ export function fillLakeHoles(
 				}
 			}
 		}
-		if (edge || sea || rimMin === Infinity) continue;
+		if (edge || sea || len > MAX_LAKE_SAMPLES || rimMin === Infinity) continue;
 		holes++;
 		samples += len;
 		for (let k = 0; k < len; k++) out[queue[k]] = rimMin;
@@ -120,6 +124,7 @@ export interface RampResult {
 	data: Uint16Array;
 	/** Samples lowered. */
 	lowered: number;
+	maxSample: number;
 }
 
 /**
@@ -169,15 +174,18 @@ export function rampGapEdges(
 		}
 	const out = new Uint16Array(data);
 	let lowered = 0;
+	let maxSample = 0;
 	for (let o = 0; o < out.length; o++) {
-		if (out[o] <= seaV) continue;
-		const cap = Math.round(seaV + dist[o] * capPerSample);
-		if (out[o] > cap) {
-			out[o] = cap;
-			lowered++;
+		if (out[o] > seaV) {
+			const cap = Math.round(seaV + dist[o] * capPerSample);
+			if (out[o] > cap) {
+				out[o] = cap;
+				lowered++;
+			}
 		}
+		if (out[o] > maxSample) maxSample = out[o];
 	}
-	return { data: out, lowered };
+	return { data: out, lowered, maxSample };
 }
 
 export interface PreparedTerrain {
@@ -185,6 +193,7 @@ export interface PreparedTerrain {
 	holes: number;
 	holeSamples: number;
 	lowered: number;
+	maxSample: number;
 }
 
 /**
@@ -203,5 +212,6 @@ export function prepareTerrain(t: Terrain, worldPerMapPx: number, slope = GAP_RA
 		holes: lakes.holes,
 		holeSamples: lakes.samples,
 		lowered: ramp.lowered,
+		maxSample: ramp.maxSample,
 	};
 }

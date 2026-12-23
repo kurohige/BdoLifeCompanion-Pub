@@ -3,7 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildRecipeIndex } from "./recipe-index";
-import { remapFavorites, remapInventory, remapPlans, remapQueue } from "./recipe-renames";
+import { countAvailableFavorites } from "./available-favorites";
+import { remapFavorites, remapInventory, remapPlans, remapQueue, renamedRecipeId, renamedRecipeName } from "./recipe-renames";
 import type { Recipe } from "$lib/models/recipe";
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../static/data/recipes");
@@ -11,7 +12,14 @@ const load = (f: string) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"
 const files = ["alchemy", "cooking", "draughts", "furniture", "processing"] as const;
 const catalogs = new Map(files.map((f) => [f, load(`${f}.json`)]));
 
-/** Ids and names of what the game removed (alchemy 2026-09-03, processing Apeiron 2026-09-17). */
+const REMOVED_CRYSTALS = [
+	["won_glorious_crystal_of_courage_ignore_knockback_resistance", "Won Glorious Crystal of Courage - Ignore Knockback Resistance", 15695],
+	["bon_glorious_crystal_of_courage_ignore_knockback_resistance", "Bon Glorious Crystal of Courage - Ignore Knockback Resistance", 15696],
+	["jin_glorious_crystal_of_courage_ignore_knockback_resistance", "Jin Glorious Crystal of Courage - Ignore Knockback Resistance", 15697],
+	["olucas_crystal_ignore_knockback_resistance", "Olucas' Crystal - Ignore Knockback Resistance", 15708],
+] as const;
+
+/** Ids and names of recipes retired from the active catalog. */
 const REMOVED_ALCHEMY: Array<[string, string]> = [
 	["flawless_spirit_stone", "Flawless Spirit Stone"],
 	["rough_opulent_crystal", "Rough Opulent Crystal"],
@@ -20,11 +28,12 @@ const REMOVED_ALCHEMY: Array<[string, string]> = [
 	["tenacious_origin_of_life", "Tenacious Origin of Life"],
 	["vell_s_fine_powder", "Vell's Fine Powder"],
 	["shining_spirit_stone", "Shining Spirit Stone"],
+	...REMOVED_CRYSTALS.map(([id, name]): [string, string] => [id, name]),
 ];
 const REMOVED_PROCESSING = ["necklace", "earring", "ring", "belt"].map((p) => `heating_apeiron_${p}`);
 const REMOVED_IDS = [...REMOVED_ALCHEMY.map(([id]) => id), ...REMOVED_PROCESSING];
-// Items only those recipes used, plus the seven outputs.
-const GONE_ITEM_NAMES = [...REMOVED_ALCHEMY.map(([, n]) => n), "Reagent of Harmonious Spirits", "Mystical Spirit Powder"].map((n) => n.toLowerCase());
+// Retired outputs and ingredients with no remaining recipes.
+const GONE_ITEM_NAMES = [...REMOVED_ALCHEMY.map(([, n]) => n), "Reagent of Harmonious Spirits", "Mystical Spirit Powder", "Essence of Courage"].map((n) => n.toLowerCase());
 
 describe("recipes removed by the patches", () => {
 	it("are absent from every recipe file", () => {
@@ -34,6 +43,18 @@ describe("recipes removed by the patches", () => {
 		for (const [, name] of REMOVED_ALCHEMY) {
 			expect(catalogs.get("alchemy")!.recipes.find((r) => r.name === name), name).toBeUndefined();
 		}
+	});
+
+	it("retires the four crystal source ids and keeps the separate Gallantry item mapping", () => {
+		const alchemy = catalogs.get("alchemy")!;
+		const sourceIds = alchemy.recipes.map((recipe: Recipe & { bdolytics_id?: number }) => recipe.bdolytics_id);
+		const mapping = JSON.parse(fs.readFileSync(path.join(dir, "../items/item-ids.json"), "utf8"));
+		for (const [, name, sourceId] of REMOVED_CRYSTALS) {
+			expect(sourceIds).not.toContain(sourceId);
+			expect(mapping.ids[name.toLowerCase()]).toBeUndefined();
+		}
+		expect(mapping.ids["essence of courage"]).toBeUndefined();
+		expect(mapping.ids["essence of gallantry"]).toBe(45107);
 	});
 
 	it("are used as an ingredient or alternative by no recipe, and have no item entry left", () => {
@@ -62,6 +83,25 @@ describe("recipes removed by the patches", () => {
 describe("saved references to a removed recipe", () => {
 	const index = buildRecipeIndex([...catalogs].map(([cat, f]) => [cat, f]));
 
+	it("preserves crystal references and keeps Courage and Gallantry stock distinct", () => {
+		const favorites = REMOVED_CRYSTALS.map(([id]) => id);
+		const plans = REMOVED_CRYSTALS.map(([id, name]) => ({ goalRecipeId: id, goalRecipeName: name, completedSteps: [id] }));
+		const queue = REMOVED_CRYSTALS.map(([id, name]) => ({ recipeId: id, recipeName: name, quantity: 3 }));
+		const stock = new Map(REMOVED_CRYSTALS.map(([, name]) => [name.toLowerCase(), 4]));
+		stock.set("essence of courage", 3);
+		stock.set("essence of gallantry", 5);
+		expect(remapFavorites(favorites)).toEqual(favorites);
+		expect(remapPlans(plans)).toEqual(plans);
+		expect(remapQueue(queue)).toEqual(queue);
+		for (const [id, name] of REMOVED_CRYSTALS) {
+			expect(renamedRecipeId(id)).toBe(id);
+			expect(renamedRecipeName(name)).toBe(name);
+		}
+		const remapped = remapInventory(stock, (name) => name);
+		expect(remapped.moved).toBe(0);
+		expect(remapped.inventory).toBe(stock);
+	});
+
 	it("find no recipe: the Planner shows its 'could not resolve' line, the queue shows the saved name", () => {
 		for (const id of REMOVED_IDS) expect(index.get(id.toLowerCase()), id).toBeUndefined();
 		for (const [, name] of REMOVED_ALCHEMY) expect(index.get(name.toLowerCase()), name).toBeUndefined();
@@ -70,6 +110,17 @@ describe("saved references to a removed recipe", () => {
 	it("favorites keep the id (not shown, not deleted from the file)", () => {
 		const saved = ["spirit_stone_destruction", "heating_apeiron_ring", "perfume_of_khalk"];
 		expect(remapFavorites(saved)).toEqual(saved);
+		const availableIds = new Set([...catalogs.values()].flatMap((catalog) => catalog.recipes.map((recipe) => recipe.id)));
+		expect(countAvailableFavorites(saved, availableIds)).toBe(1);
+	});
+
+	it("counts unique favorites in the loaded catalogs, including Processing and Furniture", () => {
+		const processingId = catalogs.get("processing")!.recipes[0].id;
+		const furnitureId = catalogs.get("furniture")!.recipes[0].id;
+		const saved = Object.freeze([processingId, furnitureId, processingId, "missing_recipe"]);
+		expect(countAvailableFavorites(saved, new Set())).toBe(0);
+		expect(countAvailableFavorites(saved, new Set([processingId]))).toBe(1);
+		expect(countAvailableFavorites(saved, new Set([processingId, furnitureId]))).toBe(2);
 	});
 
 	it("plans keep goal, name and completed steps untouched", () => {

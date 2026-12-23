@@ -26,6 +26,7 @@ import {
 	unionBox,
 	unmarkedRegions,
 	zoneAt,
+	zoneCoverage,
 	zoneLootView,
 } from "./fishing-zones";
 import { encodeIndex, encodePolygons, encodeSpans, indexFromGrid, spansFromGrid, type ZoneGrid } from "./zone-trace";
@@ -453,6 +454,14 @@ describe("fishZoneRows", () => {
 });
 
 describe("zoneLootView", () => {
+	it("labels missing coverage without hiding recorded rates on hover", () => {
+		expect(zoneCoverage(zone(6, "Empty water"))).toBe("none");
+		expect(zoneCoverage(ZONES[5])).toBe("seen");
+		expect(zoneCoverage({ ...ZONES[2], seen: [540] })).toBe("rates");
+		expect(zoneCoverage(ZONES[4])).toBe("rates");
+		expect(zoneCoverage({ ...ZONES[3], catches: [], groups: [{ ...ZONES[3].groups[0], pct: 0 }] })).toBe("rates");
+	});
+
 	it("lists the groups in slot order with their rows; per-cast chances sum to 100", () => {
 		const v = zoneLootView(ZONES[2]);
 		expect(v.hasRates).toBe(true);
@@ -483,6 +492,11 @@ describe("zoneLootView", () => {
 		expect(v.groups[0]).toMatchObject({ group: "prize", pct: 0 });
 		expect(v.groups[0].rows[0]).toMatchObject({ item: 501, pct: 100, perCast: 0 });
 		expect(v.rodPerCast).toBeCloseTo(75, 10);
+	});
+
+	it("keeps a zone without catch records distinct from a sighting or a measured zero", () => {
+		const empty = zoneLootView(zone(6, "Empty water"));
+		expect(empty).toMatchObject({ hasRates: false, groups: [], harpoon: [], seen: [] });
 	});
 
 	it("says when a zone has no rates, and drops sightings that already have a row", () => {
@@ -575,6 +589,30 @@ describe("searchFish", () => {
 		expect(searchFish(FISH, "perc", inv).map((r) => [r.fish.id, r.rank, r.viaSpanish])).toEqual([[510, 2, false]]);
 		// the zone count comes from the inversion: Mudperch has two water zones
 		expect(mud[0].zones).toBe(2);
+	});
+
+	it("ranks folded exact names before partial matches, even with a one-result limit", () => {
+		const fish: FishingFish[] = [
+			{ ...FISH[0], id: 1, en: "Salmon Trout", es: "Trucha salmonada" },
+			{ ...FISH[0], id: 2, en: "Cherry Salmon", es: "Salmón cereza" },
+			{ ...FISH[0], id: 3, en: "Sockeye", es: "Salmón" },
+			{ ...FISH[0], id: 4, en: "Salmon", es: "Salmón común" },
+		];
+		const zonesOf = new Map([[1, inv.get(501)!], [2, inv.get(501)!]]);
+		expect(searchFish(fish, " SÁLMON ", zonesOf, { limit: 1 }).map((row) => row.fish.id)).toEqual([4]);
+		expect(searchFish(fish.slice(0, 3), " SALMÓN ", zonesOf, { spanish: true, limit: 1 }))
+			.toMatchObject([{ fish: { id: 3 }, rank: 0, viaSpanish: true }]);
+	});
+
+	it("prefers exact Spanish over partial English and refreshes edited names", () => {
+		const fish = { ...FISH[0], en: "Salmon Trout", es: "Salmón" };
+		expect(searchFish([fish], "salmon", inv, { spanish: true }))
+			.toMatchObject([{ rank: 0, viaSpanish: true }]);
+		fish.es = "Trucha";
+		expect(searchFish([fish], "salmon", inv, { spanish: true }))
+			.toMatchObject([{ rank: 0, viaSpanish: false }]);
+		fish.en = "Trout";
+		expect(searchFish([fish], "salmon", inv, { spanish: true })).toEqual([]);
 	});
 });
 

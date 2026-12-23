@@ -44,7 +44,9 @@
 	import { MAX_TITLE_LEN, MAX_BODY_LEN, MAX_TODO_ITEMS } from "$lib/models/notes";
 	import type { Note, StickyColor } from "$lib/models/notes";
 	import { STICKY_COLORS } from "$lib/utils/sticky-colors";
-	import { dueChip, ageOf } from "$lib/utils/note-format";
+	import { dueChip, ageOf, reminderDay, startOfLocalDay } from "$lib/utils/note-format";
+	import { resolveReminderClock } from "$lib/utils/note-time";
+	import { formatListDate } from "$lib/utils/format";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { getNextDailyReset } from "$lib/utils/reset";
 	import { m } from "$lib/paraglide/messages";
@@ -355,16 +357,14 @@
 		return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 	});
 
-	/** today/tomorrow label beside the field. */
+	const reminderDayStart = $derived(startOfLocalDay($tickStore));
+
 	const dayLabel = $derived.by(() => {
 		if (!note || note.when == null) return "";
-		const when = new Date(note.when);
-		const today = new Date($tickStore);
-		const sameDay =
-			when.getFullYear() === today.getFullYear() &&
-			when.getMonth() === today.getMonth() &&
-			when.getDate() === today.getDate();
-		return sameDay ? m.note_time_today() : m.note_time_tomorrow();
+		const day = reminderDay(note.when, reminderDayStart);
+		if (day === "today") return m.note_time_today();
+		if (day === "tomorrow") return m.note_time_tomorrow();
+		return formatListDate(note.when, getCurrentLocale(), new Date(reminderDayStart));
 	});
 
 	function onTimeInput(e: Event) {
@@ -377,11 +377,7 @@
 		}
 		const [hh, mm] = raw.split(":").map((v) => Number.parseInt(v, 10));
 		if (Number.isNaN(hh) || Number.isNaN(mm)) return;
-		const d = new Date();
-		d.setHours(hh, mm, 0, 0);
-		// A time already past today means the user means tomorrow.
-		if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
-		setNoteWhen(n.id, d.getTime());
+		setNoteWhen(n.id, resolveReminderClock(hh, mm, Date.now()));
 	}
 
 	function presetOffset(minutes: number) {

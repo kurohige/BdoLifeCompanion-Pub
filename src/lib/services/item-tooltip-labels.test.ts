@@ -79,6 +79,16 @@ describe("parseTooltip: numbered and variant labels", () => {
 });
 
 describe("parseTooltip: a label printed without its dash", () => {
+	it("keeps both acquisition paragraphs when the heading starts its own section", () => {
+		const r = parse(card(["- Description:", "Plain.", "", "How to Obtain:", "Buy from a vendor.", "", "Also drops from monsters."]), "us");
+		expect(r.text).toEqual({ description: "Plain.", obtain: "Buy from a vendor. Also drops from monsters." });
+	});
+
+	it("keeps the upgrade paragraph separate from a one-line acquisition section", () => {
+		const r = parse(card(["- Description:", "A bow.", "How to Obtain:", "Quest reward", "", "Upgrade instructions."]), "us");
+		expect(r.text).toEqual({ description: "A bow.\nUpgrade instructions.", obtain: "Quest reward" });
+	});
+
 	it("opens its own section after a one-line one (Smooth Milk Tea)", () => {
 		const en = parse(card(["- Description:", "Plain.", "- Duration: 120 min", "- Cooldown: 30 min", "How to Obtain: a sample line"]), "us");
 		expect(en.text.effect).toEqual(["Duration: 120 min", "Cooldown: 30 min"]);
@@ -98,5 +108,21 @@ describe("parseTooltip: a label printed without its dash", () => {
 		expect(r.text.description).toBe("Plain.\nUsage: part of the story");
 		expect(r.text.obtain).toBe("first Second part: still the same text");
 		expect(r.text.effect).toBeUndefined();
+	});
+
+	it("starts new sections inside a description at HTML paragraph breaks", () => {
+		const en = parse(card([
+			"- Description:",
+			"Plain.",
+			"",
+			'<span style="color: #96d4fc">Usage</span>: Craft a sample item',
+			"",
+			'<span style="color: #f3d900">How to Obtain:</span>',
+			"Complete a quest.",
+		]), "us");
+		expect(en.text).toEqual({ description: "Plain.", effect: ["Craft a sample item"], obtain: "Complete a quest." });
+
+		const es = parse(card(["- Descripción:", "Texto.", "", "Efecto:", "Crítico +1", "", "Duración: 60 min"]), "es");
+		expect(es.text).toEqual({ description: "Texto.", effect: ["Crítico +1", "Duración: 60 min"] });
 	});
 });

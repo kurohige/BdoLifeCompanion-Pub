@@ -66,10 +66,10 @@ export async function loadWeeklyTasksProgress(): Promise<void> {
 
 /**
  * Roll progress over if the week changed while the app was open. Called from the
- * weekly view on the shared tick; a cheap no-op while the key still matches.
+ * weekly view on mount and when the reset deadline changes.
  */
-export async function checkWeeklyRollover(nowMs: number = Date.now()): Promise<void> {
-	const { tasks, changed } = rollWeeklyProgress(get(weeklyTasksProgressStore), new Date(nowMs));
+export async function checkWeeklyRollover(): Promise<void> {
+	const { tasks, changed } = rollWeeklyProgress(get(weeklyTasksProgressStore), new Date());
 	if (!changed) return;
 	weeklyTasksProgressStore.set(tasks);
 	await saveWeeklyTasksProgress();
@@ -104,13 +104,13 @@ const debouncedSaveWeeklyTasks = debouncedPendingSave(
 
 // ============== Mutations ==============
 
-function createDefaultProgress(taskId: string): WeeklyTaskProgress {
+function createDefaultProgress(taskId: string, now: Date): WeeklyTaskProgress {
 	return {
 		taskId,
 		highestStageCleared: 0,
 		completedThisWeek: false,
 		firstClearStages: [],
-		weekStartIso: getCurrentWeekStartIso(),
+		weekStartIso: getCurrentWeekStartIso(now),
 	};
 }
 
@@ -118,23 +118,37 @@ function updateTaskProgress(
 	taskId: string,
 	updater: (p: WeeklyTaskProgress) => WeeklyTaskProgress,
 ): void {
-	weeklyTasksProgressStore.update((tasks) => {
-		const idx = tasks.findIndex((t) => t.taskId === taskId);
-		if (idx >= 0) {
-			const updated = [...tasks];
-			updated[idx] = updater(tasks[idx]);
-			return updated;
-		}
-		return [...tasks, updater(createDefaultProgress(taskId))];
-	});
+	// Input can arrive after midnight UTC and before the next view tick.
+	const now = new Date();
+	const { tasks, changed } = rollWeeklyProgress(get(weeklyTasksProgressStore), now);
+	const idx = tasks.findIndex((t) => t.taskId === taskId);
+	const previous = tasks[idx] ?? createDefaultProgress(taskId, now);
+	const next = updater(previous);
+	if (next === previous && !changed) return;
+
+	const updated = next === previous ? tasks : tasks.slice();
+	if (next !== previous) updated[idx < 0 ? updated.length : idx] = next;
+	weeklyTasksProgressStore.set(updated);
 	debouncedSaveWeeklyTasks();
 }
 
+function withHighestStage(progress: WeeklyTaskProgress, stage: number): WeeklyTaskProgress {
+	const highestStageCleared = clampSavedInt(stage); // saved as i32
+	return highestStageCleared === progress.highestStageCleared
+		? progress
+		: { ...progress, highestStageCleared };
+}
+
 export function setHighestStage(taskId: string, stage: number): void {
-	updateTaskProgress(taskId, (p) => ({
-		...p,
-		highestStageCleared: clampSavedInt(stage), // saved as i32
-	}));
+	updateTaskProgress(taskId, (p) => withHighestStage(p, stage));
+}
+
+export function adjustHighestStage(taskId: string, delta: -1 | 1, maxStage: number): void {
+	updateTaskProgress(taskId, (p) => {
+		const visibleStage = Math.max(0, Math.min(p.highestStageCleared, maxStage));
+		if ((delta < 0 && visibleStage === 0) || (delta > 0 && visibleStage === maxStage)) return p;
+		return withHighestStage(p, visibleStage + delta);
+	});
 }
 
 export function toggleCompletedThisWeek(taskId: string): void {
@@ -145,17 +159,15 @@ export function toggleCompletedThisWeek(taskId: string): void {
 }
 
 export function markFirstClear(taskId: string, stage: number): void {
-	updateTaskProgress(taskId, (p) => ({
-		...p,
-		firstClearStages: p.firstClearStages.includes(stage)
-			? p.firstClearStages
-			: [...p.firstClearStages, stage].sort((a, b) => a - b),
-	}));
+	updateTaskProgress(taskId, (p) => p.firstClearStages.includes(stage)
+		? p
+		: { ...p, firstClearStages: [...p.firstClearStages, stage].sort((a, b) => a - b) },
+	);
 }
 
 export function unmarkFirstClear(taskId: string, stage: number): void {
-	updateTaskProgress(taskId, (p) => ({
-		...p,
-		firstClearStages: p.firstClearStages.filter((s) => s !== stage),
-	}));
+	updateTaskProgress(taskId, (p) => p.firstClearStages.includes(stage)
+		? { ...p, firstClearStages: p.firstClearStages.filter((s) => s !== stage) }
+		: p,
+	);
 }

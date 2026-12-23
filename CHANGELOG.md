@@ -4,6 +4,37 @@
 
 ## Unreleased
 
+## v2.11.0 — 2026-12-24
+
+### Crafting and workshops
+
+- Open a furniture item to see which workshops you own and whether each one meets the level requirement.
+- Compare all ratios and recipe counts for a substitute in one row. Item details also show ingredient options and quantities where known.
+- Crafting and Planner count complete batches for each ingredient separately. For Beer, 5 Wheat and 5 Barley cover two batches. 2 Wheat and 3 Barley cannot cover one. Planner shows which alternatives it counted. Logging a craft still deducts ingredients as before.
+- Six groups without verified quantities appear as suggestions only. They do not affect your shopping list.
+- Corrected materials and amounts for 53 furniture recipes. All 772 furniture recipes now have item IDs. Bandless Coral Carpet needs 200 Flax Fabric and 30 Flax Thread.
+
+### Reminders and item information
+
+- Set a Scratchpad reminder in Spanish with `/remind en 20 minutos alimentar al caballo` or `/remind mañana a las 9:00 revisar nodos`.
+- Added Spanish text for 464 more items and made missing translations easier to spot. The Crystal Extraction Tool now shows its ingredients in the recipes without repeating them in the Spanish description.
+- Updated loot choices for 15 grinding zones, including Condensed Twilight Echo boxes in five Inner Edania zones. Previous drops remain in saved logs.
+
+### Other fixes
+
+- The Medium widget now counts down to MENA Node War at 21:00 local time, Sunday through Friday.
+- Settings counts each available favourite recipe once and keeps saved references to retired recipes.
+- Fishing identifies [Guild] Afuaru's Damaged Map Piece when only the item ID is available.
+- Planner counts stock once across goals. Scratchpad keyboard actions follow the visible search results.
+
+### What's next
+
+This is the last release before I start work on optional Discord integration. I’ll begin with personal notifications and keep the early builds local while I test them. Later, I’d like to add a community bot. I’m also planning session comparisons, recurring reminders and a way to search across the app.
+
+**v2.11.0 has no Discord integration.** You can keep using it without a Discord account. [Tell me which alerts or other features would help you most](https://github.com/kurohige/BdoLifeCompanion-Pub/issues).
+
+---
+
 ## v2.10.0 — 2026-12-21
 
 ### Maps and Fishing

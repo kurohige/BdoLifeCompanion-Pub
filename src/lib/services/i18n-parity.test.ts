@@ -6,12 +6,16 @@
  * someone switches language. These tests are the tripwire.
  */
 
+import { readFileSync } from "node:fs";
+import { isObjectLiteralExpression, isStringLiteral, parseJsonText } from "typescript";
 import { describe, expect, it } from "vitest";
 
-import en from "../../../messages/en.json";
-import es from "../../../messages/es.json";
-
 type Catalogue = Record<string, string>;
+
+const sources = {
+	en: readFileSync(new URL("../../../messages/en.json", import.meta.url), "utf8"),
+	es: readFileSync(new URL("../../../messages/es.json", import.meta.url), "utf8"),
+};
 
 /** `$schema` is tooling metadata, not a message. */
 function messages(raw: unknown): Catalogue {
@@ -23,8 +27,23 @@ function messages(raw: unknown): Catalogue {
 	return out;
 }
 
-const EN = messages(en);
-const ES = messages(es);
+const EN = messages(JSON.parse(sources.en));
+const ES = messages(JSON.parse(sources.es));
+
+/** JSON.parse keeps only the last value, so count keys in the syntax tree. */
+function duplicateKeys(source: string): string[] {
+	const root = parseJsonText("messages.json", source).statements[0]?.expression;
+	if (!root || !isObjectLiteralExpression(root)) throw new Error("Expected a message catalogue object");
+
+	const seen = new Set<string>();
+	const duplicates = new Set<string>();
+	for (const { name } of root.properties) {
+		if (!name || !isStringLiteral(name)) continue;
+		if (seen.has(name.text)) duplicates.add(name.text);
+		seen.add(name.text);
+	}
+	return [...duplicates];
+}
 
 /** `{ship}`, `{count}`, ... — a dropped placeholder renders as a literal brace. */
 function placeholders(text: string): string[] {
@@ -32,6 +51,15 @@ function placeholders(text: string): string[] {
 }
 
 describe("locale parity", () => {
+	it.each(Object.entries(sources))("defines each %s key only once", (locale, source) => {
+		expect(duplicateKeys(source), `duplicate keys in ${locale}.json`).toEqual([]);
+	});
+
+	it("detects repeated keys on one line and decodes escaped key names", () => {
+		const source = String.raw`{"name":"\"name\":", "nested":{"name":"inner"}, "n\u0061me":"repeat"}`;
+		expect(duplicateKeys(source)).toEqual(["name"]);
+	});
+
 	it("translates every English key", () => {
 		const missing = Object.keys(EN).filter((k) => !(k in ES));
 		expect(missing, `untranslated keys: ${missing.join(", ")}`).toEqual([]);

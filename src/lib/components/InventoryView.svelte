@@ -17,6 +17,7 @@
 	import { collectInventoryItems, filterInventoryRows, suggestForText } from "$lib/services/inventory-suggest";
 	import { Button, QuantityInput, ConfirmPanel } from "$lib/components/ui";
 	import { formatQuantity } from "$lib/utils/quantity-format";
+	import { unreadableInventoryRowsText } from "$lib/utils/count-labels";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import ItemIcon from "$lib/components/ItemIcon.svelte";
 	import OverflowMenu, { type OverflowItem } from "$lib/components/OverflowMenu.svelte";
@@ -38,18 +39,26 @@
 	// Bulk actions ask first in an in-app panel. Replace asks BEFORE the file picker opens, so
 	// Cancel never has a chosen file to apply or to drop.
 	let pendingBulk = $state<"replace" | "clear" | null>(null);
+	let importReport = $state<Awaited<ReturnType<typeof importInventoryFromCSV>>>(null);
 
-	// Handle import (replace)
 	async function handleImportReplace() {
 		pendingBulk = null;
-		const success = await importInventoryFromCSV(false);
-		showToast(success ? m.inventory_toast_imported() : m.inventory_toast_import_cancelled(), success ? "success" : "info");
+		await handleImport(false);
 	}
 
-	// Handle import (merge)
 	async function handleImportMerge() {
-		const success = await importInventoryFromCSV(true);
-		showToast(success ? m.inventory_toast_merged() : m.inventory_toast_import_cancelled(), success ? "success" : "info");
+		await handleImport(true);
+	}
+
+	async function handleImport(merge: boolean) {
+		const result = await importInventoryFromCSV(merge);
+		if (!result) {
+			showToast(m.inventory_toast_import_cancelled(), "info");
+			return;
+		}
+		const hasIssues = result.unreadableRows.length > 0 || result.caseClashRows.length > 0;
+		importReport = hasIssues ? result : null;
+		if (!hasIssues) showToast(merge ? m.inventory_toast_merged() : m.inventory_toast_imported(), "success");
 	}
 
 	const menuItems = $derived<OverflowItem[]>([
@@ -63,20 +72,14 @@
 	// Built once per catalog change, not per key press.
 	const allItems = $derived(collectInventoryItems($catalogsStore.values()));
 
-	// Filter items based on search
-	const filteredItems = $derived.by(() => {
-		const items = Array.from($inventoryStore.entries())
-			.map(([itemId, quantity]) => ({ itemId, quantity }))
-			.sort((a, b) => a.itemId.localeCompare(b.itemId));
+	// Typing in the filter should not rebuild and sort the stock list.
+	const sortedItems = $derived(
+		Array.from($inventoryStore, ([itemId, quantity]) => ({ itemId, quantity }))
+			.sort((a, b) => a.itemId.localeCompare(b.itemId)),
+	);
+	const filteredItems = $derived(filterInventoryRows(sortedItems, searchText, getItemDisplayName));
 
-		return filterInventoryRows(items, searchText, getItemDisplayName);
-	});
-
-	// Autocomplete suggestions for new item
-	const suggestions = $derived(() => {
-		if (!showSuggestions) return [];
-		return suggestForText(allItems, newItemDisplay, 8);
-	});
+	const suggestions = $derived(showSuggestions ? suggestForText(allItems, newItemDisplay, 8) : []);
 
 	function handleAddItem() {
 		const idToAdd = newItemId.trim() || newItemDisplay.trim();
@@ -179,7 +182,22 @@
 			/>
 		{/if}
 
-		<!-- Add Item Form -->
+	{#if importReport}
+		<div class="paper-card rounded-lg p-3 flex items-start justify-between gap-2">
+			<div role="status" class="min-w-0 wrap-break-word">
+				{#if !importReport.applied}<p>{m.inventory_import_no_usable_rows()}</p>{/if}
+				{#if importReport.unreadableRows.length}
+					<p>{unreadableInventoryRowsText(importReport.unreadableRows)}</p>
+				{/if}
+				{#if importReport.caseClashRows.length}
+					<p>{m.inventory_import_case_clashes({ lines: importReport.caseClashRows.join(", ") })}</p>
+				{/if}
+			</div>
+			<Button variant="secondary" size="sm" onclick={() => (importReport = null)}>{m.toast_dismiss()}</Button>
+		</div>
+	{/if}
+
+	<!-- Add Item Form -->
 	{#if showAddForm}
 		<div class="paper-card rounded-lg p-3 space-y-2 border-l-2 border-l-primary">
 			<h3 class="text-fs-title font-bold text-foreground">{m.inventory_add_new_item()}</h3>
@@ -194,16 +212,16 @@
 					bind:value={newItemDisplay}
 					aria-label={m.inventory_item_name_placeholder()}
 					placeholder={m.inventory_item_name_placeholder()}
-					onfocus={() => { showSuggestions = true; newItemId = ""; }}
+					onfocus={() => { showSuggestions = true; }}
 					oninput={() => { showSuggestions = true; newItemId = ""; }}
 					onkeydown={(event) => { if (event.key === "Escape") showSuggestions = false; }}
 					class="w-full bg-input text-foreground border border-border rounded px-2 py-1.5 text-fs-body focus:outline-hidden focus:ring-2 focus:ring-primary"
 				/>
-				{#if suggestions().length > 0}
+				{#if suggestions.length > 0}
 					<div
 						class="absolute z-10 w-full mt-1 paper-dropdown rounded-lg max-h-48 overflow-auto"
 					>
-						{#each suggestions() as suggestion (suggestion.id)}
+						{#each suggestions as suggestion (suggestion.id)}
 							<button
 								type="button"
 								onclick={() => handleSelectSuggestion(suggestion.id, suggestion.name)}

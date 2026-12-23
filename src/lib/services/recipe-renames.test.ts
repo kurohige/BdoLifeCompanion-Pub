@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { MAX_WHOLE_QTY } from "$lib/utils/quantity";
 import { RENAMED_ITEMS, RENAMED_RECIPES, remapFavorites, remapInventory, remapPlans, remapQueue, nameMatches, renamedRecipeName } from "./recipe-renames";
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../static/data");
@@ -34,6 +35,20 @@ describe("recipe renames", () => {
 			{ recipeId: "perfume_of_spirits", recipeName: "Perfume of Spirits", quantity: 3 },
 		]);
 		expect(out).toEqual([{ recipeId: "perfume_of_spirits", recipeName: "Perfume of Spirits", quantity: 5 }]);
+	});
+
+	it("keeps the first batch and its position when a renamed recipe would overflow the saved quantity", () => {
+		const batches = [
+			{ id: "first", recipeId: "spirit_perfume_elixir", recipeName: "Spirit Perfume Elixir", quantity: MAX_WHOLE_QTY - 1 },
+			{ id: "second", recipeId: "beer", recipeName: "Beer", quantity: 7 },
+			{ id: "third", recipeId: "perfume_of_spirits", recipeName: "Perfume of Spirits", quantity: 3 },
+		];
+		const original = structuredClone(batches);
+		expect(remapQueue(batches)).toEqual([
+			{ ...original[2], id: "first", quantity: MAX_WHOLE_QTY },
+			original[1],
+		]);
+		expect(batches).toEqual(original);
 	});
 
 	it("leaves other names alone", () => {

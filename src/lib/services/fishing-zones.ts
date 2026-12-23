@@ -549,6 +549,12 @@ function lootRow(c: ZoneCatch, perCast: number | null): LootRow {
 	return r;
 }
 
+/** Cheap enough for pointer moves. A recorded zero or a harpoon row still counts as data. */
+export function zoneCoverage(zone: FishingZone): "rates" | "seen" | "none" {
+	if (zone.groups.length || zone.catches.length) return "rates";
+	return zone.seen.length ? "seen" : "none";
+}
+
 /** What the zone panel shows: rod groups with their rows, the harpoon apart, the sightings. */
 export function zoneLootView(zone: FishingZone): ZoneLootView {
 	const share = new Map<number, number>(zone.groups.map((g) => [g.slot, g.pct]));
@@ -571,7 +577,7 @@ export function zoneLootView(zone: FishingZone): ZoneLootView {
 	const listed = new Set<number>(zone.catches.map((c) => c.item));
 	return {
 		zone: zone.i,
-		hasRates: zone.groups.length > 0 || zone.catches.length > 0,
+		hasRates: zoneCoverage(zone) === "rates",
 		groups,
 		harpoon,
 		harpoonPct: harpoon.reduce((s, r) => s + r.pct, 0),
@@ -659,6 +665,27 @@ export function foldFishName(text: string): string {
 		.trim();
 }
 
+const foldedNames = new WeakMap<FishingFish, {
+	en: string;
+	es: FishingFish["es"];
+	foldedEn: string;
+	foldedEs: string;
+}>();
+
+function getFoldedNames(fish: FishingFish) {
+	const cached = foldedNames.get(fish);
+	if (cached && cached.en === fish.en && cached.es === fish.es) return cached;
+
+	const names = {
+		en: fish.en,
+		es: fish.es,
+		foldedEn: foldFishName(fish.en),
+		foldedEs: fish.es ? foldFishName(fish.es) : "",
+	};
+	foldedNames.set(fish, names);
+	return names;
+}
+
 /** 0 = the name starts with the text, 1 = a word starts with it, 2 = it appears anywhere, -1 = no match. */
 function matchRank(name: string, q: string): number {
 	let at = name.indexOf(q);
@@ -676,13 +703,13 @@ export interface FishSearchRow {
 	/** Water zones listed for the fish (rates and sightings). */
 	zones: number;
 	rank: number;
-	/** The Spanish name gave the best rank. */
+	/** The Spanish name gave the better match. */
 	viaSpanish: boolean;
 }
 
 /**
- * The search list: nothing under `minChars` folded characters; then the fish whose name starts with
- * the text, then those with a word starting with it, then those containing it; ties by zone count
+ * The search list: nothing under `minChars` folded characters; then exact names, names starting with
+ * the text, names with a word starting with it, and names containing it; ties by zone count
  * (most first), then English name. With `spanish`, the Spanish name matches too (the best of the two).
  */
 export function searchFish(
@@ -693,23 +720,27 @@ export function searchFish(
 ): FishSearchRow[] {
 	const q = foldFishName(query);
 	if (q.length < (opts.minChars ?? 2)) return [];
-	const rows: (FishSearchRow & { key: string })[] = [];
+	const rows: (FishSearchRow & { key: string; exact: boolean })[] = [];
 	for (const f of fish) {
-		const key = foldFishName(f.en);
+		const { foldedEn: key, foldedEs } = getFoldedNames(f);
 		let rank = matchRank(key, q);
+		let exact = key === q;
 		let viaSpanish = false;
 		if (opts.spanish && f.es) {
-			const es = matchRank(foldFishName(f.es), q);
-			if (es >= 0 && (rank < 0 || es < rank)) {
-				rank = es;
+			const spanishRank = matchRank(foldedEs, q);
+			const exactSpanish = foldedEs === q;
+			if (spanishRank >= 0 && (rank < 0 || spanishRank < rank || (exactSpanish && !exact))) {
+				rank = spanishRank;
+				exact = exactSpanish;
 				viaSpanish = true;
 			}
 		}
 		if (rank < 0) continue;
-		rows.push({ fish: f, zones: byFish.get(f.id)?.hits.length ?? 0, rank, viaSpanish, key });
+		rows.push({ fish: f, zones: byFish.get(f.id)?.hits.length ?? 0, rank, viaSpanish, key, exact });
 	}
-	rows.sort((a, b) => a.rank - b.rank || b.zones - a.zones || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.fish.id - b.fish.id);
-	return rows.slice(0, opts.limit ?? 15).map(({ key: _key, ...row }) => row);
+	rows.sort((a, b) => a.rank - b.rank || Number(b.exact) - Number(a.exact) || b.zones - a.zones
+		|| (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) || a.fish.id - b.fish.id);
+	return rows.slice(0, opts.limit ?? 15).map(({ key: _key, exact: _exact, ...row }) => row);
 }
 
 /** The union of the given zones' boxes; `null` when none of them exists. */

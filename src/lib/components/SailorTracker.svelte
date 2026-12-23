@@ -5,8 +5,8 @@
 		updateSailor,
 		removeSailor,
 	} from "$lib/stores";
-	import { SAILOR_SPEED_TABLE } from "$lib/models/bartering";
-	import type { SailorStatus } from "$lib/models/bartering";
+	import { projectSpeed } from "$lib/services/sailor-speed";
+	import { SAILOR_SPEED_TABLE, type SailorStatus } from "$lib/models/bartering";
 	import { Button } from "$lib/components/ui";
 	import { m } from "$lib/paraglide/messages";
 
@@ -40,35 +40,6 @@
 	let bestSpeed = $derived($sailorRosterStore.length > 0
 		? Math.max(...$sailorRosterStore.map((s) => s.speed))
 		: 0);
-
-	/** Project speed at level 10 based on current level, speed, and status */
-	function projectSpeed(level: number, speed: number, status: SailorStatus): { likely: number; max: number } {
-		if (level >= 10) return { likely: speed, max: speed };
-
-		const remainingLevels = 10 - level;
-		let likelyGain = 0;
-		let maxGain = 0;
-
-		for (let l = level; l < 10; l++) {
-			const entry = SAILOR_SPEED_TABLE.find((e) => e.level === l + 1);
-			if (!entry) continue;
-			if (status === "above_average") {
-				likelyGain += entry.maxRoll * 0.8;
-				maxGain += entry.maxRoll;
-			} else if (status === "average") {
-				likelyGain += entry.medianRoll;
-				maxGain += entry.maxRoll;
-			} else {
-				likelyGain += entry.medianRoll * 0.7;
-				maxGain += entry.maxRoll;
-			}
-		}
-
-		return {
-			likely: Math.round((speed + likelyGain) * 100) / 100,
-			max: Math.round((speed + maxGain) * 100) / 100,
-		};
-	}
 
 	function handleAdd() {
 		const name = newName.trim();

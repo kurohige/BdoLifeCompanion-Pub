@@ -2,7 +2,7 @@
  * Item id resolution: turns every item name the app uses into a game id.
  *
  * Pure and build-time only. Used by `scripts/build_item_ids.mjs` (which Node runs
- * directly, so this file keeps to erasable TypeScript: no enums, no imports, no
+ * directly, so this file keeps to erasable TypeScript: no enums or
  * parameter properties) and by its tests. The app itself does not import it.
  *
  * Resolution order for a name, first hit wins (docs/ITEM_DATA_DESIGN.md, section 1):
@@ -17,13 +17,17 @@
  *                     item. Processing recipes carry the bdocodex export's ids (`outputGameId`,
  *                     `gameId` on ingredients and byproducts); they count as file ids like any other.
  *                     An id whose game name does NOT agree is used only when no item has
- *                     our name at all ("file-id-renamed": barter goods, treasure pieces).
+ *                     our name at all ("file-id-renamed"). Explicit barter and treasure IDs
+ *                     identify specific variants even when the display name names another item.
  *  3. name            the only item with that name
  *  4. tiebreak-lowest several items share the name and no data file settles it: lowest id,
  *                     skipping knowledge entries (`knowledge: true`) when a real item shares the name
  *  5. group           no item has the name, but its slots list alternatives
  *  6. unresolved      none of the above
  */
+import type { BarterItemsData, LandGoodsData, ShipMaterialRecipesData, ShipUpgradesData } from "$lib/models/bartering";
+import type { TreasuresData } from "$lib/stores/treasure";
+import { shipMaterialName, shipStageName } from "./ship-item-names.ts";
 
 export interface ItemListEntry {
 	id: number;
@@ -37,6 +41,7 @@ export interface ItemListEntry {
 export interface FileId {
 	id: number;
 	file: string;
+	explicit?: true;
 }
 
 /** One distinct item name used by the app, with everything the data says about it. */
@@ -55,6 +60,7 @@ export type ResolutionRule =
 	| "file-id"
 	| "tiebreak-file-id"
 	| "file-id-renamed"
+	| "explicit-file-id"
 	| "name"
 	| "tiebreak-lowest"
 	| "group"
@@ -140,12 +146,16 @@ export interface ItemDataFiles {
 	grinding: CatalogFileLike;
 	hunting: CatalogFileLike;
 	gathering: CatalogFileLike;
+	barterItems?: BarterItemsData;
+	landGoods?: LandGoodsData;
+	shipUpgrades?: ShipUpgradesData;
+	shipMaterials?: ShipMaterialRecipesData;
+	treasures?: TreasuresData;
 }
 
 /**
  * Every distinct item name in recipes (outputs, ingredients, object alternatives),
- * grinding, hunting and gathering, keyed by `inventoryKeyOf`. Barter, land goods, ships
- * and treasure are Phase D.
+ * grinding, hunting, gathering, barter, land goods, ship upgrades and treasure.
  */
 export function collectItemNames(data: ItemDataFiles): NameEntry[] {
 	const entries = new Map<string, NameEntry>();
@@ -159,9 +169,9 @@ export function collectItemNames(data: ItemDataFiles): NameEntry[] {
 		}
 		return e;
 	};
-	const addId = (e: NameEntry, id: unknown, file: string) => {
+	const addId = (e: NameEntry, id: unknown, file: string, explicit?: true) => {
 		if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) return;
-		if (!e.fileIds.some((f) => f.id === id && f.file === file)) e.fileIds.push({ id, file });
+		if (!e.fileIds.some((f) => f.id === id && f.file === file)) e.fileIds.push({ id, file, ...(explicit && { explicit }) });
 	};
 
 	for (const [cat, file] of Object.entries(data.recipes)) {
@@ -200,6 +210,26 @@ export function collectItemNames(data: ItemDataFiles): NameEntry[] {
 	];
 	for (const [label, file] of catalogs) {
 		for (const item of Object.values(file.items)) addId(touch(item.name), item.source_id, label);
+	}
+
+	for (const item of data.barterItems?.items ?? []) addId(touch(item.name), item.codexId, "bartering/barter-items.json codexId", true);
+	for (const item of data.landGoods?.items ?? []) addId(touch(item.name), item.marketId, "bartering/land-goods.json marketId");
+	for (const treasure of data.treasures?.treasures ?? []) {
+		for (const piece of treasure.pieces) addId(touch(piece.name), piece.itemId, "treasures/treasures.json itemId", true);
+	}
+	for (const path of data.shipUpgrades?.paths ?? []) {
+		touch(shipStageName(path.label));
+		for (const stage of path.stages) {
+			touch(shipStageName(stage.name));
+			for (const item of stage.materials) touch(shipMaterialName(item.name, path.variant, stage.id));
+		}
+	}
+	for (const recipe of Object.values(data.shipMaterials?.recipes ?? {})) {
+		// Enhancement rows are aliases for stage material already collected with its variant.
+		if (recipe.method !== "enhance") touch(recipe.name);
+		for (const item of recipe.ingredients) touch(item.name);
+		if (recipe.massProcess?.extra) touch(recipe.massProcess.extra.name);
+		if (recipe.alternative) touch(recipe.alternative.exchangeWith);
 	}
 
 	return [...entries.values()];
@@ -283,6 +313,15 @@ export function resolveItemIds(
 				notes.push(`override id ${ov} is "${byId.get(ov)!.name}" in the game`);
 			}
 			decide("override", ov);
+			continue;
+		}
+
+		// Barter (tier) and treasure (drop location) files identify specific item variants.
+		const explicit = [...new Set(e.fileIds.filter((f) => f.explicit && byId.has(f.id)).map((f) => f.id))];
+		if (explicit.length === 1) {
+			const [id] = explicit;
+			if (!nameIds.includes(id)) notes.push(`game calls id ${id} "${byId.get(id)!.name}"`);
+			decide("explicit-file-id", id);
 			continue;
 		}
 

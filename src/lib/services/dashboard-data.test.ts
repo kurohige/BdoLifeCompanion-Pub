@@ -141,6 +141,13 @@ describe("ranges", () => {
 describe("silverChange", () => {
 	const now = local(2026, 12, 16, 12);
 
+	it.each(["today", "7d", "30d"] as const)("%s includes now and leaves future sessions to All time", (range) => {
+		const sessions = collect({ grinding: [grind(now, 10), grind(new Date(now.getTime() + 1), 40)] });
+		expect(sessionsInRange(sessions, "all", now)).toHaveLength(2);
+		expect.soft(sessionsInRange(sessions, range, now).map((s) => s.silver)).toEqual([10]);
+		expect(silverChange(sessions, range, now)).toBe(10);
+	});
+
 	it("Today ignores yesterday after this time of the day", () => {
 		const sessions = collect({
 			grinding: [

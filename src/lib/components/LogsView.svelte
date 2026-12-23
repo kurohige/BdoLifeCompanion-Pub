@@ -1,12 +1,14 @@
 <script lang="ts">
 	import {
 		routeLogsStore,
+		tickStore,
 		deleteRouteLog,
 		islandsDataStore,
 		barterMapLayoutStore,
 		barterLogsRangeStore,
 		type BarterLogsRange,
 	} from "$lib/stores";
+	import { routeLogSummary } from "$lib/services/log-filters";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatDuration, formatListDate, formatNumber } from "$lib/utils/format";
 	import RouteMapPreview from "./RouteMapPreview.svelte";
@@ -35,32 +37,13 @@
 		return m;
 	});
 
-	let now = Date.now();
-	let filteredLogs = $derived.by(() => {
-		const logs = $routeLogsStore;
-		const oneDay = 86_400_000;
-		switch (filter) {
-			case "today": {
-				const todayStr = new Date().toISOString().slice(0, 10);
-				return logs.filter((l) => l.date === todayStr);
-			}
-			case "week":
-				return logs.filter((l) => now - l.startedAt <= 7 * oneDay);
-			case "month":
-				return logs.filter((l) => now - l.startedAt <= 30 * oneDay);
-			default:
-				return logs;
-		}
+	// Refresh open ranges at minute boundaries without rescanning on every second.
+	const minute = $derived(Math.floor($tickStore / 60_000));
+	const stats = $derived.by(() => {
+		if (filter !== "all") void minute;
+		return routeLogSummary($routeLogsStore, filter, new Date());
 	});
-
-	let stats = $derived.by(() => {
-		const logs = $routeLogsStore;
-		return {
-			count: logs.length,
-			totalSilver: logs.reduce((a, l) => a + l.totalSilver, 0),
-			totalDuration: logs.reduce((a, l) => a + l.durationSeconds, 0),
-		};
-	});
+	const filteredLogs = $derived(stats.logs);
 
 	let openLog = $derived(openId ? $routeLogsStore.find((l) => l.id === openId) ?? null : null);
 
@@ -164,7 +147,7 @@
 	<!-- List view -->
 	<div class="logs-view">
 		<div class="stat-ribbon">
-			<StatTile label={m.bartering_logs_stat_logs()} value={String(stats.count)} />
+			<StatTile label={m.bartering_logs_stat_logs()} value={String(filteredLogs.length)} />
 			<StatTile tone="primary" label={m.bartering_logs_stat_total()} value={formatSilverShort(stats.totalSilver)} />
 			<StatTile label={m.bartering_logs_stat_on_water()} value={formatDuration(stats.totalDuration)} />
 		</div>
