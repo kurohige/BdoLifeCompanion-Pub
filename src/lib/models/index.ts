@@ -88,6 +88,19 @@ export {
 export type { MarketPricesFile, RegionPrices } from "./market-prices.js";
 
 export type {
+	AlertCandidate,
+	AlertData,
+	DeliveryState,
+	DiscordChoices,
+	DiscordLocale,
+	DiscordRevision,
+	DiscordStatus,
+} from "./discord.js";
+export { createDefaultDiscordStatus } from "./discord.js";
+
+export * from "./session-sharing.js";
+
+export type {
 	WorldTransform,
 	MapLevel,
 	MapBounds,

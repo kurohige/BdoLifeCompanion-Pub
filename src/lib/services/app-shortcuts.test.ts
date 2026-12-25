@@ -80,3 +80,18 @@ describe("decideShortcut: Ctrl+N in the widgets", () => {
 		expect(decideShortcut(ev({ key: "n", ctrlKey: true, repeat: true }), widget)).toBeNull();
 	});
 });
+
+describe("Ctrl+K", () => {
+	const k = ev({ key: "k", ctrlKey: true });
+	it("opens the search across the app in full mode, also while typing", () => {
+		expect(decideShortcut(k, full)).toEqual({ kind: "find" });
+		expect(decideShortcut(k, { typing: true, fullMode: true })).toEqual({ kind: "find" });
+	});
+	it("does nothing in the widgets, with Shift or Alt, bare, or when held", () => {
+		expect(decideShortcut(k, { typing: false, fullMode: false, widgetMode: true })).toBeNull();
+		expect(decideShortcut(ev({ key: "k" }), full)).toBeNull();
+		expect(decideShortcut(ev({ key: "K", ctrlKey: true, shiftKey: true }), full)).toBeNull();
+		expect(decideShortcut(ev({ key: "k", ctrlKey: true, altKey: true }), full)).toBeNull();
+		expect(decideShortcut(ev({ key: "k", ctrlKey: true, repeat: true }), full)).toBeNull();
+	});
+});

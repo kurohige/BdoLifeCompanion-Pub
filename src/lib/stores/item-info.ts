@@ -14,7 +14,7 @@ import { huntingDataStore } from "./hunting";
 import { navigateToRecipeStore } from "./planner";
 import { inventoryKey } from "$lib/services/inventory-keys";
 import { buildItemIndex, type GatheringItemInput, type ItemIndex, type RecipeRef, type SpotsInput } from "$lib/services/item-usage";
-import type { RecipeCategory, ItemFacts, ItemsFile, ItemTextFile } from "$lib/models";
+import type { Recipe, RecipeCategory, ItemFacts, ItemsFile, ItemTextFile } from "$lib/models";
 import type { Locale } from "$lib/services/persistence";
 
 // ── The usage index ──
@@ -194,24 +194,38 @@ export function closeItemPanel(restoreFocus = true): void {
 	if (restoreFocus && state.trigger?.isConnected) state.trigger.focus();
 }
 
-/** Goes to a recipe from the panel, closes it and puts focus on the recipe's title. */
-export function openRecipeFromPanel(ref: RecipeRef): void {
-	for (const catalog of get(catalogsStore).values()) {
-		const recipe = catalog.recipes.find((r) => r.id === ref.recipeId);
-		if (recipe) {
-			navigateToRecipeStore.set({ recipe, category: catalog.category as RecipeCategory });
-			break;
-		}
-	}
-	closeItemPanel(false);
+/** Goes to a recipe from any screen and puts focus on its title. */
+export function openRecipe(recipe: Recipe, category: RecipeCategory): void {
+	navigateToRecipeStore.set({ recipe, category });
 	// The recipe card renders after the navigation settles: its title takes focus then.
 	setTimeout(() => document.getElementById("crafting-recipe-title")?.focus(), 80);
 }
 
-/** A spot to jump to from "Drops at": consumed by `+page.svelte`, which owns the tab state. */
-export const navigateToSpotStore = writable<{ kind: "grinding" | "hunting"; spotId: string } | null>(null);
+/** Goes to a recipe from the panel and closes it. */
+export function openRecipeFromPanel(ref: RecipeRef): void {
+	for (const catalog of get(catalogsStore).values()) {
+		const recipe = catalog.recipes.find((r) => r.id === ref.recipeId);
+		if (recipe) {
+			openRecipe(recipe, catalog.category as RecipeCategory);
+			break;
+		}
+	}
+	closeItemPanel(false);
+}
+
+/** A place to jump to from "Drops at" or "Fished at": consumed by `+page.svelte`, which owns the tab state. */
+export type SpotJump =
+	| { kind: "grinding" | "hunting"; spotId: string }
+	/** `zone` is a FishingZone.i; null = all the fish's zones. */
+	| { kind: "fishing"; fishId: number; zone: number | null };
+export const navigateToSpotStore = writable<SpotJump | null>(null);
 
 export function openSpotFromPanel(kind: "grinding" | "hunting", spotId: string): void {
 	navigateToSpotStore.set({ kind, spotId });
+	closeItemPanel(false);
+}
+
+export function openFishFromPanel(fishId: number, zone: number | null): void {
+	navigateToSpotStore.set({ kind: "fishing", fishId, zone });
 	closeItemPanel(false);
 }

@@ -19,6 +19,7 @@ import { createTrackerMarketPrices } from "./tracker-market-prices";
 import { m } from "$lib/paraglide/messages";
 import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import { createOwedWrite } from "$lib/services/owed-write";
+import { invalidateSessionPictures } from "$lib/services/session-picture-invalidation";
 
 // ============== Types ==============
 
@@ -291,6 +292,7 @@ export function endHuntingSession(
 
 export function deleteHuntingSession(id: string): void {
 	huntingLogStore.update((log) => log.filter((s) => s.id !== id));
+	invalidateSessionPictures(["hunting"], id);
 	saveHuntingLog();
 }
 

@@ -22,9 +22,10 @@
 	import Button from "./ui/Button.svelte";
 	import WindowControls from "./ui/WindowControls.svelte";
 
-	let { shape = "page", resetKey, children }: {
+	let { shape = "page", resetKey, onfailure, children }: {
 		shape?: "page" | "mini" | "medium" | "window" | "part";
 		resetKey?: unknown;
+		onfailure?: () => void;
 		children: Snippet;
 	} = $props();
 
@@ -33,6 +34,7 @@
 
 	function onerror(_: unknown, reset: () => void) {
 		retry = reset;
+		onfailure?.();
 		if (shape === "part" && !told) {
 			told = true;
 			showToast(m.chrome_guard_part(), "error", 10000);

@@ -16,6 +16,8 @@ import {
 	endGrindingSession,
 	startGrindingTimer,
 	pauseGrindingTimer,
+	resumeGrindingTimer,
+	setTrackerTimerCallback,
 	resetGrindingTimer,
 	setGrindingTimerPreset,
 	setGrindingTimerMinutes,
@@ -113,6 +115,38 @@ describe("shared Grinding and Hunting timer extensions", () => {
 			expect(get(grindingTimerStore).remainingSeconds).toBe(603);
 		} finally {
 			stopGrindingTimer();
+			grindingTimerStore.set(original);
+			vi.useRealTimers();
+		}
+	});
+
+	it("signals natural expiry once, after updating the shared timer, with muted sound", () => {
+		vi.useFakeTimers();
+		const original = get(grindingTimerStore);
+		const finished = vi.fn();
+		setTrackerTimerCallback((event) => {
+			if (event.kind === "naturalExpiry") finished(get(grindingTimerStore));
+		});
+		try {
+			grindingTimerStore.set({ ...original, minutes: 0, seconds: 2, totalSeconds: 2, remainingSeconds: 2 });
+			startGrindingTimer();
+			vi.advanceTimersByTime(1000);
+			pauseGrindingTimer();
+			vi.advanceTimersByTime(5000);
+			expect(finished).not.toHaveBeenCalled();
+			resumeGrindingTimer();
+			vi.advanceTimersByTime(5000);
+			expect(finished).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ isFinished: true, remainingSeconds: 0 }));
+			startGrindingTimer();
+			vi.advanceTimersByTime(1000);
+			pauseGrindingTimer();
+			setGrindingTimerSeconds(0);
+			resumeGrindingTimer();
+			vi.advanceTimersByTime(5000);
+			expect(finished).toHaveBeenCalledTimes(1);
+		} finally {
+			stopGrindingTimer();
+			setTrackerTimerCallback(null);
 			grindingTimerStore.set(original);
 			vi.useRealTimers();
 		}

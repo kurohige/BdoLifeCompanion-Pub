@@ -1,0 +1,30 @@
+{
+	"elixir_of_deep_sea": {
+		"id": "perfume_of_deep_sea",
+		"name": "Perfume of Deep Sea"
+	},
+	"khalk_s_elixir": {
+		"id": "perfume_of_khalk",
+		"name": "Perfume of Khalk"
+	},
+	"spirit_perfume_elixir": {
+		"id": "perfume_of_spirits",
+		"name": "Perfume of Spirits"
+	},
+	"imperfect_alchemy_stone": {
+		"id": "imperfect_alchemy_stone_of_destruction",
+		"name": "Imperfect Alchemy Stone of Destruction"
+	},
+	"rb_mushroom_sandwich": {
+		"id": "rainbow_button_mushroom_sandwich",
+		"name": "Rainbow Button Mushroom Sandwich"
+	},
+	"roasted_ginkgo": {
+		"id": "roasted_silver_apricot",
+		"name": "Roasted Silver Apricot"
+	},
+	"coral_couch": {
+		"id": "coral_sofa",
+		"name": "Coral Sofa"
+	}
+}

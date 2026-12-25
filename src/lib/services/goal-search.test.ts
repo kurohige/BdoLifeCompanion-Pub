@@ -146,3 +146,12 @@ describe("goal dropdown: typing and keys", () => {
 		expect(goalListKey(state, "Enter", 5, {})?.pick).toBe(1);
 	});
 });
+
+describe("rankGoalRecipes with an ingredient group", () => {
+	it("keeps recipes that list the item itself ahead of those that take any of its group", () => {
+		const any = r("Any Meat Stew", { ingredients: [{ itemId: "Meat", groupMembers: ["Beef"] }] });
+		const own = r("Roast", { ingredients: [ing("Beef")] });
+		expect(rankGoalRecipes([any, own], "beef", nameOf).map((h) => [h.recipe.name, h.via])).toEqual([["Roast", "Beef"], ["Any Meat Stew", "Beef"]]);
+		expect(rankGoalRecipes([any, own], "beef", nameOf, 1).map((h) => h.recipe.name)).toEqual(["Roast"]);
+	});
+});

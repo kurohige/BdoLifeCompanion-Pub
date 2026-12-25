@@ -4,6 +4,37 @@
 
 ## Unreleased
 
+## v2.12.0 — 2026-12-25
+
+### Discord, if you want it
+
+Everything here is optional and off until you set it up. The app works the same without a Discord account.
+
+- **Make a picture of a recipe or a session.** Choose **Share** on a recipe, a logged craft or a finished session and pick what it shows. Location and silver start off. Use **Copy picture** and paste it with Ctrl+V in any Discord channel or direct message, or save it as a PNG. Neither needs a login.
+- **Send pictures to your own channel.** Press **Connect with Discord** in Settings, then pick a server and a channel in your browser. Discord lists only servers where you can manage webhooks. Nothing is sent until you review a picture and confirm it.
+- **Get alerts on your phone or PC.** Boss warnings, Scratchpad reminders and the end of your Grinding or Hunting timer can go to a private channel. Turn on only the ones you want. The app has to be open.
+
+### New
+
+- **Search the whole app** with `Ctrl+K` or the magnifier in the title bar. It finds recipes, items, fish, grinding and hunting spots, barter islands and your notes.
+- **Compare two sessions.** In Dashboard, press **Compare** in **Latest sessions** and pick two Grinding, Hunting or Bartering sessions. See time, silver and every item side by side, in total or per hour.
+- **Reminders that repeat** every day or every week. Set it in the note editor, or type `/remind every day at 18:30` or `/remind every thursday at 10:00`. Spanish works too.
+- **Fishing and Gathering sessions.** Record your catches or gathered items by hand and look back at them later.
+- **See where a fish bites.** A fish's item panel lists its best zones with the chance per cast. Click a zone to open it on the map.
+
+### Improved
+
+- Crafting has a smaller header, so recipes start higher up. The recipe timer is now **Time** on the recipe card.
+- The Planner's recipe search works like the ones in Fishing and Routes.
+
+### Fixed
+
+- **Searching for one kind of meat, fish, seafood, flour or dough finds every recipe that accepts it.** Type "beef" and you also get the recipes that take any meat. This works in Crafting and the Planner, and Inventory now suggests these items too.
+
+### Before you go back to an older version
+
+v2.11.1 and older don't know repeating reminders and some of the new session details, and drop them when they save. Keep a backup of your `data/` folder if you want to switch back.
+
 ## v2.11.1 — 2026-12-25
 
 ### New

@@ -1,5 +1,5 @@
 /**
- * Items the Inventory add box can suggest: every ingredient a recipe takes, main or alternative,
+ * Items the Inventory add box can suggest: every ingredient a recipe takes, main, alternative or group member,
  * then the finished products of cooking, alchemy, draughts and furniture (not Processing).
  *
  * An ingredient's id is its lower-cased item id; a product's id is `inventoryKey(recipe.name)`,
@@ -23,7 +23,7 @@ const dedupKey = (s: string) => s.toLowerCase().replace(/_/g, " ");
 
 export interface SuggestCatalog {
 	category?: string;
-	recipes: readonly { name?: string; ingredients: readonly { itemId: string; alternatives?: readonly { itemId: string }[] }[] }[];
+	recipes: readonly { name?: string; ingredients: readonly { itemId: string; alternatives?: readonly { itemId: string }[]; groupMembers?: readonly string[] }[] }[];
 	itemFor(id: string): { name: string };
 }
 
@@ -41,6 +41,7 @@ export function collectInventoryItems(catalogs: Iterable<SuggestCatalog>): Inven
 			for (const ing of recipe.ingredients) {
 				add(ing.itemId, true);
 				for (const alt of ing.alternatives ?? []) add(alt.itemId, false);
+				for (const member of ing.groupMembers ?? []) add(member, false);
 			}
 		}
 	}

@@ -137,3 +137,8 @@ export const lootLogsRangeStore = writable<LootLogsRange>("all");
  * `true` = scanning, `false` = paused because user Alt-Tabbed to e.g. Discord.
  */
 export const lootFocusInGameStore = writable<boolean>(true);
+
+// ── Search across the app (components/AppSearch.svelte) ──
+export const appSearchOpenStore = writable<boolean>(false);
+/** Kept while the app runs: opening the search again shows the last text, selected. */
+export const appSearchTextStore = writable<string>("");

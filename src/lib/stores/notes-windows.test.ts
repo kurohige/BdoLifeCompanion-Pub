@@ -141,6 +141,57 @@ describe("two windows change notes less than 0.3 s apart", () => {
 		expectSameEverywhere();
 	});
 
+	it("marks the first reminder scan as startup and latches each occurrence before microtasks", async () => {
+		main.store.addNote(note("already-due", { when: START - 1, fired: false }));
+		const scans: Array<{ id: string; startup: boolean; latched: boolean | undefined }> = [];
+		main.store.setReminderFireCallback((reminder, _observedMs, startup) => {
+			queueMicrotask(() => scans.push({ id: reminder.id, startup, latched: main.note(reminder.id)?.fired }));
+		});
+		main.store.startReminderTick();
+		await run(32_000);
+		main.store.setNoteWhen("r", Date.now() + 1000);
+		await run(32_000);
+		expect(scans).toEqual([
+			{ id: "already-due", startup: true, latched: true },
+			{ id: "r", startup: false, latched: true },
+			{ id: "r", startup: false, latched: true },
+		]);
+		expect(world.saved("r")?.fired).toBe(true);
+		expectSameEverywhere();
+	});
+
+	it("rings a daily reminder, keeps it due for an hour, then moves it to the next day in every window", async () => {
+		const first = main.note("r")!.when!;
+		const nextDay = new Date(first).setDate(new Date(first).getDate() + 1);
+		const rings: number[] = [];
+		main.store.setNoteRepeat("r", "daily");
+		main.store.setReminderFireCallback((r) => rings.push(r.when!));
+		main.store.startReminderTick();
+		await run(60_000);
+		expect(rings).toEqual([first]);
+		expect(world.saved("r")).toMatchObject({ when: first, fired: true, repeat: "daily" });
+		await run(3_600_000);
+		expect(world.saved("r")).toMatchObject({ when: nextDay, fired: false, repeat: "daily" });
+		await run(nextDay - Date.now() + 31_000);
+		expect(rings).toEqual([first, nextDay]);
+		expectSameEverywhere();
+	});
+
+	it("turning repeat on for a past reminder does not ring for it; removing the reminder removes the repeat", async () => {
+		let rings = 0;
+		main.store.addNote(note("old", { when: START - 60_000, fired: true }));
+		main.store.setNoteRepeat("old", "weekly");
+		main.store.setReminderFireCallback((r) => { if (r.id === "old") rings++; });
+		main.store.startReminderTick();
+		await run(SETTLE);
+		expect(rings).toBe(0);
+		expect(world.saved("old")).toMatchObject({ fired: false, repeat: "weekly" });
+		expect(world.saved("old")!.when!).toBeGreaterThan(START);
+		main.store.removeReminderSection("old");
+		await run(SETTLE);
+		expect("repeat" in world.saved("old")!).toBe(false);
+	});
+
 	it("row 8: quit while the editor and the main window both have a change waiting", async () => {
 		editor.store.updateNote("a", { body: "last words" });
 		main.store.updateNote("r", { fired: true });

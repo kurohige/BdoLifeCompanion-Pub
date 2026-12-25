@@ -100,3 +100,15 @@ describe("filterInventoryRows", () => {
 		expect(find("   ")).toEqual(rows.map((r) => r.itemId));
 	});
 });
+
+describe("collectInventoryItems with an ingredient group", () => {
+	it("offers the members too, once, and never renames a listed item", () => {
+		const out = collectInventoryItems([{ category: "cooking", itemFor: (id: string) => ({ name: id }),
+			recipes: [{ name: "Stew", ingredients: [{ itemId: "Meat", groupMembers: ["Beef", "Goat Meat"] }] }, { name: "Roast", ingredients: [{ itemId: "Beef" }] }] }]);
+		expect(out.filter((i) => i.kind === "ingredient")).toEqual([
+			{ id: "beef", name: "Beef", kind: "ingredient" },
+			{ id: "goat meat", name: "Goat Meat", kind: "ingredient" },
+			{ id: "meat", name: "Meat", kind: "ingredient" },
+		]);
+	});
+});

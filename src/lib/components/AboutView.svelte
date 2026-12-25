@@ -99,7 +99,8 @@
 		<h3 class="text-fs-eyebrow font-headline font-bold text-primary uppercase tracking-eyebrow">{m.about_shortcuts_header()}</h3>
 		<p class="text-fs-eyebrow font-bold text-muted-foreground uppercase tracking-eyebrow">{m.about_shortcuts_in_app()}</p>
 		<div class="sc-grid text-fs-meta text-foreground">
-			<span class="sc-keys"><kbd>Ctrl</kbd><kbd>1</kbd>..<kbd>8</kbd></span><span>{m.about_shortcuts_tab()}</span>
+			<span class="sc-keys"><kbd>Ctrl</kbd><kbd>1</kbd>..<kbd>9</kbd></span><span>{m.about_shortcuts_tab()}</span>
+			<span class="sc-keys"><kbd>Ctrl</kbd><kbd>K</kbd></span><span>{m.about_shortcuts_find()}</span>
 			<span class="sc-keys"><kbd>/</kbd></span><span>{m.about_shortcuts_search()}</span>
 			<span class="sc-keys"><kbd>Esc</kbd></span><span>{m.about_shortcuts_esc()}</span>
 		</div>

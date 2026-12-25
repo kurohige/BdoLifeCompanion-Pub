@@ -13,3 +13,7 @@ export type DashboardChartMode = "day" | "total";
 export const dashboardTimeRangeStore = writable<TimeRange>("all");
 export const dashboardTabStore = writable<DashboardTab>("all");
 export const dashboardChartModeStore = writable<DashboardChartMode>("day");
+/** Latest sessions: picking two to compare, the keys picked (services/session-compare.ts) and the items' unit. */
+export const dashboardCompareStore = writable<boolean>(false);
+export const dashboardComparePicksStore = writable<string[]>([]);
+export const dashboardComparePerHourStore = writable<boolean>(false);

@@ -2,6 +2,7 @@
 	import type { ResolvedTheme } from "$lib/services/theme";
 	import { chartPalette } from "$lib/constants/chart-theme";
 	import DashboardPanel from "./DashboardPanel.svelte";
+	import ManualSessions from "./sessions/ManualSessions.svelte";
 	import {
 		dashboardTabStore,
 		dashboardTimeRangeStore,
@@ -22,6 +23,8 @@
 	const activeTab = $derived($dashboardTabStore);
 	const timeRange = $derived($dashboardTimeRangeStore);
 	let showExportMenu = $state(false);
+	let showGathering = $state(false);
+	let gatheringPane = $state<"session" | "history">("session");
 	let exportRoot: HTMLDivElement;
 
 	function closeExport() {
@@ -77,6 +80,8 @@
 	<header class="gold-header flex flex-wrap items-center gap-2">
 		<img class="dash-icon w-9 h-9" src="/icons/dashboard.png" alt="" />
 		<h2 class="screen-title">{m.nav_dashboard()}</h2>
+		<Button variant="secondary" size="sm" aria-expanded={showGathering}
+			onclick={() => { showGathering = !showGathering; }}>{m.recovered_label_gathering_sessions()}</Button>
 		<!-- Export sits beside the title, not in the filter bar: at a narrow window the
 		     tab row wraps and left the button alone on its own line. -->
 		<div
@@ -131,6 +136,18 @@
 			{/if}
 		</div>
 	</header>
+	{#if showGathering}
+		<section class="paper-card gathering-panel" aria-label={m.recovered_label_gathering_sessions()}>
+			<ChipGroup look="track" label={m.recovered_label_gathering_sessions()} value={gatheringPane}
+				items={[
+					{ id: "session", label: m.manual_session_session() },
+					{ id: "history", label: m.manual_session_history() },
+				]}
+				onSelect={(id) => { if (id === "session" || id === "history") gatheringPane = id; }} />
+			<ManualSessions activity="gathering" mode={gatheringPane}
+				onSelect={(mode) => { gatheringPane = mode; }} />
+		</section>
+	{/if}
 	<!-- Sticky filter bar: activity and range. Both versions drive the same stores; the panel's width picks one. -->
 	<div class="dash-filter -mx-2 px-2 py-1" style="background: var(--card-bg)">
 		<div class="selects">
@@ -164,6 +181,7 @@
 <style>
 	/* Every width rule of the screen (460 and 720 px) asks this container, not the window. */
 	.dash { container: dash / inline-size; }
+	.gathering-panel { display: grid; gap: 8px; padding: 12px; }
 	.dash .gold-header { padding: 9px 12px; }
 	.export-menu {
 		width: min(230px, calc(100cqw - 16px));

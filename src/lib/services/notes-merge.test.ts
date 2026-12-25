@@ -157,6 +157,25 @@ describe("reminder", () => {
 		expect(one({ when: 1, fired: true }, { when: 2, fired: false }, { when: 3, fired: false }).when).toBe(2);
 	});
 
+	it("keeps a time the user picked over a repeating reminder that moved on, both ways", () => {
+		const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime();
+		const base = { when: at(13, 9), fired: true, repeat: "daily" };
+		const moved = { when: at(14, 9), fired: false };
+		const picked = { when: at(13, 20), fired: false };
+		expect(one(base, moved, picked)).toMatchObject({ ...picked, repeat: "daily" });
+		expect(one(base, picked, moved)).toMatchObject({ ...picked, repeat: "daily" });
+		// The same for a new repeat with the time left alone.
+		expect(one(base, moved, { repeat: "weekly" })).toMatchObject({ when: at(13, 9), repeat: "weekly" });
+		expect(one(base, moved, { body: "x" })).toMatchObject({ ...moved, body: "x", repeat: "daily" });
+	});
+
+	it("takes the repeat away with the reminder", () => {
+		const gone = { when: undefined, fired: undefined, repeat: undefined };
+		const base = { when: 1, fired: false, repeat: "daily" };
+		expect("repeat" in saved(one(base, gone, { fired: true }))).toBe(false);
+		expect("repeat" in saved(one(base, { repeat: "weekly" }, gone))).toBe(false);
+	});
+
 	it("lets removing the reminder win over a new time, both ways", () => {
 		const gone = { when: undefined, fired: undefined };
 		for (const n of [

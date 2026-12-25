@@ -8,26 +8,14 @@
  * and only take the new name. The searches still find an item by its old name (`nameMatches`).
  */
 
+import recipeRenames from "./recipe-aliases.json";
 import { clampSavedInt } from "$lib/utils/quantity";
 
 /** Removed recipe id -> kept recipe id and name. */
-export const RENAMED_RECIPES: Record<string, { id: string; name: string }> = {
-	// The WON, BON and JIN Glorious Crystals of Courage and Olucas' Crystal for Ignore
-	// Knockback Resistance were retired without successors (owner, 2026-12-22). Saved references
-	// to them keep their ids and names.
-	elixir_of_deep_sea: { id: "perfume_of_deep_sea", name: "Perfume of Deep Sea" },
-	khalk_s_elixir: { id: "perfume_of_khalk", name: "Perfume of Khalk" },
-	spirit_perfume_elixir: { id: "perfume_of_spirits", name: "Perfume of Spirits" },
-	imperfect_alchemy_stone: {
-		id: "imperfect_alchemy_stone_of_destruction",
-		name: "Imperfect Alchemy Stone of Destruction",
-	},
-	// Their old names are in RENAMED_ITEMS below.
-	rb_mushroom_sandwich: { id: "rainbow_button_mushroom_sandwich", name: "Rainbow Button Mushroom Sandwich" },
-	roasted_ginkgo: { id: "roasted_silver_apricot", name: "Roasted Silver Apricot" },
-	// The game has no Coral Couch; the sheet's name is read as the Coral Sofa of the Coral set (owner, 2026-12-17, inferred).
-	coral_couch: { id: "coral_sofa", name: "Coral Sofa" },
-};
+// Shared with native picture lookup so untouched backups can be previewed before their first save.
+// Includes the inferred Coral Couch → Coral Sofa correction (2026-12-17). Retired
+// crystals without successors keep their original IDs and names.
+export const RENAMED_RECIPES: Record<string, { id: string; name: string }> = recipeRenames;
 
 const OLD_NAMES: Array<[string, string]> = [
 	["elixir of deep sea", "elixir_of_deep_sea"],

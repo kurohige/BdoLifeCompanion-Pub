@@ -3,7 +3,8 @@
  *
  * The dropdown is cut at `limit`, so the order decides what the user sees. Name matches come
  * first (exact, starts with, then contains), then former names, tag or effect
- * matches, then matches through an ingredient or an alternative. Inside a tier the incoming
+ * matches, then matches through an ingredient or an alternative, then through a member of an
+ * ingredient group. Inside a tier the incoming
  * order is kept (the store sorts by name).
  */
 import { searchMatch, type MatchSubject } from "./match-reason";
@@ -88,15 +89,17 @@ export function rankGoalRecipes<R extends MatchSubject, C extends string>(
 	if (out.length >= maxHits) return out;
 
 	const ingredientHits: GoalHit<R, C>[] = [];
+	const groupHits: GoalHit<R, C>[] = [];
 	for (const entry of remaining) {
 		const hit = searchMatch(entry.recipe, q, (id) => nameOf(entry.category, id));
 		if (!hit) continue;
 		if (hit.via === null) {
 			out.push({ ...entry, via: null });
 			if (out.length >= maxHits) return out;
-		} else if (out.length + ingredientHits.length < maxHits) {
-			ingredientHits.push({ ...entry, via: hit.via });
+		} else {
+			const hits = hit.group ? groupHits : ingredientHits;
+			if (out.length + hits.length < maxHits) hits.push({ ...entry, via: hit.via });
 		}
 	}
-	return out.concat(ingredientHits.slice(0, maxHits - out.length));
+	return out.concat(ingredientHits, groupHits).slice(0, maxHits);
 }

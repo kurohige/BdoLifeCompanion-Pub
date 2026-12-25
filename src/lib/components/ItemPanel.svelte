@@ -5,7 +5,7 @@
 	a 340 px drawer beside the screen when it is wider. Opened from an item's icon
 	(`openItemPanel`); closes on Esc, on its close button and on a tab change
 	(+page.svelte). Phase B shows only what the app's own data knows: used in,
-	can be replaced by, drops at, and how to obtain. Game text arrives in Phase C.
+	can be replaced by, drops at, fished at, and how to obtain. Game text arrives in Phase C.
 
 	Section order is a plain sequence in the markup below ("Crafted at" for furniture,
 	W2, goes right after "How to obtain").
@@ -26,6 +26,7 @@
 		panelBack,
 		openRecipeFromPanel,
 		openSpotFromPanel,
+		openFishFromPanel,
 	} from "$lib/stores/item-info";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { gameTextFor, itemMeta } from "$lib/services/item-text";
@@ -34,6 +35,9 @@
 	import { exchangesForFruitOfNature } from "$lib/services/item-hints";
 	import { craftedAtRows } from "$lib/services/furniture-filter";
 	import { cpText, cpTitle, workshopPlace, workshopTypeFull } from "./furniture-labels";
+	import { fishingDataStore, loadFishingData } from "$lib/stores/fishing";
+	import { fishZoneRows } from "$lib/services/fishing-zones";
+	import { zoneRowChance, zoneRowDetail, zonesText } from "./fishing/fishing-labels";
 	import { processingMethodLabel, yieldText } from "$lib/utils/processing-labels";
 
 	let { wide }: { wide: boolean } = $props();
@@ -79,7 +83,15 @@
 	const ingredientGroupRows = $derived(ingredientGroupsFor(index, usage?.madeBy ?? usage?.processedBy[0]));
 	const replacementRows = $derived(usage ? replacementRowsFor(usage.replaceableBy) : []);
 	const replacementGroups = $derived(usage ? replacementGroupsFor(index, usage) : []);
-	const showDrops = $derived(usage ? showDropsFor(usage) : false);
+	// "Fished at": the fish's zones, best first. Empty when the item is no fish or there is no fishing data.
+	const fishId = $derived(panel ? index?.gameIds.get(panel.key) : undefined);
+	const fishRows = $derived(
+		$fishingDataStore && fishId !== undefined && $fishingDataStore.fishById.has(fishId)
+			? fishZoneRows($fishingDataStore.byFish.get(fishId), $fishingDataStore.zones.zones)
+			: [],
+	);
+	// A fish that drops nowhere needs no "not a drop" line under its zones.
+	const showDrops = $derived(usage ? showDropsFor(usage) && (usage.dropsAt.length > 0 || fishRows.length === 0) : false);
 	const isDesign = $derived(panel ? isDesignItem(index, panel.name) : false);
 	const isPermit = $derived(panel ? isPermitItem(index, panel.name) : false);
 	// Match the furniture card's requirements and ownership ordering.
@@ -103,6 +115,11 @@
 	// The game text loads on first open, and again when the language changes.
 	$effect(() => {
 		if (panel) void ensureItemData(getCurrentLocale());
+	});
+
+	// So do the fishing files (once a session; nothing happens without a map folder).
+	$effect(() => {
+		if (hasGameId) void loadFishingData();
 	});
 
 	// Opening moves focus to the first control, the close button.
@@ -307,6 +324,29 @@
 				<section class="ip-sec">
 					<h3 class="ip-label">{m.item_panel_obtain()}</h3>
 					<p class="ip-empty">{m.item_panel_obtain_design_pending()}</p>
+				</section>
+			{/if}
+
+			{#if fishId !== undefined && fishRows.length > 0}
+				<section class="ip-sec">
+					<h3 class="ip-label">{m.item_panel_fished_at()}<span class="ip-label-meta">{zonesText(fishRows.length)}</span></h3>
+					<div class="ip-rows">
+						{#each fishRows.slice(0, COLLAPSED_ROWS) as row (row.zone)}
+							<button type="button" class="ip-row" onclick={() => openFishFromPanel(fishId, row.zone)} title={m.item_panel_fished_open()}>
+								<span class="ip-row-text">
+									<span class="ip-row-name">{row.name}</span>
+									<span class="ip-row-sub">{[zoneRowDetail(row), zoneRowChance(row)].filter(Boolean).join(" · ")}</span>
+								</span>
+								<svg class="ip-chev" width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4-4 4" /></svg>
+							</button>
+						{/each}
+					</div>
+					{#if fishRows.length > 1}
+						<button type="button" class="ip-link" onclick={() => openFishFromPanel(fishId, null)}>
+							{m.item_panel_fished_all({ count: fishRows.length })}
+							<svg width="6" height="10" viewBox="0 0 6 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 1l4 4-4 4" /></svg>
+						</button>
+					{/if}
 				</section>
 			{/if}
 

@@ -8,10 +8,10 @@
 	import { m } from "$lib/paraglide/messages";
 	import type { FishingFish } from "$lib/models/fishing";
 	import type { FishingData } from "$lib/services/fishing-load";
-	import { fishZoneRows, unmarkedRegions, type FishZoneRow } from "$lib/services/fishing-zones";
+	import { fishZoneRows, unmarkedRegions } from "$lib/services/fishing-zones";
 	import { fishingCardFoldedStore, fishingListExpandedStore } from "$lib/stores/ui-state";
 	import FishIcon from "./FishIcon.svelte";
-	import { fmtPerCast, fmtShare, gradeLabel, methodLabel, zonesText } from "./fishing-labels";
+	import { gradeLabel, methodLabel, zoneRowChance, zoneRowDetail, zonesText } from "./fishing-labels";
 
 	let {
 		fish,
@@ -36,27 +36,6 @@
 	const hasRates = $derived(rows.some((r) => r.tier === "rates"));
 	const folded = $derived($fishingCardFoldedStore ?? narrow);
 	const shown = $derived($fishingListExpandedStore ? rows : rows.slice(0, VISIBLE_ROWS));
-
-	function detail(r: FishZoneRow): string {
-		switch (r.kind) {
-			case "rod": {
-				const e = r.rod[0];
-				return m.fishing_row_rod({ group: gradeLabel(e.group), group_pct: fmtShare(e.groupPct), pct: fmtShare(e.pct) });
-			}
-			case "harpoon":
-				return m.fishing_row_harpoon({ pct: fmtShare(r.harpoon ?? 0) });
-			case "zero": {
-				const e = r.rod[0];
-				return e ? m.fishing_row_zero({ group: gradeLabel(e.group) }) : "";
-			}
-			default:
-				return m.fishing_row_seen();
-		}
-	}
-
-	function chance(r: FishZoneRow): string {
-		return r.kind === "rod" || r.kind === "zero" ? m.fishing_row_per_cast({ pct: fmtPerCast(r.perCast) }) : "";
-	}
 
 	function toggleFold() {
 		fishingCardFoldedStore.set(!folded);
@@ -105,8 +84,8 @@
 						onclick={() => onZoneClick(r.zone)}
 					>
 						<span class="zname">{r.name}</span>
-						<span class="zdetail">{detail(r)}</span>
-						<span class="zchance">{chance(r)}</span>
+						<span class="zdetail">{zoneRowDetail(r)}</span>
+						<span class="zchance">{zoneRowChance(r)}</span>
 					</button>
 				</li>
 			{/each}

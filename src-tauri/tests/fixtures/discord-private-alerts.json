@@ -1,0 +1,84 @@
+{
+  "bossIds": ["garmoth", "bulgasal", "sangoon", "karanda", "kutum", "kzarka", "nouver", "pigking", "uturi", "offin", "quint", "muraka", "rawrrawr", "vell"],
+  "bossNames": {
+    "garmoth": "Garmoth", "bulgasal": "Bulgasal", "sangoon": "Sangoon",
+    "karanda": "Karanda", "kutum": "Kutum", "kzarka": "Kzarka", "nouver": "Nouver",
+    "pigking": "Golden Pig King", "uturi": "Uturi", "offin": "Offin", "quint": "Quint",
+    "muraka": "Muraka", "rawrrawr": "Rawr-Rawr", "vell": "Vell"
+  },
+  "regions": ["EU", "NA", "SEA", "SA", "MENA"],
+  "deliveryStates": ["idle", "queued", "sent", "cooldown", "uncertain", "expired", "rejected", "storageUnavailable", "replaceRequired"],
+  "freshStatus": {
+    "configured": false,
+    "choices": {
+      "bossWarnings": false,
+      "reminders": false,
+      "timerExpiry": false,
+      "includeReminderTitles": false
+    },
+    "revision": 0,
+    "lastResult": "idle"
+  },
+  "cooldownStatus": {
+    "configured": true,
+    "choices": {
+      "bossWarnings": true,
+      "reminders": true,
+      "timerExpiry": true,
+      "includeReminderTitles": false
+    },
+    "revision": 2,
+    "lastResult": "cooldown",
+    "retryAtMs": 1800000003000
+  },
+  "candidates": {
+    "bossGroup": {
+      "revision": 2,
+      "locale": "en",
+      "observedMs": 1800000000000,
+      "data": {"kind": "boss", "region": "EU", "bossIds": ["kzarka", "karanda"], "spawnMs": 1800000300000}
+    },
+    "genericReminder": {
+      "revision": 2,
+      "locale": "en",
+      "observedMs": 1800000000000,
+      "data": {"kind": "reminder", "occurrence": "fixture-reminder-a", "dueMs": 1800000000000}
+    },
+    "titledReminder": {
+      "revision": 2,
+      "locale": "es",
+      "observedMs": 1800000000000,
+      "data": {"kind": "reminder", "occurrence": "fixture-reminder-b", "dueMs": 1800000000000, "title": "Preparar la poción"}
+    },
+    "blankTitleReminder": {
+      "revision": 2,
+      "locale": "es",
+      "observedMs": 1800000000000,
+      "data": {"kind": "reminder", "occurrence": "fixture-reminder-c", "dueMs": 1800000000000, "title": ""}
+    },
+    "reminderBatch": {
+      "revision": 2,
+      "locale": "es",
+      "observedMs": 1800000000000,
+      "data": {
+        "kind": "reminderBatch",
+        "items": [
+          {"occurrence": "fixture-reminder-d", "dueMs": 1799999999800},
+          {"occurrence": "fixture-reminder-e", "dueMs": 1799999999900}
+        ]
+      }
+    },
+    "firstTimer": {
+      "revision": 2,
+      "locale": "en",
+      "observedMs": 1800000000000,
+      "data": {"kind": "timer", "runId": "fixture-run-a", "finishedMs": 1800000000000}
+    },
+    "restartedTimer": {
+      "revision": 2,
+      "locale": "es",
+      "observedMs": 1800000005000,
+      "data": {"kind": "timer", "runId": "fixture-run-b", "finishedMs": 1800000005000}
+    }
+  }
+}

@@ -29,22 +29,44 @@
 	} from "$lib/stores";
 	import { formatCountdownClock } from "$lib/stores/boss-timer";
 	import { activeSessionStore } from "$lib/stores/active-session";
+	import { catalogsStore } from "$lib/stores/recipes";
+	import { navigateToRecipeStore } from "$lib/stores/planner";
 	import {
 		craftingSessionStore,
 		craftingSessionRate,
+		discardStoppedRecipeCraftingSession,
+		reviewRecipeCraftingSessionStore,
 		startCraftingSession,
 		pauseCraftingSession,
 		resumeCraftingSession,
 		stopCraftingSession,
+		stoppedRecipeCraftingSessionStore,
 	} from "$lib/stores/crafting-session";
+	import type { RecipeKey } from "$lib/models/session-sharing";
 	import { BOSSES } from "$lib/constants/boss-data";
 	import { Button } from "$lib/components/ui";
 	import { m } from "$lib/paraglide/messages";
 	import { craftedCountText } from "$lib/utils/count-labels";
 
 	// When true (the Crafting screen), an idle strip offers "Start session"
-	// and a crafting session gets Stop & log.
+	// and a crafting session gets Stop & log. A recipe's own timer starts on
+	// the recipe card; this bar holds its controls once it runs or is stopped.
 	let { craftingActions = false }: { craftingActions?: boolean } = $props();
+
+	function recipeFor(key: RecipeKey) {
+		return $catalogsStore.get(key.category)?.recipes.find((recipe) => recipe.id === key.recipeId);
+	}
+
+	const timedRecipe = $derived($craftingSessionStore?.recipeClock ? recipeFor($craftingSessionStore.recipeClock) : null);
+	const stoppedRecipe = $derived($stoppedRecipeCraftingSessionStore
+		? recipeFor($stoppedRecipeCraftingSessionStore.clock) : null);
+
+	function reviewStopped() {
+		const clock = $stoppedRecipeCraftingSessionStore?.clock;
+		if (!clock || !stoppedRecipe) return;
+		navigateToRecipeStore.set({ recipe: stoppedRecipe, category: clock.category });
+		reviewRecipeCraftingSessionStore.set(clock.timerId);
+	}
 
 	const primaryBoss = $derived(
 		$nextBossSpawn ? (BOSSES[$nextBossSpawn.spawn.bosses[0]] ?? null) : null,
@@ -79,6 +101,7 @@
 		const s = $activeSessionStore;
 		if (!s) return "";
 		if (s.kind === "crafting") {
+			if (timedRecipe) return timedRecipe.name;
 			const cat = $craftingSessionStore?.category;
 			return cat === "alchemy"
 				? m.log_filter_alchemy()
@@ -86,7 +109,7 @@
 					? m.log_filter_draughts()
 					: cat === "furniture"
 						? m.log_filter_furniture()
-						: m.log_filter_cooking();
+						: cat === "processing" ? m.log_filter_processing() : m.log_filter_cooking();
 		}
 		return m.nav_grinding();
 	});
@@ -144,7 +167,7 @@
 			<!-- Live session; items that do not fit drop out rather than overlap -->
 			<div class="session">
 				<span class="live-dot {$activeSessionStore.paused ? 'dot-paused' : ''}"></span>
-				<span class="eyebrow session-label">{sessionLabel}</span>
+				<span class="eyebrow session-label" title={sessionLabel}>{sessionLabel}</span>
 				<span class="session-elapsed">{$activeSessionStore.display}</span>
 				{#if $craftingSessionStore && $activeSessionStore.kind === "crafting"}
 					<span class="session-meta">{craftedCountText($craftingSessionStore.crafted)}</span>
@@ -158,12 +181,14 @@
 		<div class="actions">
 			{#if $activeSessionStore}
 				{#if $activeSessionStore.kind === "crafting" && craftingActions}
-					<Button variant="primary" size="sm" onclick={stopCraftingSession}>{m.strip_stop_log()}</Button>
+					<Button variant="primary" size="sm" onclick={stopCraftingSession}>
+						{$craftingSessionStore?.recipeClock ? m.craft_timer_stop() : m.strip_stop_log()}
+					</Button>
 				{/if}
 				<Button variant="secondary" size="sm" onclick={handlePauseResume}>
 					{$activeSessionStore.paused ? m.medium_timer_play() : m.medium_timer_pause()}
 				</Button>
-			{:else if craftingActions && $activeCategoryStore !== "furniture" && $activeCategoryStore !== "processing"}
+			{:else if craftingActions && !$stoppedRecipeCraftingSessionStore && $activeCategoryStore !== "furniture" && $activeCategoryStore !== "processing"}
 				<!-- No start button on the Furniture tab: a session times the player's own crafting,
 				     and workshop crafts run on workers (owner, 2026-12-13). Nor on Processing: no
 				     queue and no session there (owner, 2026-12-14). -->
@@ -179,6 +204,19 @@
 				</Button>
 			{/if}
 		</div>
+		{#if craftingActions && $stoppedRecipeCraftingSessionStore}
+			{@const timerId = $stoppedRecipeCraftingSessionStore.clock.timerId}
+			<div class="recipe-actions">
+				{#if stoppedRecipe}
+					<Button variant="primary" size="sm" onclick={reviewStopped}>
+						{m.craft_timer_log_now({ name: stoppedRecipe.name })}
+					</Button>
+				{/if}
+				<Button variant="secondary" size="sm" onclick={() => discardStoppedRecipeCraftingSession(timerId)}>
+					{m.craft_timer_discard()}
+				</Button>
+			</div>
+		{/if}
 	</div>
 </div>
 
@@ -314,7 +352,12 @@
 	}
 	.dot-paused { background: var(--ink-faint); }
 
-	.session-label { white-space: nowrap; }
+	.session-label {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.session-elapsed {
 		font: var(--fw-title) var(--fs-title)/var(--lh-title) 'IBM Plex Mono', monospace;
 		font-variant-numeric: tabular-nums;
@@ -337,6 +380,15 @@
 		gap: 8px;
 		justify-content: flex-end;
 	}
+	.recipe-actions {
+		grid-column: 1 / -1;
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		align-items: center;
+		gap: 6px 8px;
+	}
+	.recipe-actions :global(button) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 	.label-short { display: none; }
 
 	/* ── Short window: one-line strip ── */

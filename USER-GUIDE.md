@@ -30,6 +30,8 @@ BDO Life Companion/
     ├── crafting_log.json         — Crafting session history
     ├── grinding_log.json         — Grinding session history
     ├── hunting_log.json          — Hunting session history
+    ├── fishing_sessions.json     — Fishing sessions you recorded
+    ├── gathering_sessions.json   — Gathering sessions you recorded
     ├── planner.json              — Your crafting plans
     ├── market_prices.json        — Central Market prices from "Refresh prices"
     ├── treasure_progress.json    — Treasure collection progress
@@ -54,8 +56,8 @@ BDO Life Companion/
 - **Backup** — Settings > Data > **Export a backup...** copies all your data into a new dated folder (`BDO-Companion-backup-<date>-<time>`) inside a folder you pick, and tells you where it went. You can also just copy the `data/` folder yourself. To restore, paste it back.
 - **Fresh start** — Use Settings > Data > "Clear All Data". It asks you to make a backup first (or tick "I do not need a backup"), lists what it deletes, and has an "Also delete my notes (including the Scratchpad)" tick, off by default. Settings and your loot logs are kept. You can also delete the `data/` folder manually.
 - **A damaged file** — If a file cannot be read, the app keeps it aside as `<name>.corrupt-<time>` in the `data/` folder, starts that part empty and shows a message naming the file. If a file cannot be saved, a message says so and the app tries again at your next change, when you quit and when you make a backup.
-- **Moving the app** — Move the entire folder (exe + data) together. Your data travels with it.
-- **Nothing is stored in AppData**, the registry, or anywhere else on your system.
+- **Moving the app** — Move the entire folder (exe, map and data) together. Your data travels with it.
+- **Discord is the one exception.** If you connect it, Windows Credential Manager keeps the connection for your Windows account and this folder, outside `data/`. Disconnect in Settings before you move or delete the folder, then connect again in the new place.
 
 ---
 
@@ -84,7 +86,7 @@ Head to **Settings** (gear icon in the side nav) and configure:
 
 ## Navigation
 
-The side navigation has 8 icon buttons, ordered by activity:
+The side navigation has 9 icon buttons, ordered by activity:
 
 <!-- screenshot: side-navigation.png -->
 
@@ -93,15 +95,20 @@ The side navigation has 8 icon buttons, ordered by activity:
 | 1 | **Crafting** | Recipe browser (Cooking, Alchemy, Draughts, Furniture, Processing), planner, craft queue, craft log |
 | 2 | **Grinding** | Session tracker, treasure tracker, hunting, loot reader |
 | 3 | **Bartering** | Routes, logs, trade goods, ships, parley, sailors |
-| 4 | **Inventory** | Item quantity tracking with CSV import/export |
-| 5 | **Weekly** | Weekly task tracking (Altar of Blood) |
-| 6 | **Dashboard** | Totals, charts and top items across all activities |
-| 7 | **Settings** | Display, notifications, game settings, data management |
-| 8 | **About** | App info, developer credit, support links |
+| 4 | **Fishing** | Fishing zone map, catch rates and your fishing sessions |
+| 5 | **Inventory** | Item quantity tracking with CSV import/export |
+| 6 | **Weekly** | Weekly task tracking (Altar of Blood) |
+| 7 | **Dashboard** | Totals, charts, session comparison and top items across all activities |
+| 8 | **Settings** | Display, notifications, game settings, data management |
+| 9 | **About** | App info, developer credit, support links |
 
 ---
 
-Hover over a rail icon to see its name and shortcut. `Ctrl+1` to `Ctrl+8` open the tabs in this order, and `/` jumps to the search field on screens that have one (they work only while the app has the focus). The About tab lists every shortcut.
+Hover over a rail icon to see its name and shortcut. `Ctrl+1` to `Ctrl+9` open the tabs in this order, and `/` jumps to the search field on screens that have one (they work only while the app has the focus). The About tab lists every shortcut.
+
+### Search the whole app
+
+Press `Ctrl+K` or the magnifier in the title bar and type at least two letters. It finds recipes, items, fish, grinding and hunting spots, barter islands and your notes. Pick a result with the arrow keys and Enter, and the app opens it.
 
 ---
 
@@ -114,7 +121,7 @@ The crafting tab has icon sub-tabs: Cooking, Alchemy, Draughts, Furniture, Proce
 **Cooking / Alchemy / Draughts** — Browse and search recipes. Click a recipe to see:
 - Full ingredient list with images and quantities
 - "Used In" section showing every recipe that uses this item
-- Ingredients marked with `[alt]` have alternative substitutes (hover to see them). Searching an ingredient also finds recipes that accept it as an alternative, and the recipe says which one ("uses Deer Blood")
+- Ingredients marked with `[alt]` have alternative substitutes (hover to see them). Searching an ingredient also finds recipes that accept it as an alternative, and the recipe says which one ("uses Deer Blood"). Searching for one kind of meat, fish, seafood, flour or dough also finds the recipes that accept any of them
 - Double-click any ingredient to jump to its recipe
 - **Refresh prices** fetches the Central Market price of every product in the category, for your Market Region. It runs only when you click and shows "Prices from <time>". Lists then show each product's **Profit** (its market price) and can be sorted by it; items with no price show "—".
 - Alchemy and Processing have a **Crystals** pill that keeps only crystal items.
@@ -217,6 +224,10 @@ Six sub-tabs:
 
 FishyStuff's data is incomplete. A sighting without a rate means someone recorded the fish there but the odds are unknown.
 
+**Find a fish from its item panel.** Under **Fished at**, a fish lists its best zones with the chance per cast. Click a zone to open it on the map, or show them all.
+
+**Record a session.** Open **Session**, start fishing and add your catches as you go. Choose **Stop and review**, then **Save session**. **History** keeps the saved ones.
+
 ### Weekly Tasks Tab
 
 Track weekly reset content:
@@ -236,6 +247,8 @@ Your activity analytics with time and activity filters:
 - **Summary** — Sessions, time spent and silver earned, then what earns the most (a table by spot, recipe or barter tier), your latest sessions, one silver chart and your top items. Today is compared with yesterday up to the same time, and days are your local days.
 - **Time filters** — Today, 7 days, 30 days, All time
 - **Activity filters** — All activities, Grinding, Hunting, Crafting, Bartering. Click an activity to see its spots, recipes or barter tiers.
+- **Compare** — In **Latest sessions**, press **Compare** and pick two Grinding, Hunting or Bartering sessions. The older one is on the left, so a plus means you did better. **Per hour** evens out sessions of different length and needs at least five minutes in both.
+- **Gathering sessions** — Start the timer or enter an untimed result, add what you gathered, then review and save.
 - **Crafting silver** — A logged craft saves the market price shown on its card times the amount made (ingredient costs are not taken off). A recipe with no price counts no silver, and the Dashboard says how many crafts have none.
 - **Export** — Download your logs as CSV or JSON
 
@@ -246,7 +259,7 @@ Your activity analytics with time and activity filters:
 - **Display** — Language, transparency slider, font size, bold text, always-on-top toggle
 - **Layout** — Boss strip position, crafting layout and density, UI scale (90–125%)
 - **Notes** — Manage Scratchpad note categories
-- **Notifications** — Sound alerts for boss spawns and timer completion, and the check for new versions
+- **Notifications** — Sound alerts for boss spawns and timer completion, optional Discord alerts and picture channels, and the check for new versions
 - **Game** — Server and market region, cooking/alchemy mastery, barter level, Value Pack
 - **Data** — Storage location, statistics, **Export a backup...** and the Clear All Data button
 
@@ -256,6 +269,39 @@ Your activity analytics with time and activity filters:
 - **Buy Me a Coffee** support link
 - Source code and bug report links
 - Safety statement
+
+---
+
+## Discord (optional)
+
+The app works the same without Discord. Nothing is connected or sent until you do it.
+
+### Share a picture
+
+1. Choose **Share** on a recipe, or on a saved craft or session. Grinding, Hunting and Bartering sessions have it in the Dashboard under **Latest sessions** or in **Bartering → Logs**. Fishing and Gathering have it in their **History**.
+2. Check the picture. You can choose which items it shows. Location and silver start off.
+3. Press **Copy picture** and paste it with `Ctrl+V` in any Discord channel or direct message. Or use **Save PNG…**. Neither needs a login.
+
+### Send pictures to your own channel
+
+1. Open **Settings → General → Notifications → Picture sharing → Manage channels** and press **Add channel**.
+2. Type a name for it and press **Connect with Discord**. Your browser opens Discord. Pick a server and a channel, then authorize.
+3. In a picture, press **Choose Discord channel…**, pick the channel and confirm.
+
+Discord lists only servers where you can manage webhooks. If you already have a webhook, use **Paste a link instead**, and treat that link like a password.
+
+### Personal alerts
+
+1. Pick a channel only you can read. Everyone who can read the channel sees your alerts.
+2. Open **Settings → General → Notifications → Discord** and press **Connect with Discord**.
+3. Press **Send test** if you want to check the channel first. It shows the message before sending it.
+4. Turn on the alerts you want: boss warnings, Scratchpad reminders, or the end of a Grinding or Hunting timer.
+
+Keep the app open and online. It can be minimized. Reminder titles are left out unless you allow them. **Clear All Data** keeps your Discord connections.
+
+### Remove the connection
+
+Disconnect alerts and remove picture channels in Settings. Discord keeps the webhook and everything already posted, so delete the webhook in Discord too if you want it gone.
 
 ---
 
@@ -290,6 +336,7 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 - Use **Clear All Data** in Settings to remove sample data and start fresh with your own
 - The **About tab** has the support links, the source-code link, and the safety statement
 - Press `Ctrl+N` for the **Scratchpad** — notes, checklists and reminders over any screen. `Ctrl+Alt+N` brings it forward from any program, the game included, and works even while you are playing. Try `/remind in 20m feed the horse` or `/remind tomorrow 9am daily login`. In Spanish, try `/remind en 20 minutos alimentar al caballo` or `/remind mañana a las 9:00 revisar nodos`.
+- **Repeat a reminder** every day or every week in the note editor, or with `/remind every day at 18:30` and `/remind every thursday at 10:00`
 - Amount boxes show thousands separators (1,000,000 in English, 1.000.000 in Spanish) and plain digits while you type. A decimal part is cut off, not rounded: 2.5 becomes 2
 - If a hotkey is taken by another program, the app opens anyway and tells you which one is unavailable
 - When a **new version** is out, a notice appears under the title bar. **See what's new** opens its release page, where you download it yourself, and ✕ hides the notice until the next version. The app asks GitHub when it starts, at most once a day. Turn this off under Settings > Notifications > **Check for updates**, or press **Check now** in the About tab at any time
@@ -314,6 +361,11 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 **Market prices won't load**
 - The app connects to the BDO Central Market API — make sure you have internet
 - If the API is down, try again later
+
+**Discord won't connect**
+- Pick a server where you may manage webhooks. Others are not listed
+- Close other copies of the app, since only one can connect at a time
+- Or create a webhook in Discord and use **Paste a link instead**
 
 **Window won't go behind other apps**
 - Toggle off "Always on Top" in Settings > Display

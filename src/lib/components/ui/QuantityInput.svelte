@@ -21,24 +21,43 @@
 	import { tick, onDestroy } from "svelte";
 	import { trackUncommittedEdit } from "$lib/services/uncommitted-edit";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
-	import { formatQuantity, keepTypedText, sanitizeQuantityText } from "$lib/utils/quantity-format";
+	import { groupSeparator, formatQuantity, keepTypedText, sanitizeQuantityText } from "$lib/utils/quantity-format";
 	import type { HTMLInputAttributes } from "svelte/elements";
 
 	interface Props extends Omit<HTMLInputAttributes, "value" | "oninput" | "type" | "onchange"> {
 		value: number | string;
+		/** For recorded yields, reject non-integers instead of truncating or clamping them. */
+		strictDigits?: boolean;
 		oninput?: (digits: string) => void;
 		oncommit?: (digits: string) => void;
 		fit?: [number, number];
 		el?: HTMLInputElement | null;
 	}
 
-	let { value, oninput, oncommit, fit, el = $bindable(null), style, onfocus, onblur, ...rest }: Props = $props();
+	let { value, strictDigits = false, oninput, oncommit, fit, el = $bindable(null), style, onfocus, onblur, ...rest }: Props = $props();
+
+	function inputText(text: string) {
+		if (!strictDigits) return keepTypedText(text);
+		const shown = /^\d*$/.test(text) && Number.isSafeInteger(Number(text)) ? text : "";
+		return { shown, clean: shown.replace(/^0+(?=\d)/, "") };
+	}
+
+	function committed(text: string) {
+		return strictDigits ? inputText(text).clean : sanitizeQuantityText(text);
+	}
+
+	function formatted(raw: number | string) {
+		const locale = getCurrentLocale();
+		return strictDigits
+			? String(raw).replace(/\B(?=(\d{3})+(?!\d))/g, groupSeparator(locale))
+			: formatQuantity(raw, locale);
+	}
 
 	let focused = $state(false);
 	// Alt+F4 fires no blur: while text is typed and not committed, the exit flush commits it.
 	const draft = trackUncommittedEdit(
 		() => el?.value ?? "",
-		(text) => oncommit?.(sanitizeQuantityText(text)),
+		(text) => oncommit?.(committed(text)),
 	);
 	onDestroy(() => draft.settled());
 	// The text of the last edit, shown as typed ("00" in a box that held 100, so a 5
@@ -48,9 +67,9 @@
 	let edit = $state.raw<{ text: string; reported: string; held: string } | null>(null);
 	const kept = $derived(edit && (String(value) === edit.held || String(value) === edit.reported) ? edit : null);
 	const display = $derived(
-		focused ? (kept?.text ?? String(value)) : formatQuantity(value, getCurrentLocale()),
+		focused ? (kept?.text ?? String(value)) : formatted(value),
 	);
-	const measured = $derived(formatQuantity(kept?.reported ?? value, getCurrentLocale()));
+	const measured = $derived(formatted(kept?.reported ?? value));
 	const width = $derived(
 		fit ? `width:${Math.min(Math.max(measured.length, fit[0]), fit[1])}ch;` : "",
 	);
@@ -87,7 +106,7 @@
 	}}
 	oninput={(e) => {
 		const el = e.currentTarget;
-		const { shown, clean } = keepTypedText(el.value);
+		const { shown, clean } = inputText(el.value);
 		if (shown !== el.value) el.value = shown;
 		const mine = { text: shown, reported: clean, held: String(value) };
 		edit = mine;
@@ -102,6 +121,6 @@
 	}}
 	onchange={(e) => {
 		draft.settled();
-		oncommit?.(sanitizeQuantityText(e.currentTarget.value));
+		oncommit?.(committed(e.currentTarget.value));
 	}}
 />

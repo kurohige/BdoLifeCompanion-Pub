@@ -57,3 +57,17 @@ describe("searchMatch", () => {
 		expect(searchMatch(r, "zzz", nameOf)).toBeNull();
 	});
 });
+
+describe("an ingredient group (Meat, Flour) in a slot", () => {
+	const dish = (...ingredients: { itemId: string; groupMembers?: string[] }[]) => ({ name: "Dish", ingredients });
+
+	it("matches a member and names it", () => {
+		expect(searchMatch(dish({ itemId: "Meat", groupMembers: ["Beef", "Pork"] }), "beef", nameOf)).toEqual({ via: "Beef", group: true });
+	});
+
+	it("names the slot itself first, then a listed item of a later slot", () => {
+		const meat = { itemId: "Meat", groupMembers: ["Goat Meat"] };
+		expect(searchMatch(dish(meat), "meat", nameOf)).toEqual({ via: "Meat" });
+		expect(searchMatch(dish(meat, { itemId: "Goat Meat Pie" }), "goat", nameOf)).toEqual({ via: "Goat Meat Pie" });
+	});
+});

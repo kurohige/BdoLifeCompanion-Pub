@@ -1,6 +1,6 @@
 /**
  * In-app keyboard shortcuts (design pass 2, item 5): Ctrl+1..9 picks a rail tab,
- * "/" focuses the current screen's search field, and Ctrl+N opens the scratchpad
+ * "/" focuses the current screen's search field, Ctrl+K opens the search across the app, and Ctrl+N opens the scratchpad
  * from the mini and medium widgets (in full mode the docked pad, which only
  * exists there, answers Ctrl+N itself). A window keydown listener only, never a
  * global (OS-level) shortcut. The decision is pure so it can be tested.
@@ -9,6 +9,7 @@
 export type ShortcutAction =
 	| { kind: "tab"; index: number } // 0-based position in the rail's visible order
 	| { kind: "search" }
+	| { kind: "find" } // the search across the app
 	| { kind: "pad" };
 
 export interface ShortcutEvent {
@@ -37,6 +38,7 @@ export function isTypingTarget(el: EventTarget | null): boolean {
  * main window is in full mode (the mini and medium widgets have no rail or search);
  * `widgetMode` = it shows one of those widgets. Both are false while loading.
  *
+ * - Ctrl+K works while typing too, so it also closes the search it opened.
  * - Ctrl+N works while typing, as in full mode. A held key counts once: a second
  *   open before the window exists would fail on its label.
  * - Alt must be off for all: AltGr reports Ctrl+Alt on Spanish keyboards.
@@ -49,6 +51,9 @@ export function decideShortcut(
 	if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey) return null;
 	if (ctx.widgetMode && e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "n") {
 		return e.repeat ? null : { kind: "pad" };
+	}
+	if (ctx.fullMode && e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+		return e.repeat ? null : { kind: "find" };
 	}
 	if (!ctx.fullMode || ctx.typing) return null;
 	if (e.key === "/") {

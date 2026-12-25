@@ -36,16 +36,18 @@
 		addReminderSection,
 		removeReminderSection,
 		setNoteWhen,
+		setNoteRepeat,
 		addCategory,
 	} from "$lib/stores/notes";
 	import { decideFollow, FOLLOW_WAIT_MS } from "$lib/services/note-editor-follow";
 	import { settingsStore } from "$lib/stores/settings";
 	import { tickStore } from "$lib/stores/boss-timer";
 	import { MAX_TITLE_LEN, MAX_BODY_LEN, MAX_TODO_ITEMS } from "$lib/models/notes";
-	import type { Note, StickyColor } from "$lib/models/notes";
+	import type { Note, NoteRepeat, StickyColor } from "$lib/models/notes";
 	import { STICKY_COLORS } from "$lib/utils/sticky-colors";
 	import { dueChip, ageOf, reminderDay, startOfLocalDay } from "$lib/utils/note-format";
 	import { resolveReminderClock } from "$lib/utils/note-time";
+	import { nextWeekdayClock, repeatOf } from "$lib/utils/note-repeat";
 	import { formatListDate } from "$lib/utils/format";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { getNextDailyReset } from "$lib/utils/reset";
@@ -377,7 +379,37 @@
 		}
 		const [hh, mm] = raw.split(":").map((v) => Number.parseInt(v, 10));
 		if (Number.isNaN(hh) || Number.isNaN(mm)) return;
-		setNoteWhen(n.id, resolveReminderClock(hh, mm, Date.now()));
+		// A weekly reminder keeps its weekday when only the clock changes.
+		const when = repeat === "weekly" && n.when != null
+			? nextWeekdayClock(new Date(n.when).getDay(), hh, mm, Date.now())
+			: resolveReminderClock(hh, mm, Date.now());
+		setNoteWhen(n.id, when);
+	}
+
+	// ── Repeat (docs/RECURRING_REMINDERS_DESIGN.md) ──
+	const repeat = $derived(note ? repeatOf(note) : null);
+	const repeatChoices: { value: NoteRepeat | null; label: () => string }[] = [
+		{ value: null, label: m.note_repeat_never },
+		{ value: "daily", label: m.note_repeat_daily },
+		{ value: "weekly", label: m.note_repeat_weekly },
+	];
+	/** Monday first; `day` as in Date.getDay(). 2024-01-01 was a Monday. */
+	const weekdays = $derived.by(() => {
+		const name = (weekday: "short" | "long", i: number) =>
+			new Intl.DateTimeFormat(getCurrentLocale(), { weekday, timeZone: "UTC" }).format(Date.UTC(2024, 0, 1 + i));
+		return Array.from({ length: 7 }, (_, i) => ({ day: (i + 1) % 7, short: name("short", i), long: name("long", i) }));
+	});
+	const whenDay = $derived(note?.when == null ? null : new Date(note.when).getDay());
+
+	function pickRepeat(value: NoteRepeat | null) {
+		const n = note;
+		if (n && value !== repeat) setNoteRepeat(n.id, value);
+	}
+	function pickWeekday(day: number) {
+		const n = note;
+		if (!n || n.when == null || day === whenDay) return;
+		const d = new Date(n.when);
+		setNoteWhen(n.id, nextWeekdayClock(day, d.getHours(), d.getMinutes(), Date.now()));
 	}
 
 	function presetOffset(minutes: number) {
@@ -693,7 +725,7 @@
 								<button type="button" class="confirm-no" onclick={() => (confirmingRemoveSection = null)}>{m.note_remove_confirm_no()}</button>
 							{:else}
 								{#if chip}
-									<span class="pill {chip.overdue ? 'pill-overdue' : 'pill-due'}">{chip.text}</span>
+									<span class="pill {chip.overdue ? 'pill-overdue' : 'pill-due'}">{#if repeatOf(note)}<svg class="pill-repeat" role="img" aria-label={repeatOf(note) === "daily" ? m.note_repeat_daily() : m.note_repeat_weekly()} width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5V5a2 2 0 0 1 2-2h6M8 1l2 2-2 2M10 6.5V7a2 2 0 0 1-2 2H2M4 11 2 9l2-2" /></svg>{/if}{chip.text}</span>
 								{:else}
 									<span class="sec-count">{m.note_time_unset()}</span>
 								{/if}
@@ -724,6 +756,19 @@
 							<button type="button" class="preset" onclick={presetBeforeReset}>{m.note_time_preset_reset()}</button>
 							<button type="button" class="preset preset-clear" onclick={clearTime}>{m.note_time_clear()}</button>
 						</div>
+						<div class="preset-row repeat-row" role="group" aria-label={m.note_repeat_label()}>
+							<span class="day-label" aria-hidden="true">{m.note_repeat_label()}</span>
+							{#each repeatChoices as choice (choice.value)}
+								<button type="button" class="preset" class:preset-on={repeat === choice.value} aria-pressed={repeat === choice.value} onclick={() => pickRepeat(choice.value)}>{choice.label()}</button>
+							{/each}
+						</div>
+						{#if repeat === "weekly" && whenDay !== null}
+							<div class="preset-row" role="group" aria-label={m.note_repeat_weekday()}>
+								{#each weekdays as wd (wd.day)}
+									<button type="button" class="preset" class:preset-on={whenDay === wd.day} aria-pressed={whenDay === wd.day} aria-label={wd.long} onclick={() => pickWeekday(wd.day)}>{wd.short}</button>
+								{/each}
+							</div>
+						{/if}
 					</section>
 				{/if}
 			{/each}
@@ -1122,6 +1167,8 @@
 		cursor: pointer;
 	}
 	.preset-clear { color: var(--ink-faint); }
+	.repeat-row { align-items: center; }
+	.preset-on { background: var(--gold-selected); color: var(--gold-ink); box-shadow: inset 0 0 0 1px var(--gold-line); }
 
 	.pill {
 		padding: 2px 8px;
@@ -1129,6 +1176,7 @@
 		font: var(--fw-title) var(--fs-body)/var(--lh-body) 'IBM Plex Sans', sans-serif;
 		white-space: nowrap;
 	}
+	.pill-repeat { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 	.pill-due { background: var(--teal-tint); color: var(--teal); }
 	.pill-overdue {
 		background: var(--rust-tint);

@@ -2,13 +2,23 @@ import { expect, it, vi } from "vitest";
 import { get } from "svelte/store";
 import { tickStore } from "./boss-timer";
 import {
-	craftingSessionDisplay, craftingSessionRate, craftingSessionStore, pauseCraftingSession,
+	completedRecipeCraftingSessionStore, craftingSessionDisplay, craftingSessionRate, craftingSessionStore, pauseCraftingSession,
 	recordCraftInSession, resumeCraftingSession, startCraftingSession, stopCraftingSession,
 } from "./crafting-session";
 
 vi.mock("./boss-timer", async () => {
 	const { writable } = await import("svelte/store");
 	return { tickStore: writable(0) };
+});
+
+it("clears the previous timed recipe shortcut on a new session", () => {
+	completedRecipeCraftingSessionStore.set({ category: "cooking", recipeId: "beer", timerId: "old", mixed: false });
+	startCraftingSession("alchemy");
+	try {
+		expect(get(completedRecipeCraftingSessionStore)).toBeNull();
+	} finally {
+		stopCraftingSession();
+	}
 });
 
 it("keeps a completed minute and rate when the shared tick predates resume", () => {

@@ -7,6 +7,8 @@
 	import TitleBar from "$lib/components/TitleBar.svelte";
 	import MiniMode from "$lib/components/MiniMode.svelte";
 	import MediumMode from "$lib/components/MediumMode.svelte";
+	import PicturePreview from "$lib/components/PicturePreview.svelte";
+	import { pictureDialogOpen, pictureRequestStore } from "$lib/stores/picture-request";
 	import CraftingScreen from "$lib/components/CraftingScreen.svelte";
 	import InventoryView from "$lib/components/InventoryView.svelte";
 	import GrindingTracker from "$lib/components/GrindingTracker.svelte";
@@ -23,6 +25,7 @@
 	import UpdateNotice from "$lib/components/UpdateNotice.svelte";
 	import Scratchpad from "$lib/components/Scratchpad.svelte";
 	import ItemPanel from "$lib/components/ItemPanel.svelte";
+	import AppSearch from "$lib/components/AppSearch.svelte";
 	import ToastContainer from "$lib/components/ToastContainer.svelte";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 	import { detachedMap, syncDetachedMapStores } from "$lib/services/detached-map-main";
@@ -31,6 +34,10 @@
 	import SubTabs from "$lib/components/ui/SubTabs.svelte";
 	// Tabs import removed — using side nav with direct state switching
 	import { onMount, onDestroy } from "svelte";
+	import { derived } from "svelte/store";
+	import type { BossId, Region } from "$lib/constants/boss-data";
+	import { connectDiscordEventHooks } from "$lib/services/discord-event-hooks";
+	import { setTrackerTimerCallback } from "$lib/stores/grinding";
 	import { recipeRepository } from "$lib/services";
 	import {
 		catalogsStore,
@@ -79,6 +86,7 @@
 		stopBossTimer,
 		nextBossSpawn,
 		cleanupGrindingTimer,
+		discordNotifications,
 		saveWindowState,
 		setReminderFireCallback,
 		startReminderTick,
@@ -87,8 +95,9 @@
 		type ActiveTab,
 		type FontSize,
 	} from "$lib/stores";
-	import { craftingSubTabStore, craftingLogOpenStore, myWorkshopsOpenStore, grindingSubTabStore, type GrindingSubTab } from "$lib/stores/ui-state";
+	import { appSearchOpenStore, craftingSubTabStore, craftingLogOpenStore, myWorkshopsOpenStore, grindingSubTabStore, type GrindingSubTab } from "$lib/stores/ui-state";
 	import { closeItemPanel, navigateToSpotStore } from "$lib/stores/item-info";
+	import { showFish } from "$lib/services/fishing-jump";
 	import { loadCraftQueue } from "$lib/stores/craft-queue";
 	import { checkForUpdateOnStart } from "$lib/stores/update-check";
 	import { applyFontSettings } from "$lib/services/font-settings";
@@ -105,6 +114,7 @@
 	} from "$lib/services/note-window";
 	import { setShutdownTask, shutdownApp, exitTask } from "$lib/services/app-exit";
 	import { listenForSessionEnd } from "$lib/services/session-end";
+	import { cleanupManualSessions, initManualSessions } from "$lib/stores/manual-sessions";
 	import { isFullModeSize, restoreWindow } from "$lib/services/window-mode";
 	import { watchHotkeyStatus } from "$lib/services/hotkey-status";
 	import { lateFilesStore } from "$lib/services/disk-wait";
@@ -165,20 +175,21 @@
 		railTip = null;
 	}
 
-	// In-app shortcuts: Ctrl+1..9 (rail tabs), "/" (focus the screen's search field)
-	// and, in the mini and medium widgets, Ctrl+N (the scratchpad's own window).
+	// In-app shortcuts: Ctrl+1..9 (rail tabs), "/" (focus the screen's search field), Ctrl+K
+	// (search across the app) and, in the mini and medium widgets, Ctrl+N (the scratchpad's own window).
 	function findSearchField(): HTMLInputElement | null {
 		const fields = document.querySelectorAll<HTMLInputElement>("main [data-app-search]");
 		for (const f of fields) if (!f.disabled && f.offsetParent !== null) return f;
 		return null;
 	}
 	function handleShortcutKeydown(e: KeyboardEvent) {
+		if ($pictureRequestStore) return;
 		const action = decideShortcut(e, {
 			typing: isTypingTarget(e.target),
 			fullMode: $viewModeStore === "full" && !loading && !error,
 			widgetMode: $viewModeStore !== "full" && !loading && !error,
 		});
-		if (!action) return;
+		if (!action || pictureDialogOpen()) return;
 		if (action.kind === "tab") {
 			const tab = railTabs[action.index];
 			if (!tab) return;
@@ -187,6 +198,9 @@
 		} else if (action.kind === "pad") {
 			e.preventDefault();
 			void summonScratchpadWindow();
+		} else if (action.kind === "find") {
+			e.preventDefault();
+			appSearchOpenStore.update((open) => !open);
 		} else {
 			const field = findSearchField();
 			if (!field) return;
@@ -203,6 +217,9 @@
 	let unlistenResized: UnlistenFn | null = null;
 	let unlistenMoved: UnlistenFn | null = null;
 	let unsubscribeSettings: (() => void) | null = null;
+	let unsubscribeDiscordBoss: (() => void) | null = null;
+	let discordHooks: ReturnType<typeof connectDiscordEventHooks> | null = null;
+	let mounted = false;
 
 	// Debounce window-state captures so a drag or resize doesn't spam disk writes.
 	// persistWindowState() schedules a save; the 500ms debounce inside the settings
@@ -268,6 +285,7 @@
 		detachedMap.refreshLocale();
 	});
 	onMount(async () => {
+		mounted = true;
 		document.documentElement.dataset.theme = "boot";
 		try {
 			// The recipe catalogues are the slow part and show no message of
@@ -280,12 +298,14 @@
 			const catalogsLoading = recipeRepository.loadAll();
 			catalogsLoading.catch(() => {}); // reported by the Promise.all below; this only avoids a stray unhandled rejection while settings load
 			await initSettings();
+			if (!mounted) return;
 			themeReady = true;
 			// Load all data in parallel
 			const [catalogs] = await Promise.all([
 				catalogsLoading,
 				initInventory(),
 				loadCraftingLog(),
+				initManualSessions(),
 				loadGrindingData(),
 				loadGrindingLog(),
 				loadPlannerData(),
@@ -313,6 +333,7 @@
 					lootHandle = h;
 				}),
 			]);
+			if (!mounted) return;
 
 			catalogsStore.set(catalogs);
 
@@ -346,6 +367,7 @@
 			});
 
 			if ($settingsStore.window_state) await restoreWindow(appWindow, $settingsStore.window_state);
+			if (!mounted) return;
 
 			// Start boss countdown timer
 			startBossTimer();
@@ -353,11 +375,26 @@
 			// Wire reminder firing: toast + reuse the boss-alert sound. The store
 			// only invokes this when a reminder's `when` time has arrived and
 			// `fired` is still false. One-shot — see notes store.
-			setReminderFireCallback((r) => {
+			setReminderFireCallback((r, observedMs, startup) => {
 				showToast(m.notes_reminder_fired({ title: r.title }), "info", 6000);
 				void playBossAlert();
+				discordHooks?.reminderFired(r, observedMs, startup);
 			});
 			startReminderTick();
+
+			if (appWindow.label === "main" && getCurrentWebview().label === "main") {
+				discordHooks = connectDiscordEventHooks(discordNotifications, getCurrentLocale);
+				setTrackerTimerCallback(discordHooks.timerChanged);
+				const bossSchedule = derived([nextBossSpawn, settingsStore], ([next, settings]) => ({
+					observedMs: next ? next.spawnDate.getTime() - next.remainingMs : Date.now(),
+					monotonicMs: performance.now(),
+					region: (settings.server_region ?? "NA") as Region,
+					leadMinutes: settings.boss_alert_minutes,
+					hiddenBosses: (settings.hidden_bosses ?? []) as BossId[],
+					group: next ? { spawnMs: next.spawnDate.getTime(), visibleBossIds: next.spawn.bosses } : null,
+				}));
+				unsubscribeDiscordBoss = bossSchedule.subscribe(discordHooks.observeBoss);
+			}
 
 			// Listen for click-through toggle event from Rust (Ctrl+Shift+L global shortcut)
 			unlistenClickThrough = await listen("toggle-click-through", async () => {
@@ -431,11 +468,18 @@
 	});
 
 	onDestroy(() => {
+		mounted = false;
+		unsubscribeDiscordBoss?.();
+		discordHooks?.stop();
+		discordHooks = null;
+		setTrackerTimerCallback(null);
+		setReminderFireCallback(null);
 		themeListener.dispose();
 		if (typeof document !== "undefined") delete document.documentElement.dataset.theme;
 		stopBossTimer();
 		stopReminderTick();
 		cleanupGrindingTimer();
+		cleanupManualSessions();
 		cleanupCaptureSession();
 		unlistenClickThrough?.();
 		unlistenPadSummon?.();
@@ -512,13 +556,15 @@
 		}
 	});
 
-	// "Drops at" in the item panel jumps to a grinding or hunting spot. This page owns
+	// "Drops at" and "Fished at" in the item panel jump to a spot or a fish. This page owns
 	// the tab state, so it consumes the request.
 	$effect(() => {
 		const nav = $navigateToSpotStore;
 		if (!nav) return;
 		navigateToSpotStore.set(null);
-		if (nav.kind === "grinding") {
+		if (nav.kind === "fishing") {
+			if (showFish(nav.fishId, nav.zone)) activeTabStore.set("fishing");
+		} else if (nav.kind === "grinding") {
 			const spot = $grindingDataStore?.spots.find((sp) => sp.id === nav.spotId);
 			if (!spot) return;
 			activeTabStore.set("timer");
@@ -781,6 +827,17 @@
 	<ErrorGuard shape="part" resetKey={activeTab}><Scratchpad /></ErrorGuard>
 {/if}
 
+{#if $viewModeStore === "full" && !loading && !error && $appSearchOpenStore}
+	<ErrorGuard shape="part" onfailure={() => appSearchOpenStore.set(false)}><AppSearch /></ErrorGuard>
+{/if}
+
+{#if $pictureRequestStore && appWindow.label === "main" && getCurrentWebview().label === "main"}
+	{#key $pictureRequestStore}
+		<ErrorGuard shape="part" onfailure={() => pictureRequestStore.set(null)}>
+			<PicturePreview request={$pictureRequestStore} />
+		</ErrorGuard>
+	{/key}
+{/if}
 <ToastContainer />
 
 <style>

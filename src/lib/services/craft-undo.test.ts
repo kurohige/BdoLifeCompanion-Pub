@@ -11,13 +11,20 @@ vi.mock("$lib/stores/settings", async () => {
 	return { settingsStore: writable({ favorites: [] }) };
 });
 
-import { logCraft, undoLoggedCraft } from "./craft-undo";
+import { getCraftLogConflict, logCraft, undoLoggedCraft } from "./craft-undo";
+import { selectCraftResult } from "./craft-session-result";
 import { craftSilver } from "./market-prices";
 import { inventoryStore } from "$lib/stores/inventory";
-import { craftingLogStore, clearCraftingLog } from "$lib/stores/crafting-log";
-import { craftingSessionStore, startCraftingSession, stopCraftingSession } from "$lib/stores/crafting-session";
+import {
+	craftingLogStore, clearCraftingLog, deleteCraftingSession, pendingCraftSharingStore, retryCraftingLogSave,
+} from "$lib/stores/crafting-log";
+import {
+	craftingSessionStore, discardStoppedRecipeCraftingSession, pauseCraftingSession, resumeCraftingSession,
+	startCraftingSession, startRecipeCraftingSession, stopCraftingSession, stoppedRecipeCraftingSessionStore,
+} from "$lib/stores/crafting-session";
 import { flushPendingSaves } from "$lib/services/pending-saves";
 import type { Recipe } from "$lib/models/recipe";
+import type { RecipeKey } from "$lib/models/session-sharing";
 
 const recipe = (name: string, ingredients: Array<{ itemId: string; amount: number }>): Recipe =>
 	({ id: name.toLowerCase(), name, category: "cooking", ingredients }) as unknown as Recipe;
@@ -50,6 +57,9 @@ beforeEach(() => {
 });
 afterEach(async () => {
 	await flushPendingSaves();
+	stopCraftingSession();
+	const stopped = get(stoppedRecipeCraftingSessionStore);
+	if (stopped) discardStoppedRecipeCraftingSession(stopped.clock.timerId);
 	vi.restoreAllMocks();
 });
 
@@ -285,5 +295,217 @@ describe("silver of a logged craft", () => {
 		expect(undoLoggedCraft(h).status).toBe("undone");
 		expect(get(craftingLogStore).map((s) => s.id)).toEqual(["old"]);
 		expect("silverEarned" in get(craftingLogStore)[0]).toBe(false);
+	});
+});
+
+describe("recipe timer results", () => {
+	const beer: RecipeKey = { category: "cooking", recipeId: BEER.id };
+	let now = 0;
+	const timed = (timerId: string, key = beer) => selectCraftResult(
+		get(craftingLogStore), { kind: "timedRecipe", ...key, timerId }, get(pendingCraftSharingStore),
+	);
+	const entry = (entryId: string, key = beer) => selectCraftResult(
+		get(craftingLogStore), { kind: "craft", ...key, entryId }, get(pendingCraftSharingStore),
+	);
+	const logSaves = () => invoke.mock.calls.filter(([cmd]) => cmd === "save_crafting_log");
+
+	beforeEach(() => {
+		now = 0;
+		vi.spyOn(performance, "now").mockImplementation(() => now);
+		stock({ barley: 200, sugar: 100 });
+	});
+
+	it("combines Beer rows from one timer, includes paused logs and measures active time once", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		expect(startRecipeCraftingSession({ ...beer, recipeId: "ignored" })).toBeNull();
+		startCraftingSession("furniture");
+		expect(get(craftingSessionStore)?.id).toBe(timerId);
+		const first = logCraft(input(BEER, 20, 150));
+		now = 20_000;
+		pauseCraftingSession();
+		now = 999_000;
+		const second = logCraft(input(BEER, 15, 95));
+		resumeCraftingSession();
+		now += 10_000;
+		await flushPendingSaves();
+		const writesBeforeStop = logSaves().length;
+		stopCraftingSession();
+		expect(timed(timerId)).toBeNull();
+		now += 50_000;
+		stopCraftingSession();
+		await flushPendingSaves();
+		expect(logSaves()).toHaveLength(writesBeforeStop + 1);
+		expect(timed(timerId)).toMatchObject({ yielded: 245, elapsedMs: 30_000, entryIds: [second.logId, first.logId] });
+		expect(entry(first.logId)).toMatchObject({ yielded: 150 });
+		expect(entry(first.logId)).not.toHaveProperty("elapsedMs");
+
+		const laterId = startRecipeCraftingSession(beer)!;
+		const third = logCraft(input(BEER, 10, 78));
+		now += 5000;
+		stopCraftingSession();
+		await flushPendingSaves();
+		expect(timed(timerId)?.yielded).toBe(245);
+		expect(entry(third.logId)).toMatchObject({ yielded: 78, elapsedMs: 5000 });
+		expect(inv()).toEqual({ barley: 110, sugar: 55, beer: 323 });
+
+		expect(undoLoggedCraft(first)).toEqual({ status: "undone" });
+		expect(undoLoggedCraft(first)).toEqual({ status: "nothing" });
+		expect(timed(timerId)).toBeNull();
+		await flushPendingSaves();
+		expect(timed(timerId)).toMatchObject({ yielded: 95, entryIds: [second.logId] });
+		expect(timed(timerId)).not.toHaveProperty("elapsedMs");
+		expect(entry(second.logId)).not.toHaveProperty("elapsedMs");
+		deleteCraftingSession(second.logId);
+		await flushPendingSaves();
+		expect(timed(timerId)).toBeNull();
+		expect(timed(laterId)?.yielded).toBe(78);
+	});
+
+	it("keeps a frozen empty timer until explicitly linked or discarded", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		now = 5000;
+		stopCraftingSession();
+		now = 80_000;
+		stopCraftingSession();
+		expect(get(stoppedRecipeCraftingSessionStore)).toMatchObject({ clock: { timerId }, elapsedMs: 5000 });
+		expect(logSaves()).toHaveLength(0);
+		const separate = logCraft(input(BEER, 1, 2));
+		expect(get(craftingLogStore)[0].timing).toBeUndefined();
+		expect(() => logCraft(input(BEER, 1, 6), { stoppedTimerId: "old" })).toThrow();
+		const linked = logCraft(input(BEER, 2, 6), { stoppedTimerId: timerId });
+		expect(() => logCraft(input(BEER, 2, 6), { stoppedTimerId: timerId })).toThrow();
+		await flushPendingSaves();
+		expect(get(stoppedRecipeCraftingSessionStore)).toBeNull();
+		expect(timed(timerId)).toMatchObject({ elapsedMs: 5000, yielded: 6, entryIds: [linked.logId] });
+		expect(entry(separate.logId)).not.toHaveProperty("elapsedMs");
+
+		const discard = startRecipeCraftingSession(beer)!;
+		stopCraftingSession();
+		expect(discardStoppedRecipeCraftingSession(timerId)).toBe(false);
+		expect(discardStoppedRecipeCraftingSession(discard)).toBe(true);
+		expect(timed(discard)).toBeNull();
+		expect(get(craftingLogStore)).toHaveLength(2);
+	});
+
+	it("requires an explicit choice for a different craft and suppresses mixed time", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		const first = logCraft(input(BEER, 1, 2));
+		const other = input(recipe("Tea", []), 1, 1);
+		expect(getCraftLogConflict(other)).toMatchObject({ timerId });
+		expect(() => logCraft(other)).toThrow();
+		expect(inv()).not.toHaveProperty("tea");
+		const separate = logCraft(other, { conflict: "log-separately" });
+		expect(get(craftingSessionStore)?.recipeClock?.mixed).toBe(true);
+		now = 10_000;
+		stopCraftingSession();
+		await flushPendingSaves();
+		expect(timed(timerId)).toBeNull();
+		expect(entry(first.logId)).toMatchObject({ yielded: 2 });
+		expect(entry(first.logId)).not.toHaveProperty("elapsedMs");
+		expect(get(craftingLogStore).find((row) => row.id === separate.logId)?.timing).toBeUndefined();
+	});
+
+	it("can finish the previous recipe and record the next one separately", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		logCraft(input(BEER, 1, 3));
+		now = 8000;
+		const other = logCraft(input(recipe("Tea", []), 1, 1), { conflict: "finish-first" });
+		await flushPendingSaves();
+		expect(get(craftingSessionStore)).toBeNull();
+		expect(timed(timerId)).toMatchObject({ yielded: 3, elapsedMs: 8000 });
+		expect(get(craftingLogStore).find((row) => row.id === other.logId)?.timing).toBeUndefined();
+	});
+
+	it("uses actual caller category and sums only explicitly recorded extra items", async () => {
+		const draught = recipe("Test Draught", []);
+		draught.category = "draught";
+		const key: RecipeKey = { category: "draughts", recipeId: draught.id };
+		const timerId = startRecipeCraftingSession(key)!;
+		const actual = { ...input(draught, 1, 100), category: key.category };
+		logCraft({
+			...actual,
+			additionalOutputs: [{ itemId: "secondary", name: "Secondary", count: 10 }],
+		});
+		logCraft({
+			...actual, yielded: 86,
+			additionalOutputs: [
+				{ itemId: "secondary", name: "Secondary", count: 9 },
+				{ itemId: "powder", name: "Powder", count: 6 },
+			],
+		});
+		now = 1400;
+		stopCraftingSession();
+		await flushPendingSaves();
+		expect(timed(timerId, key)).toMatchObject({
+			yielded: 186, elapsedMs: 1400,
+			additionalOutputs: [
+				{ itemId: "secondary", name: "Secondary", count: 19 },
+				{ itemId: "powder", name: "Powder", count: 6 },
+			],
+		});
+		expect(inv()).not.toHaveProperty("secondary");
+		expect(timed(timerId)).toBeNull();
+	});
+
+	it("keeps the queued elapsed time after a failed save and retries without another craft", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		const h = logCraft(input(BEER, 2, 8));
+		await flushPendingSaves();
+		invoke.mockImplementation((cmd) => cmd === "save_crafting_log"
+			? Promise.reject(new Error("offline")) : Promise.resolve());
+		now = 3500;
+		stopCraftingSession();
+		expect(await flushPendingSaves()).toContain("crafting-log");
+		expect(timed(timerId)).toBeNull();
+		expect(entry(h.logId)).toBeNull();
+		expect(get(craftingLogStore)).toHaveLength(1);
+		expect(inv()).toEqual({ barley: 196, sugar: 98, beer: 8 });
+		invoke.mockResolvedValue(undefined);
+		expect(await retryCraftingLogSave()).toBe(true);
+		expect(timed(timerId)).toMatchObject({ elapsedMs: 3500, yielded: 8 });
+		expect(get(craftingLogStore)).toHaveLength(1);
+		expect(inv()).toEqual({ barley: 196, sugar: 98, beer: 8 });
+	});
+
+	it("keeps surviving yields without time after an undo before Stop", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		const first = logCraft(input(BEER, 1, 10));
+		logCraft(input(BEER, 2, 31));
+		undoLoggedCraft(first);
+		now = 8700;
+		stopCraftingSession();
+		await flushPendingSaves();
+		expect(timed(timerId)).toMatchObject({ yielded: 31 });
+		expect(timed(timerId)).not.toHaveProperty("elapsedMs");
+	});
+
+	it("leaves an unfinished saved craft as an individual result on restart", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		const h = logCraft(input(BEER, 1, 10));
+		await flushPendingSaves();
+		const savedRows = structuredClone(get(craftingLogStore));
+		craftingSessionStore.set(null);
+		craftingLogStore.set(savedRows);
+		expect(timed(timerId)).toBeNull();
+		expect(entry(h.logId)).toMatchObject({ yielded: 10 });
+		expect(entry(h.logId)).not.toHaveProperty("elapsedMs");
+	});
+
+	it("rejects ambiguous row IDs and refuses an overflow before writing stock or a row", async () => {
+		const timerId = startRecipeCraftingSession(beer)!;
+		const extra = { itemId: "secondary", name: "Secondary", count: Number.MAX_SAFE_INTEGER };
+		const first = logCraft({ ...input(BEER, 1, 1), additionalOutputs: [extra] });
+		expect(() => logCraft({ ...input(BEER, 1, 1), additionalOutputs: [{ ...extra, count: 1 }] })).toThrow(RangeError);
+		expect(get(craftingLogStore)).toHaveLength(1);
+		expect(inv()).toEqual({ barley: 198, sugar: 99, beer: 1 });
+		stopCraftingSession();
+		await flushPendingSaves();
+		const rows = get(craftingLogStore);
+		expect(selectCraftResult([...rows, { ...rows[0], category: "alchemy" }], {
+			kind: "craft", ...beer, entryId: first.logId,
+		})).toBeNull();
+		expect(selectCraftResult([...rows, { ...rows[0], id: "another" }], {
+			kind: "timedRecipe", ...beer, timerId,
+		})).toBeNull();
 	});
 });

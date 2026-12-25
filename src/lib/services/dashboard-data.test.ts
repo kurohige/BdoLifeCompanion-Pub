@@ -69,6 +69,30 @@ const bySavedName = (id: string, name: string) => ({ key: id || name, name });
 const collect = (logs: Partial<DashboardLogs>, recipeOf = bySavedName) =>
 	collectSessions({ grinding: [], hunting: [], crafting: [], bartering: [], ...logs }, recipeOf);
 
+it("keeps the saved kind and ID after sorting and filtering, including a row beyond 100", () => {
+	const rows = Array.from({ length: 123 }, (_, i) => grind(local(2026, 11, 1, 0, i), i));
+	const oldest = rows[0];
+	const sessions = collect({ grinding: rows, hunting: [{ ...oldest, spotName: "Other activity" }] });
+	const matching = sessions.filter((s) => s.picture?.entryId === oldest.id);
+	expect(matching.map((s) => s.picture)).toEqual([
+		{ kind: "grinding", entryId: oldest.id }, { kind: "hunting", entryId: oldest.id },
+	]);
+	expect(sessions.filter((s) => s.activity === "grinding")[122].picture).toEqual(matching[0].picture);
+	expect(totalsOf(sessions).sessions).toBe(124);
+});
+
+it("offers no picture for bundled samples or empty sessions, while keeping their Dashboard totals", () => {
+	const samples = (kind: string) => JSON.parse(readFileSync(`static/data/sample/${kind}_log.json`, "utf8"));
+	const rows = collect({ grinding: samples("grinding"), hunting: samples("hunting") });
+	expect(rows.length).toBeGreaterThan(0);
+	expect(rows.every((row) => row.picture === undefined)).toBe(true);
+	const timer = { ...grind(local(2026, 11, 1), 0), loot: [] };
+	const loot = grind(local(2026, 11, 1), 5, 0);
+	const empty = { ...timer, id: "empty", durationSeconds: 0 };
+	expect(collect({ grinding: [timer, loot, empty] }).map((row) => row.picture?.entryId))
+		.toEqual([timer.id, loot.id, undefined]);
+});
+
 /** Every number in a result is a real one (null is allowed, NaN and Infinity are not). */
 function expectRealNumbers(value: unknown): void {
 	if (typeof value === "number") expect(Number.isFinite(value)).toBe(true);

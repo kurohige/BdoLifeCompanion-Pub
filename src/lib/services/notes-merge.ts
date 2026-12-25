@@ -18,6 +18,7 @@
  */
 
 import type { Note, NoteCategory, TodoItem } from "$lib/models/notes";
+import { isLaterOccurrence, repeatOf } from "$lib/utils/note-repeat";
 
 export interface NotesSnapshot {
 	categories: NoteCategory[];
@@ -129,28 +130,43 @@ function setOrDrop(target: Fields, key: string, value: unknown): void {
 	else target[key] = value;
 }
 
+/** Did the app itself move this repeating reminder on (utils/note-repeat.ts), rather than the user? */
+function movedOn(base: Note, side: Note): boolean {
+	const repeat = repeatOf(base);
+	return (
+		repeat !== null &&
+		side.repeat === base.repeat &&
+		base.when != null &&
+		side.when != null &&
+		isLaterOccurrence(base.when, side.when, repeat)
+	);
+}
+
 function mergeNote(base: Note, mine: Note, theirs: Note): Note {
 	if (same(mine, theirs)) return mine;
 	const out = mergeFields(base as unknown as Fields, mine as unknown as Fields, theirs as unknown as Fields);
 	out.updated = Math.max(mine.updated, theirs.updated);
 	setOrDrop(out, "items", mergeItems(base.items, mine.items, theirs.items));
 
-	// `when` and `fired` move as a pair, or a new time could keep the old
-	// "it rang" and never ring. A new time beats "it rang".
-	const iRetimed = !same(mine.when, base.when);
-	const theyRetimed = !same(theirs.when, base.when);
-	let reminder: { when?: number | null; fired?: boolean };
+	// `when`, `fired` and `repeat` move together, or a new time could keep the
+	// old "it rang" and never ring. A new time beats "it rang", and a time the
+	// user picked beats a repeating reminder that only moved on.
+	const iRetimed = !same(mine.when, base.when) || !same(mine.repeat, base.repeat);
+	const theyRetimed = !same(theirs.when, base.when) || !same(theirs.repeat, base.repeat);
+	let reminder: Pick<Note, "when" | "fired" | "repeat">;
 	if (iRetimed && theyRetimed) {
-		reminder = mine.when === undefined || theirs.when === undefined ? {} : mine;
+		if (mine.when === undefined || theirs.when === undefined) reminder = {};
+		else reminder = movedOn(base, mine) && !movedOn(base, theirs) ? theirs : mine;
 	} else if (iRetimed) {
 		reminder = mine;
 	} else if (theyRetimed) {
 		reminder = theirs;
 	} else {
-		reminder = { when: theirs.when, fired: mine.fired !== base.fired ? mine.fired : theirs.fired };
+		reminder = { when: theirs.when, repeat: theirs.repeat, fired: mine.fired !== base.fired ? mine.fired : theirs.fired };
 	}
 	setOrDrop(out, "when", reminder.when);
 	setOrDrop(out, "fired", reminder.fired);
+	setOrDrop(out, "repeat", reminder.repeat);
 
 	// Keep the object the window already shows when nothing changed in it.
 	return same(out, mine) ? mine : (out as unknown as Note);

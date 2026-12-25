@@ -66,6 +66,7 @@
 		startOfLocalDay,
 		type NoteSection,
 	} from "$lib/utils/note-format";
+	import { repeatOf } from "$lib/utils/note-repeat";
 	import type { Note } from "$lib/models/notes";
 	import { m } from "$lib/paraglide/messages";
 
@@ -596,7 +597,7 @@
 
 		<div class="meta-row">
 			{#if chip}
-				<span class="pill {chip.overdue ? 'pill-overdue' : 'pill-due'}">{chip.text}</span>
+				<span class="pill {chip.overdue ? 'pill-overdue' : 'pill-due'}">{#if repeatOf(note)}<svg class="pill-repeat" role="img" aria-label={repeatOf(note) === "daily" ? m.note_repeat_daily() : m.note_repeat_weekly()} width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5V5a2 2 0 0 1 2-2h6M8 1l2 2-2 2M10 6.5V7a2 2 0 0 1-2 2H2M4 11 2 9l2-2" /></svg>{/if}{chip.text}</span>
 			{/if}
 			{#if note.items?.length}
 				<span class="pill pill-count">{note.items.filter((i) => i.d).length}/{note.items.length}</span>
@@ -1226,6 +1227,7 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	.pill-repeat { display: inline-block; vertical-align: -1px; margin-right: 4px; }
 	.pill-due { background: var(--teal-tint); color: var(--teal); }
 	.pill-overdue {
 		background: var(--card-bg);

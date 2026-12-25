@@ -82,6 +82,41 @@ describe("parseWhen: clock", () => {
 	});
 });
 
+describe("parseWhen: every day, every week", () => {
+	// 2026-12-13 is a Sunday.
+	it.each([
+		["every day at 18:30", local(13, 18, 30), "daily"],
+		["daily 9am", local(14, 9), "daily"],
+		["at 9:00 every day", local(14, 9), "daily"],
+		["cada día a las 18:30", local(13, 18, 30), "daily"],
+		["todos los dias a las 9:00", local(14, 9), "daily"],
+		["every thursday at 10:00", local(17, 10), "weekly"],
+		["Every Sunday 9:00", local(20, 9), "weekly"],
+		["at 6pm every sunday", local(13, 18), "weekly"],
+		["todos los jueves a las 10:00", local(17, 10), "weekly"],
+		["cada miércoles 9:00", local(16, 9), "weekly"],
+		["a las 9:00 todos los sábados", local(19, 9), "weekly"],
+	])("%s", (phrase, when, repeat) => {
+		expect(parseWhen(phrase, NOW)).toEqual({ when, repeat, rest: "", phrase });
+		expect(parseWhen(`${phrase} check nodes`, NOW)).toEqual({ when, repeat, rest: "check nodes", phrase });
+		expect(parseWhen(`check nodes ${phrase}`, NOW)).toEqual({ when, repeat, rest: "check nodes", phrase });
+	});
+
+	it("needs a clock, and a real one", () => {
+		expect(parseWhen("every day feed the horse", NOW)).toBeNull();
+		expect(parseWhen("every thursday", NOW)).toBeNull();
+		expect(parseWhen("every day at 25:00", NOW)).toBeNull();
+	});
+
+	it("reaches the note from /remind; a normal time leaves repeat out", () => {
+		expect(parseCapture("/remind every thursday at 10:00 weekly reset", "c", NOW)).toMatchObject({
+			title: "weekly reset", when: local(17, 10), repeat: "weekly", fired: false,
+		});
+		expect(parseCapture("/remind daily quests at 18:30", "c", NOW)).toMatchObject({ title: "daily quests", when: local(13, 18, 30) });
+		expect(parseCapture("/remind daily quests at 18:30", "c", NOW)).not.toHaveProperty("repeat");
+	});
+});
+
 describe("parseWhen: where the phrase may sit", () => {
 	it("at the start, stripped from the text", () => {
 		expect(parseWhen("in 20m feed the horse", NOW)).toEqual({

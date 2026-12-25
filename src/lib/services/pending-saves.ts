@@ -29,6 +29,15 @@ interface Entry {
 }
 
 const pending = new Map<string, Entry>();
+const beforeFlush = new Map<string, () => void>();
+
+/** Register work that must be captured at flush time even between timer ticks. */
+export function captureBeforePendingSaveFlush(key: string, capture: () => void): () => void {
+	beforeFlush.set(key, capture);
+	return () => {
+		if (beforeFlush.get(key) === capture) beforeFlush.delete(key);
+	};
+}
 
 interface Running {
 	entry: Entry;
@@ -193,6 +202,15 @@ export interface FlushOptions {
  */
 export async function flushPendingSaves({ wanted = () => true, limitMs }: FlushOptions = {}): Promise<string[]> {
 	const failed = new Set<string>();
+	for (const [key, capture] of [...beforeFlush]) {
+		if (!wanted(key) || beforeFlush.get(key) !== capture) continue;
+		try {
+			capture();
+		} catch (error) {
+			console.error(`Failed to capture pending save "${key}":`, error);
+			failed.add(key);
+		}
+	}
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const late = new Promise<"late">((r) => {
 		if (limitMs !== undefined) timer = setTimeout(r, limitMs, "late");

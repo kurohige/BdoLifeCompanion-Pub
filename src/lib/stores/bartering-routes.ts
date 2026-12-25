@@ -7,6 +7,7 @@ import { m } from "$lib/paraglide/messages";
 import { showSaveFailure } from "$lib/services/save-failure";
 import { debouncedPendingSave, lastWriteFailed } from "$lib/services/pending-saves";
 import { createOwedWrite } from "$lib/services/owed-write";
+import { invalidateSessionPictures } from "$lib/services/session-picture-invalidation";
 import { toPositiveInt, toWholeNonNegative, clampSavedInt } from "$lib/utils/quantity";
 import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import {
@@ -507,7 +508,7 @@ export async function loadRouteLogs(): Promise<void> {
 	}
 }
 
-const ROUTE_LOG_PENDING_KEY = "bartering-routes:route log";
+export const ROUTE_LOG_PENDING_KEY = "bartering-routes:route log";
 
 const saveRouteLogsNow = createOwedWrite(ROUTE_LOG_PENDING_KEY, async () => {
 	if (savesBlocked(ROUTE_LOG_GUARD)) return;
@@ -632,11 +633,13 @@ export async function finalizeRoute(label?: string): Promise<RouteLog | null> {
 
 export function deleteRouteLog(id: string): void {
 	routeLogsStore.update((logs) => logs.filter((l) => l.id !== id));
+	invalidateSessionPictures(["barter"], id);
 	saveRouteLogs();
 }
 
 export function clearAllRouteLogs(): void {
 	routeLogsStore.set([]);
+	invalidateSessionPictures(["barter"]);
 	saveRouteLogs();
 }
 

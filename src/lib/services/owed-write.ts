@@ -9,7 +9,7 @@
  * and the write stays owed there so the backup and the exit retry it. `write`
  * reads the CURRENT store data each time it runs, never a copy.
  */
-import { lastWriteFailed, writeNow } from "./pending-saves";
+import { lastWriteFailed, registerPendingSave, writeNow } from "./pending-saves";
 import { pendingSaveLabel, showSaveFailure } from "./save-failure";
 import { m } from "$lib/paraglide/messages";
 
@@ -18,7 +18,7 @@ export function createOwedWrite(
 	key: string,
 	write: () => Promise<void>,
 	message: () => string = () => m.toast_save_failed({ label: pendingSaveLabel(key) }),
-): () => Promise<boolean> {
+) {
 	const run = async () => {
 		try {
 			await write();
@@ -28,5 +28,7 @@ export function createOwedWrite(
 			throw error;
 		}
 	};
-	return () => writeNow(key, run);
+	return Object.assign(() => writeNow(key, run), {
+		queue: () => registerPendingSave(key, run),
+	});
 }

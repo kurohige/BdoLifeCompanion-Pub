@@ -31,7 +31,12 @@ export interface DashboardLogs {
 /** A received barter tier; "SP" is a special barter, whatever its tier. */
 export type TierKey = number | "SP";
 
+// These IDs are reserved by the portable sample logs. Real sessions use generated IDs.
+const sampleLoot = { grinding: /^grind-0(?:0[1-9]|1[0-2])$/, hunting: /^hunt-00[1-9]$/ };
+
 export interface DashboardSession {
+	/** Identify the saved record independently of sorting, translated names or chart totals. */
+	picture?: { kind: "grinding" | "hunting"; entryId: string };
 	activity: ActivityType;
 	/** Epoch ms: when the session was saved, or when a route started. NaN when the log has no valid date. */
 	at: number;
@@ -147,6 +152,8 @@ function lootSession(activity: "grinding" | "hunting", s: GrindingSession | Hunt
 	const loot = s.loot ?? [];
 	return {
 		activity,
+		picture: s.id?.trim() && !sampleLoot[activity].test(s.id) && (loot.length || s.durationSeconds > 0)
+			? { kind: activity, entryId: s.id } : undefined,
 		at: Date.parse(s.timestamp),
 		groupKey: s.spotName,
 		name: s.spotName,

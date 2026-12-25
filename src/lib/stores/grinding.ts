@@ -16,6 +16,8 @@ import { m } from "$lib/paraglide/messages";
 import { formatDuration, formatNumber } from "$lib/utils/format";
 import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
 import { createOwedWrite } from "$lib/services/owed-write";
+import { invalidateSessionPictures } from "$lib/services/session-picture-invalidation";
+import type { TimerSignal } from "$lib/services/discord-alerts";
 
 /** Toast text for a saved session: zone, duration and, when entered, total silver. */
 export function sessionLoggedMessage(zone: string, durationSeconds: number, silver: number): string {
@@ -243,6 +245,12 @@ export const grindingTimerStore = writable<GrindingTimerState>({
 });
 
 let timerIntervalId: ReturnType<typeof setInterval> | null = null;
+let timerCallback: ((event: TimerSignal) => void) | null = null;
+
+/** The main window observes this one clock for both the Grinding and Hunting trackers. */
+export function setTrackerTimerCallback(callback: ((event: TimerSignal) => void) | null): void {
+	timerCallback = callback;
+}
 
 /** Formatted timer display string (supports hours for long sessions) */
 export const grindingTimerDisplay = derived(grindingTimerStore, ($timer) => {
@@ -310,6 +318,7 @@ export function startGrindingTimer(): void {
 	if (state.isPaused && state.remainingSeconds === 0) {
 		// The edited target has already been reached. No extra tick or alert.
 		grindingTimerStore.set({ ...state, isPaused: false, isFinished: state.totalSeconds > 0 });
+		timerCallback?.({ kind: "resume", remainingSeconds: 0 });
 		return;
 	}
 
@@ -328,36 +337,33 @@ export function startGrindingTimer(): void {
 
 	grindingTimerStore.update((s) => ({ ...s, isRunning: true, isPaused: false, isFinished: false }));
 
-	timerIntervalId = setInterval(() => {
+	const interval = setInterval(() => {
+		if (timerIntervalId !== interval) return;
 		try {
-			grindingTimerStore.update((s) => {
-				if (s.remainingSeconds > 1) {
-					return { ...s, remainingSeconds: s.remainingSeconds - 1 };
-				} else {
-					// Timer finished
-					if (timerIntervalId) {
-						clearInterval(timerIntervalId);
-						timerIntervalId = null;
-					}
-					if (get(settingsStore).timer_sound_enabled) {
-					playTimerAlert();
-				}
-					return { ...s, remainingSeconds: 0, isRunning: false, isPaused: false, isFinished: true };
-				}
-			});
+			const timer = get(grindingTimerStore);
+			if (!timer.isRunning) return;
+			if (timer.remainingSeconds > 1) {
+				grindingTimerStore.set({ ...timer, remainingSeconds: timer.remainingSeconds - 1 });
+				return;
+			}
+			const finishedMs = Date.now();
+			clearTimerInterval();
+			if (get(settingsStore).timer_sound_enabled) playTimerAlert();
+			grindingTimerStore.set({ ...timer, remainingSeconds: 0, isRunning: false, isPaused: false, isFinished: true });
+			timerCallback?.({ kind: "naturalExpiry", finishedMs });
 		} catch (err) {
 			console.error("Grinding timer tick error:", err);
 		}
 	}, 1000);
+	timerIntervalId = interval;
+	timerCallback?.(state.isPaused ? { kind: "resume", remainingSeconds: state.remainingSeconds } : { kind: "start" });
 }
 
 /** Pause the grinding timer */
 export function pauseGrindingTimer(): void {
-	if (timerIntervalId) {
-		clearInterval(timerIntervalId);
-		timerIntervalId = null;
-	}
+	clearTimerInterval();
 	grindingTimerStore.update((s) => ({ ...s, isRunning: false, isPaused: true }));
+	timerCallback?.({ kind: "pause" });
 }
 
 /** Resume a paused grinding timer */
@@ -385,6 +391,7 @@ export function stopGrindingTimer(): void {
 		isPaused: false,
 		isFinished: false,
 	}));
+	timerCallback?.({ kind: "stop" });
 }
 
 /** Discard elapsed time and restore the target shown in the inputs. */
@@ -395,14 +402,12 @@ export function resetGrindingTimer(): void {
 		const totalSeconds = s.minutes * 60 + s.seconds;
 		return { ...s, totalSeconds, remainingSeconds: totalSeconds, isRunning: false, isPaused: false, isFinished: false };
 	});
+	timerCallback?.({ kind: "reset" });
 }
 
 /** Clean up the grinding timer interval on app unmount */
 export function cleanupGrindingTimer(): void {
-	if (timerIntervalId) {
-		clearInterval(timerIntervalId);
-		timerIntervalId = null;
-	}
+	clearTimerInterval();
 }
 
 // ============== Grinding Log ==============
@@ -489,6 +494,7 @@ export function endGrindingSession(ap?: number, dp?: number): void {
 /** Delete a grinding session by ID */
 export function deleteGrindingSession(id: string): void {
 	grindingLogStore.update((log) => log.filter((s) => s.id !== id));
+	invalidateSessionPictures(["grinding"], id);
 	saveGrindingLog();
 }
 

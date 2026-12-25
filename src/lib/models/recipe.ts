@@ -76,6 +76,11 @@ export interface IngredientRef {
 	/** Processing only: the game id the bdocodex export gives this item. Build-time input of item-ids.json; the app reads `itemId`. */
 	gameId?: number;
 	alternatives?: AlternativeIngredient[];
+	/**
+	 * Names of the items a group slot ("Meat", "Flour") accepts, set at load from item-ids.json.
+	 * For search only: they have no amount, so they never count as stock (see recipe-stock.ts).
+	 */
+	groupMembers?: string[];
 }
 
 export interface Item {

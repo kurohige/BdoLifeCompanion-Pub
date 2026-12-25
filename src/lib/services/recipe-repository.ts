@@ -5,7 +5,7 @@
 
 import type { RecipeFile, Recipe, Item, RecipeCategory, Workshop } from "$lib/models/recipe.js";
 import { RecipeCatalog } from "$lib/models/recipe-catalog.js";
-import { mergeDuplicateSlots } from "./recipe-ingredients";
+import { addGroupMembers, mergeDuplicateSlots } from "./recipe-ingredients";
 import { iconFileName } from "./furniture-icons";
 import { parseFurnitureKindsFile } from "./furniture-kinds";
 
@@ -51,6 +51,7 @@ export class RecipeRepository {
 	async loadAll(): Promise<Map<string, RecipeCatalog>> {
 		const categories: RecipeCategory[] = ["cooking", "alchemy", "draughts"];
 		const catalogs = new Map<string, RecipeCatalog>();
+		const groupsLoading = this.loadGroups();
 
 		await Promise.all(
 			categories.map(async (category) => {
@@ -70,7 +71,18 @@ export class RecipeRepository {
 		const processing = await this.loadOptionalCategory("processing");
 		if (processing) catalogs.set("processing", processing);
 
+		addGroupMembers(catalogs.values(), await groupsLoading);
 		return catalogs;
+	}
+
+	/** The ingredient groups: empty when the id file is missing (public build) or broken. Never fails the catalogs. */
+	private async loadGroups(): Promise<Record<string, { members: string[] }>> {
+		try {
+			const response = await fetch("/data/items/item-ids.json");
+			return response.ok ? ((await response.json())?.groups ?? {}) : {};
+		} catch {
+			return {};
+		}
 	}
 
 	/** A category that may be absent: null when the file is missing, unreadable or has no recipes. */

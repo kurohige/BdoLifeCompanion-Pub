@@ -1,6 +1,6 @@
 {
   "name": "bdo-life-companion",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "description": "BDO Life Companion - Cross-platform crafting calculator and timer",
   "type": "module",
   "scripts": {

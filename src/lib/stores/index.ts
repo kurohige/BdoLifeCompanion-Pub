@@ -457,3 +457,6 @@ export {
 	mapDataLoadingStore,
 	loadMapData,
 } from "./barter-map.js";
+export { discordNotifications } from "./discord-notifications.js";
+export type { DiscordNotificationsController } from "./discord-notifications.js";
+export { createFishingSessionStore, createGatheringSessionStore } from "./manual-sessions.js";

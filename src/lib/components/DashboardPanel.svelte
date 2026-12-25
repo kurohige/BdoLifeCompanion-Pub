@@ -119,7 +119,7 @@
 			</div>
 		{/if}
 
-		<div class="latest"><LatestSessions {sessions} {now} /></div>
+		<div class="latest">{#key tab}<LatestSessions {sessions} {allSessions} {now} />{/key}</div>
 
 		<!-- Today is one day: a dot per activity, which only repeats the table (owner, 2026-12-16). -->
 		{#if daily.series.length > 0 && timeRange !== "today"}

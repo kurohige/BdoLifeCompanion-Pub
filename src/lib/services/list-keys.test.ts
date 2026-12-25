@@ -23,7 +23,7 @@ const present = fs.existsSync(dataFile("/data/recipes/processing.json"));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const read = (url: string): any => JSON.parse(fs.readFileSync(dataFile(url), "utf8"));
 
-/** The key function of `{#each <list> as <item>, <index> (<key>)}`, one per place the list is drawn. */
+/** The key function of `{#each <list> as <item>, <index> (<key>)}` or of a search box, one per place the list is drawn. */
 function keysOf(component: string, list: string): Array<(item: unknown, index: number) => unknown> {
 	const source = fs.readFileSync(path.join(lib, "components", component), "utf8");
 	const at = (n: { start: number; end: number }) => source.slice(n.start, n.end);
@@ -36,6 +36,11 @@ function keysOf(component: string, list: string): Array<(item: unknown, index: n
 		if (n.type === "EachBlock" && at(n.expression) === list) {
 			const body = n.key ? at(n.key) : (n.index ?? "__i");
 			found.push(new Function(at(n.context), n.index ?? "__i", `return (${body});`) as (item: unknown, index: number) => unknown);
+		}
+		// The shared search box draws its `rows` and takes the key as `keyOf`.
+		if (n.type === "Component" && n.name === "SearchCombo") {
+			const value = (name: string) => at(n.attributes.find((a: { name?: string }) => a.name === name).value.expression);
+			if (value("rows") === list) found.push(new Function(`return (${value("keyOf")});`)() as (item: unknown) => unknown);
 		}
 		Object.values(n).forEach(walk);
 	};

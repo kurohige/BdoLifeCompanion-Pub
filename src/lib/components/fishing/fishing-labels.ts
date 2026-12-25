@@ -6,6 +6,7 @@
 import { m } from "$lib/paraglide/messages";
 import { getCurrentLocale } from "$lib/i18n/locale.svelte";
 import type { FishGroup, FishMethod } from "$lib/models/fishing";
+import type { FishZoneRow } from "$lib/services/fishing-zones";
 
 export function gradeLabel(g: FishGroup): string {
 	switch (g) {
@@ -46,4 +47,27 @@ export function fmtShare(n: number): string {
 export function fmtPerCast(n: number): string {
 	if (n > 0 && n < 0.1) return m.fishing_row_tiny();
 	return new Intl.NumberFormat(getCurrentLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
+}
+
+/** One zone row of a fish: its group and shares, or that it is a sighting. */
+export function zoneRowDetail(r: FishZoneRow): string {
+	switch (r.kind) {
+		case "rod": {
+			const e = r.rod[0];
+			return m.fishing_row_rod({ group: gradeLabel(e.group), group_pct: fmtShare(e.groupPct), pct: fmtShare(e.pct) });
+		}
+		case "harpoon":
+			return m.fishing_row_harpoon({ pct: fmtShare(r.harpoon ?? 0) });
+		case "zero": {
+			const e = r.rod[0];
+			return e ? m.fishing_row_zero({ group: gradeLabel(e.group) }) : "";
+		}
+		default:
+			return m.fishing_row_seen();
+	}
+}
+
+/** The chance per cast of a zone row; empty for harpoon catches and sightings. */
+export function zoneRowChance(r: FishZoneRow): string {
+	return r.kind === "rod" || r.kind === "zero" ? m.fishing_row_per_cast({ pct: fmtPerCast(r.perCast) }) : "";
 }

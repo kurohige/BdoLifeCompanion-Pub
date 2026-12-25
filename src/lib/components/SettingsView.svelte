@@ -37,7 +37,7 @@
 	import { open as openFolderDialog } from "@tauri-apps/plugin-dialog";
 	import { clearAllData, dismissClearFailure } from "$lib/services/clear-data";
 	import { invoke } from "@tauri-apps/api/core";
-	import { appVersionStore, settingsTabStore } from "$lib/stores";
+	import { appVersionStore, discordNotifications, settingsTabStore } from "$lib/stores";
 	import { catalogsStore } from "$lib/stores/recipes";
 	import { countAvailableFavorites } from "$lib/services/available-favorites";
 	import { settingsFocusFieldStore } from "$lib/stores/ui-state";
@@ -56,6 +56,8 @@
 	import type { StickyColor } from "$lib/models/notes";
 	import ErrorGuard from "./ErrorGuard.svelte";
 	import BossSettingsPanel from "./BossSettingsPanel.svelte";
+	import DiscordNotifications from "./DiscordNotifications.svelte";
+	import PictureChannels from "./PictureChannels.svelte";
 	import { categoryDeleteText, categoryDeleteWarning } from "./note-labels";
 	import ToggleSwitch from "./ui/ToggleSwitch.svelte";
 	import SubTabs from "./ui/SubTabs.svelte";
@@ -64,6 +66,7 @@
 	import type { ResolvedTheme } from "$lib/services/theme";
 
 	let { resolvedTheme }: { resolvedTheme: ResolvedTheme } = $props();
+	const discordStatus = discordNotifications.status;
 	const validMarket = $derived(isMarketRegion($settingsStore.market_region));
 	const availableRecipeIds = $derived.by(() => {
 		const ids = new Set<string>();
@@ -645,7 +648,7 @@
 						title={m.settings_notifications_boss_alert_title()}
 					/>
 					</div>
-					{#if $settingsStore.boss_sound_enabled}
+					{#if $settingsStore.boss_sound_enabled || $discordStatus?.choices.bossWarnings}
 						<div class="flex items-center gap-1.5">
 							<span class="text-fs-meta text-muted-foreground">{m.settings_notifications_alert()}</span>
 							<input
@@ -655,13 +658,18 @@
 								aria-label={m.settings_notifications_alert()}
 								value={$settingsStore.boss_alert_minutes}
 								oninput={(e) => {
-									const val = parseInt(e.currentTarget.value, 10);
-									if (!isNaN(val) && val >= 1 && val <= 30) setBossAlertMinutes(val);
+									const input = e.currentTarget.value;
+									const val = Number(input);
+									if (/^\d+$/.test(input) && val >= 1 && val <= 30) setBossAlertMinutes(val);
 								}}
+								onblur={(e) => { e.currentTarget.value = String($settingsStore.boss_alert_minutes); }}
 								class="w-10 bg-input text-foreground border border-border rounded px-1 py-0.5 text-fs-body text-center focus:outline-hidden focus:ring-1 focus:ring-primary no-spinner"
 							/>
 							<span class="text-fs-meta text-muted-foreground">{m.settings_notifications_min_before()}</span>
 						</div>
+						{#if $discordStatus?.choices.bossWarnings}
+							<p class="text-fs-meta text-muted-foreground">{m.discord_notifications_shared_lead()}</p>
+						{/if}
 					{/if}
 				</div>
 
@@ -687,6 +695,9 @@
 						title={m.settings_update_check()}
 					/>
 				</div>
+				<DiscordNotifications locale={$settingsStore.locale ?? "en"}
+					bossLeadMinutes={$settingsStore.boss_alert_minutes} />
+				<PictureChannels />
 			</div>
 		{/if}
 	</div>

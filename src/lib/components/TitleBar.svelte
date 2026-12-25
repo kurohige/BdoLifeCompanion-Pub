@@ -5,6 +5,7 @@
 	import { settingsStore, setScratchpadOpen } from "$lib/stores/settings";
 	import { focusScratchpadWindow } from "$lib/services/scratchpad-window";
 	import { newNoteHotkeyStore } from "$lib/services/hotkey-status";
+	import { appSearchOpenStore } from "$lib/stores/ui-state";
 	import { tickStore } from "$lib/stores/boss-timer";
 	import { isOverdue } from "$lib/utils/note-format";
 	import WindowControls from "./ui/WindowControls.svelte";
@@ -42,6 +43,17 @@
 	<!-- flex-none: in a narrow window the title is cut, never the ✕. -->
 	<div class="flex items-center gap-3 flex-none pointer-events-auto">
 		{#if !starting}
+			<button
+				type="button"
+				class="search-btn"
+				onclick={() => appSearchOpenStore.set(true)}
+				title={m.app_search_open()}
+				aria-label={m.app_search_label()}
+				aria-keyshortcuts="Control+K"
+				aria-haspopup="dialog"
+			>
+				<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8" /><path d="M10.4 10.4 14.5 14.5" /></svg>
+			</button>
 			<button
 				type="button"
 				class="pad-pill {$settingsStore.scratchpad_detached ? 'pad-pill-detached' : ''}"
@@ -121,6 +133,19 @@
 	@media (max-width: 340px) {
 		.titlebar-version { display: none; }
 	}
+
+	.search-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 24px;
+		border-radius: 999px;
+		background: var(--teal-tint);
+		color: var(--teal);
+		cursor: pointer;
+	}
+	.search-btn:hover { background: #e2ba7433; }
 
 	/* ── Scratchpad pill ── */
 	.pad-pill {

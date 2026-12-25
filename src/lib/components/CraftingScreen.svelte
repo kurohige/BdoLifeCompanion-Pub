@@ -43,9 +43,16 @@
 	import type { MarketRegion } from "$lib/services/persistence";
 	import { priceOf, craftSilver, productGameId, sortByProfit, formatMarketPriceTime, formatProfitCompact } from "$lib/services/market-prices";
 	import { planRecipeConsumption } from "$lib/services/ingredient-allocation";
-	import { craftingLogStore } from "$lib/stores/crafting-log";
-	import { logCraft, undoLoggedCraft } from "$lib/services/craft-undo";
-	import { startCraftingSession, craftingSessionStore } from "$lib/stores/crafting-session";
+	import { craftingLogStore, pendingCraftSharingStore } from "$lib/stores/crafting-log";
+	import { logCraft, undoLoggedCraft, type LogCraftOptions } from "$lib/services/craft-undo";
+	import { selectCraftResult, selectedCraftRecipe } from "$lib/services/craft-session-result";
+	import { openPicture } from "$lib/stores/picture-request";
+	import {
+		completedRecipeCraftingSessionStore, craftingSessionStore, reviewRecipeCraftingSessionStore,
+		startCraftingSession, startRecipeCraftingSession, stoppedRecipeCraftingSessionStore,
+	} from "$lib/stores/crafting-session";
+	import type { PictureSource, RecordedOutput } from "$lib/models/session-sharing";
+	import CraftExtraOutputs from "$lib/components/CraftExtraOutputs.svelte";
 	import {
 		craftQueueStore,
 		craftQueueSecPerCraftStore,
@@ -55,6 +62,7 @@
 		setSecPerCraft,
 	} from "$lib/stores/craft-queue";
 	import { tickStore } from "$lib/stores/boss-timer";
+	import { activeSessionStore } from "$lib/stores/active-session";
 	import { createPlan } from "$lib/stores/planner";
 	import { showToast } from "$lib/stores/toast";
 	import { getMaterialExplanation } from "$lib/constants/materials";
@@ -216,11 +224,8 @@
 
 	// The category a shown recipe belongs to: the tab's own, except on Processing, where an item that
 	// already has a cooking or alchemy recipe shows that recipe (artboard 8). The index knows the catalog.
-	const shownCategory = $derived.by((): RecipeCategory => {
-		if (!isProcessing) return $activeCategoryStore;
-		const r = $selectedRecipeStore;
-		return (r && $recipeIndexStore.get(r.id.toLowerCase())?.category) || "processing";
-	});
+	const selectedCraft = $derived(selectedCraftRecipe($selectedRecipeStore, $activeCategoryStore, $catalogsStore));
+	const shownCategory = $derived(selectedCraft?.category ?? $activeCategoryStore);
 	const cardCatalog = $derived(isProcessing ? ($catalogsStore.get(shownCategory) ?? null) : $activeCatalogStore);
 	const shownIsWay = $derived(isProcessing && shownCategory === "processing");
 
@@ -863,6 +868,36 @@
 	let showLogger = $state(false);
 	let logCrafted = $state(1);
 	let logYielded = $state(1);
+	let extraOutputs = $state.raw<RecordedOutput[] | null>([]);
+	let stoppedTimerId = $state<string | undefined>();
+	let lastCraftSource = $state.raw<Extract<PictureSource, { kind: "craft" }> | null>(null);
+	const readyCraftSource = $derived(lastCraftSource && selectedCraft
+		&& lastCraftSource.category === selectedCraft.category && lastCraftSource.recipeId === selectedCraft.recipeId
+		&& selectCraftResult($craftingLogStore, lastCraftSource, $pendingCraftSharingStore)
+		? lastCraftSource : null);
+	const timedCraftSource = $derived.by(() => {
+		const clock = $completedRecipeCraftingSessionStore;
+		if (!clock || clock.category !== selectedCraft?.category || clock.recipeId !== selectedCraft.recipeId) return null;
+		const { category, recipeId, timerId } = clock;
+		const source = { kind: "timedRecipe", category, recipeId, timerId } as const;
+		return selectCraftResult($craftingLogStore, source, $pendingCraftSharingStore) ? source : null;
+	});
+	// The boss bar holds the pause and stop buttons, so no timer starts while that bar is hidden.
+	const canTimeRecipe = $derived(!$activeSessionStore && !$stoppedRecipeCraftingSessionStore
+		&& $settingsStore.strip_slot !== "hidden");
+	function timeRecipe() {
+		if (!selectedCraft || !startRecipeCraftingSession(selectedCraft)) return;
+		// The button leaves the card once the timer runs. Keep the keyboard on the recipe.
+		void tick().then(() => document.getElementById("crafting-recipe-title")?.focus({ preventScroll: true }));
+	}
+	const loggerConflict = $derived.by(() => {
+		const clock = $craftingSessionStore?.recipeClock;
+		const selected = $selectedRecipeStore;
+		return clock && selected && (clock.category !== shownCategory || clock.recipeId !== selected.id) ? clock : null;
+	});
+	const conflictRecipeName = $derived(loggerConflict
+		? $catalogsStore.get(loggerConflict.category)?.recipes.find((recipe) => recipe.id === loggerConflict.recipeId)?.name
+		: undefined);
 	// Processing: Yielded starts at crafted × the lower number of the yield range, until the player types in it.
 	let yieldTouched = $state(false);
 	const loggerLower = $derived(shownIsWay ? ($selectedRecipeStore?.outputAmount ?? 1) : 1);
@@ -874,17 +909,31 @@
 	// The selected recipe changed: a form opened for the previous one closes.
 	let loggerRecipeId: string | null = null;
 	$effect(() => {
-		const id = $selectedRecipeStore?.id ?? null;
+		const id = $selectedRecipeStore ? `${shownCategory}:${$selectedRecipeStore.id}` : null;
 		if (id !== loggerRecipeId) {
 			loggerRecipeId = id;
+			lastCraftSource = null;
 			closeLogger(false);
 		}
 	});
 
-	function openLogger() {
-		showLogger = true;
-		yieldTouched = false;
-		logYielded = logCrafted * loggerLower;
+	$effect(() => {
+		const request = $reviewRecipeCraftingSessionStore;
+		const stopped = $stoppedRecipeCraftingSessionStore;
+		if (!request || !stopped || stopped.clock.timerId !== request || !selectedCraft
+			|| stopped.clock.category !== selectedCraft.category || stopped.clock.recipeId !== selectedCraft.recipeId
+			|| $craftingLogOpenStore || $craftingSubTabStore === "planner") return;
+		reviewRecipeCraftingSessionStore.set(null);
+		openLogger(request);
+	});
+
+	function openLogger(timerId?: string) {
+		stoppedTimerId = timerId;
+		if (!showLogger) {
+			showLogger = true;
+			yieldTouched = false;
+			logYielded = logCrafted * loggerLower;
+		}
 		// Focus the first field once the form is in the DOM.
 		requestAnimationFrame(() => (document.getElementById("log-crafted") as HTMLInputElement | null)?.select());
 	}
@@ -893,6 +942,8 @@
 		logCrafted = 1;
 		logYielded = 1;
 		yieldTouched = false;
+		stoppedTimerId = undefined;
+		extraOutputs = [];
 		if (restoreFocus) (document.getElementById("crafting-log-toggle") as HTMLButtonElement | null)?.focus();
 	}
 	function handleLoggerKeydown(e: KeyboardEvent) {
@@ -931,16 +982,23 @@
 		return m.crafting_logger_short_note({ items });
 	});
 
-	function handleLogSession() {
+	function handleLogSession(conflict?: LogCraftOptions["conflict"]) {
 		const recipe = $selectedRecipeStore;
-		if (!recipe) return;
+		if (!recipe || extraOutputs === null || (loggerConflict && !conflict)) return;
 		const crafted = logCrafted;
 		// Workshop crafts make one item each: yielded = crafted, no proc field.
-		const yielded = isFurniture ? crafted : logYielded;
+		const yielded = shownCategory === "furniture" ? crafted : logYielded;
 		// One tested step: log row, stock, running-session counters. The handle is what an undo needs.
 		// Estimated silver at the prices loaded now (price of one product x amount yielded); none without a price.
 		const silver = craftSilver(profitOf(recipe.name, recipe.bdolytics_id), yielded);
-		const handle = logCraft({ recipe, category: shownCategory, mastery, crafted, yielded, canCraft, silver });
+		const handle = logCraft({
+			recipe, category: shownCategory, mastery, crafted, yielded, canCraft, silver,
+			additionalOutputs: extraOutputs.length ? extraOutputs : undefined,
+		}, {
+			conflict,
+			stoppedTimerId: stoppedTimerId === $stoppedRecipeCraftingSessionStore?.clock.timerId ? stoppedTimerId : undefined,
+		});
+		lastCraftSource = { kind: "craft", category: shownCategory, recipeId: recipe.id, entryId: handle.logId };
 		const taken = [...handle.taken].map(([key, qty]) => ({ name: nameForKey(recipe, key), take: qty }));
 		closeLogger();
 		const qty = crafted.toLocaleString();
@@ -1114,6 +1172,26 @@
 	</label>
 {/snippet}
 
+{#snippet priceControls()}
+	<!-- Market prices load only from this button, for the category on screen. Both labels sit in one
+	     grid cell so the button keeps its width while it reads "Refreshing…". -->
+	<button
+		type="button"
+		class="tag-pill price-refresh"
+		onclick={refreshPrices}
+		disabled={refreshingCategory !== null || !marketRegion}
+		aria-busy={refreshingCategory !== null}
+	>
+		<span class:price-hidden={refreshingCategory !== null}>{m.market_prices_refresh()}</span>
+		<span class:price-hidden={refreshingCategory === null} aria-hidden={refreshingCategory === null}>
+			{refreshingMarket && refreshingMarket !== marketRegion ? m.market_prices_refreshing_market({ region: refreshingMarket }) : m.market_prices_refreshing()}
+		</span>
+	</button>
+	<span class="price-stamp" role="status">
+		{#if marketRegion}<strong>{m.market_prices_market({ region: marketRegion })}</strong>{" · "}{/if}{pricesStampText}
+	</span>
+{/snippet}
+
 <div class="screen" class:planner-screen={$craftingSubTabStore === "planner"} data-density={$settingsStore.crafting_density} style:--page-head-height="{pageHeadHeight}px" style:--search-height="{searchHeight}px">
 	<!-- Slot 0 (status strip) now lives app-level above the nav rail -->
 
@@ -1147,25 +1225,6 @@
 						onclick={toggleMyWorkshops}
 						aria-pressed={workshopsPanelOpen && !$craftingLogOpenStore}
 					>{m.my_workshops_open()}{ownedCount > 0 ? ` (${ownedCount})` : ""}</button>
-				{/if}
-				{#if $craftingSubTabStore !== "planner" && !$craftingLogOpenStore}
-					<!-- Market prices load only from this button, for the category on screen. Both labels sit in one
-					     grid cell so the button keeps its width while it reads "Refreshing…". -->
-					<button
-						type="button"
-						class="tag-pill price-refresh"
-						onclick={refreshPrices}
-						disabled={refreshingCategory !== null || !marketRegion}
-						aria-busy={refreshingCategory !== null}
-					>
-						<span class:price-hidden={refreshingCategory !== null}>{m.market_prices_refresh()}</span>
-						<span class:price-hidden={refreshingCategory === null} aria-hidden={refreshingCategory === null}>
-							{refreshingMarket && refreshingMarket !== marketRegion ? m.market_prices_refreshing_market({ region: refreshingMarket }) : m.market_prices_refreshing()}
-						</span>
-					</button>
-					<span class="price-stamp" role="status">
-						{#if marketRegion}<strong>{m.market_prices_market({ region: marketRegion })}</strong>{" · "}{/if}{pricesStampText}
-					</span>
 				{/if}
 			</div>
 		</div>
@@ -1296,6 +1355,7 @@
 							aria-pressed={procFilter.showGear}
 							title={m.processing_show_gear_title()}
 						>{m.processing_show_gear()}</button>
+						{@render priceControls()}
 					</div>
 				{:else if furnitureCounts}
 					<!-- Filter row: a wrapping second line. Each chip is a native select drawn as a chip (the
@@ -1381,10 +1441,12 @@
 							title={m.furniture_filter_mine_title()}
 						>{m.furniture_filter_mine()}</button>
 						{@render sortChip()}
+						{@render priceControls()}
 					</div>
 				{:else}
 					<div class="filter-row" role="group" aria-label={m.furniture_filters_label()}>
 						{@render sortChip()}
+						{@render priceControls()}
 					</div>
 				{/if}
 			</div>
@@ -1667,6 +1729,37 @@
 							id="crafting-log-toggle"
 						>{showLogger ? m.crafting_log_a_craft_close() : m.crafting_log_a_craft()}</Button>
 						<Button variant="secondary" onclick={handleAddToPlanner}>{m.crafting_add_to_planner()}</Button>
+						{#if selectedCraft}
+							<!-- Short labels keep the row on one line. With a result to share as well, the full name tells them apart. -->
+							<Button
+								variant="secondary"
+								onclick={() => openPicture({ kind: "recipe", ...selectedCraft })}
+								title={m.craft_share_recipe()}
+								aria-label={m.craft_share_recipe()}
+							>{readyCraftSource || timedCraftSource ? m.craft_share_recipe() : m.recap_share()}</Button>
+							{#if canTimeRecipe}
+								<Button
+									variant="secondary"
+									onclick={timeRecipe}
+									title={selectedCraft.category === "furniture"
+										? `${m.craft_timer_start_recipe()}. ${m.craft_timer_furniture_manual()}` : m.craft_timer_start_recipe()}
+									aria-label={m.craft_timer_start_recipe()}
+								>{m.craft_timer_start_short()}</Button>
+							{/if}
+						{:else}
+							<Button variant="secondary" disabled title={m.craft_share_recipe_unavailable()}>{m.craft_share_recipe()}</Button>
+						{/if}
+						{#if readyCraftSource}
+							<Button variant="secondary" onclick={() => openPicture(readyCraftSource)}>{m.craft_share_result()}</Button>
+						{/if}
+						{#if timedCraftSource}
+							<Button
+								variant="secondary"
+								onclick={() => openPicture(timedCraftSource)}
+								title={m.craft_share_timed_recipe({ name: recipe.name })}
+								aria-label={m.craft_share_timed_recipe({ name: recipe.name })}
+							>{m.craft_share_timed_result()}</Button>
+						{/if}
 					</div>
 				</div>
 
@@ -1692,7 +1785,7 @@
 						aria-label={m.crafting_logger_form_label({ name: recipe.name })}
 						onsubmit={(e) => { e.preventDefault(); handleLogSession(); }}
 					>
-						<div class="logger-fields" style:grid-template-columns={isFurniture ? "minmax(0, 1fr)" : undefined}>
+						<div class="logger-fields" style:grid-template-columns={shownCategory === "furniture" ? "minmax(0, 1fr)" : undefined}>
 							<div>
 								<label for="log-crafted" class="logger-label">{m.crafting_logger_crafted()}</label>
 								<QuantityInput id="log-crafted" onkeydown={handleLoggerKeydown} value={logCrafted}
@@ -1704,7 +1797,7 @@
 									aria-describedby={loggerShortNote ? "logger-short-note" : undefined}
 									class="logger-input no-spinner" />
 							</div>
-							<div class:hidden={isFurniture}>
+							<div class:hidden={shownCategory === "furniture"}>
 								<label for="log-yielded" class="logger-label">{m.crafting_logger_yielded()}</label>
 								<QuantityInput id="log-yielded" onkeydown={handleLoggerKeydown} value={logYielded}
 									oninput={(digits) => {
@@ -1716,7 +1809,7 @@
 									class="logger-input no-spinner" />
 							</div>
 						</div>
-						{#if isFurniture}
+						{#if shownCategory === "furniture"}
 							<p class="logger-info">{m.crafting_logger_furniture_note()}</p>
 						{:else if shownIsWay}
 							<p class="logger-info">{m.processing_logger_note({ crafted: logCrafted.toLocaleString(), lower: loggerLower.toLocaleString() })}</p>
@@ -1724,9 +1817,25 @@
 						{#if loggerShortNote}
 							<p id="logger-short-note" class="logger-note" role="status">{loggerShortNote}</p>
 						{/if}
+						<CraftExtraOutputs primary={{ itemId: recipe.id, name: recipe.name }} onchange={(outputs) => { extraOutputs = outputs; }} />
+						{#if stoppedTimerId && stoppedTimerId === $stoppedRecipeCraftingSessionStore?.clock.timerId}
+							<p class="logger-info">{m.craft_timer_log_frozen()}</p>
+						{/if}
+						{#if loggerConflict}
+							<p class="logger-note" role="status">{m.craft_timer_mixed_warning()}</p>
+						{/if}
 						<div class="logger-actions">
 							<Button variant="ghost" type="button" onclick={() => closeLogger()}>{m.crafting_logger_cancel()}</Button>
-							<Button variant="primary" type="submit">{m.crafting_logger_save()}</Button>
+							{#if loggerConflict}
+								<Button variant="secondary" type="button" disabled={extraOutputs === null} onclick={() => handleLogSession("log-separately")}>
+									{m.craft_timer_log_separately()}
+								</Button>
+								<Button variant="primary" type="button" disabled={extraOutputs === null} onclick={() => handleLogSession("finish-first")}>
+									{conflictRecipeName ? m.craft_timer_finish_named({ name: conflictRecipeName }) : m.craft_timer_finish_first()}
+								</Button>
+							{:else}
+								<Button variant="primary" type="submit" disabled={extraOutputs === null}>{m.crafting_logger_save()}</Button>
+							{/if}
 						</div>
 					</form>
 				{/if}
@@ -2098,10 +2207,17 @@
 	.page-stat {
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--ink-muted);
-		margin-top: 2px;
 	}
-	.head-text { min-width: 0; flex: 1 1 16rem; }
-	.page-head .page-stat, .page-head .price-stamp {
+	/* Title, stat and the Craft log pill share one line while they fit. */
+	.head-text {
+		min-width: 0;
+		flex: 1 1 16rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 10px;
+	}
+	.page-head .page-stat {
 		color: var(--gold-caption);
 		overflow-wrap: anywhere;
 	}
@@ -2119,14 +2235,15 @@
 		background: var(--gold-action);
 		color: var(--gold-action-ink);
 	}
-	.head-pills .price-refresh:disabled { color: var(--gold-caption); box-shadow: inset 0 0 0 1px #8c8069; }
 	.screen .eyebrow { color: var(--gold-ink); }
-	/* Craft log, and on Furniture My workshops: one row of pills under the stat. */
+	/* Craft log, and on Furniture My workshops: at the end of the title's line, wrapping under it as a group. */
 	.head-pills {
 		display: flex;
 		flex-wrap: wrap;
+		justify-content: flex-end;
 		gap: 6px 8px;
-		margin-top: 6px;
+		min-width: 0;
+		margin-left: auto;
 	}
 	.head-tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
 
@@ -2323,12 +2440,14 @@
 	/* Refresh prices: both labels share one grid cell, so the button keeps its width while it is busy. */
 	.price-refresh { display: inline-grid; }
 	.price-refresh > span { grid-area: 1 / 1; }
+	.price-refresh:disabled { color: var(--ink-faint); cursor: default; }
 	.price-refresh:disabled[aria-busy="true"] { cursor: progress; }
 	.price-hidden { visibility: hidden; }
 	.price-stamp {
-		align-self: center;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
-		color: var(--ink-faint);
+		color: var(--ink-muted);
 	}
 	.row-num {
 		font: var(--fw-title) var(--fs-figure)/var(--lh-figure) 'IBM Plex Mono', monospace;
@@ -2395,7 +2514,7 @@
 	}
 	.hero-text {
 		/* The title keeps at least this much; past it the actions wrap below. */
-		flex: 1 1 12ch;
+		flex: 1 1 24ch;
 		min-width: 12ch;
 	}
 	.hero-title-row {
@@ -3230,17 +3349,7 @@
 			gap: 8px;
 		}
 		.screen .page-head { padding: 7px 8px; }
-		.head-text {
-			flex: none;
-			display: flex;
-			flex-wrap: wrap;
-			align-items: baseline;
-			column-gap: 10px;
-			row-gap: 4px;
-		}
-		.page-stat { margin-top: 0; }
-		/* The head pills share the title's line while they fit, and wrap under it as a group. */
-		.head-pills { margin-top: 0; min-width: 0; }
+		.head-text { flex: none; }
 		/* Safety net only: if the tab row still cannot fit it scrolls inside
 		   itself instead of widening the page. */
 		.head-tabs { overflow-x: auto; padding: 3px; margin: -3px; }
@@ -3266,6 +3375,7 @@
 
 		/* Hero: the action group takes its own row under the title. */
 		.hero-actions { flex: 1 1 100%; }
+		.hero-text { flex-basis: 12ch; }
 		.hero-sub { white-space: normal; }
 
 		/* Used-in chips and the mastery block stack. */
@@ -3305,7 +3415,9 @@
 		.ing-main { gap: 8px; }
 		/* Thumb 38 + the tight gap 8. */
 		.ing-alts, .ing-note { padding-left: 46px; }
-		.filter-row { padding-left: 0; }
+		/* Sort and Refresh prices keep one line in Spanish with Bold on. */
+		.filter-row { padding-left: 0; column-gap: 4px; }
+		.filter-row .fchip, .filter-row .tag-pill { padding-inline: 8px; }
 		.res-row { padding: 8px 10px; gap: 8px; }
 		.queued-card { padding: 12px 12px; }
 		.queue-row { column-gap: 8px; }

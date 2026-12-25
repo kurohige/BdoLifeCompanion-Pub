@@ -6,6 +6,7 @@
  *   /remind <text>   -> ReminderNote. A time phrase at the start or end of the
  *                       text ("in 20m", "at 18:30", "tomorrow 9am"; see
  *                       note-time.ts) sets `when` and is cut from the title;
+ *                       "every day at 18:30" also sets `repeat`;
  *                       without one, when=null (user picks the time later)
  *   /note <text>     -> TextNote
  *   <text>           -> TextNote (default)
@@ -98,6 +99,7 @@ export function parseCapture(input: string, categoryKey: NoteCategoryKey, now: n
 			when: timed ? timed.when : null,
 			body: "",
 			fired: false,
+			...(timed?.repeat && { repeat: timed.repeat }),
 		};
 		return reminder;
 	}

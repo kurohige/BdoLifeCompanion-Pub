@@ -1,0 +1,80 @@
+{
+  "requests": [
+    { "source": { "kind": "craft", "category": "cooking", "recipeId": "beer", "entryId": "craft-beer-a" }, "locale": "en", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "craft", "category": "alchemy", "recipeId": "life-elixir", "entryId": "craft-elixir" }, "locale": "es", "includeLocation": false, "includeSilver": false, "previewItems": [{ "itemId": "elixir-strong", "count": 19 }] },
+    { "source": { "kind": "craft", "category": "draughts", "recipeId": "fixture-draught", "entryId": "craft-draught" }, "locale": "en", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "craft", "category": "processing", "recipeId": "fixture-plank", "entryId": "craft-plank" }, "locale": "es", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "craft", "category": "furniture", "recipeId": "fixture-chair", "entryId": "craft-chair" }, "locale": "en", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "gathering", "entryId": "gather-untimed" }, "locale": "es", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "fishing", "entryId": "fish-empty" }, "locale": "es", "includeLocation": true, "includeSilver": true },
+    { "source": { "kind": "grinding", "entryId": "grind-fixture" }, "locale": "en", "includeLocation": true, "includeSilver": true },
+    { "source": { "kind": "hunting", "entryId": "hunt-fixture" }, "locale": "es", "includeLocation": true, "includeSilver": false },
+    { "source": { "kind": "barter", "entryId": "barter-legacy" }, "locale": "en", "includeLocation": false, "includeSilver": true }
+  ],
+  "recipeRequest": { "source": { "kind": "recipe", "category": "processing", "recipeId": "fixture-plank" }, "locale": "en", "includeLocation": false, "includeSilver": false },
+  "timedRequest": { "source": { "kind": "timedRecipe", "category": "cooking", "recipeId": "beer", "timerId": "timer-beer" }, "locale": "es", "includeLocation": false, "includeSilver": false },
+  "mixedClock": { "category": "cooking", "recipeId": "beer", "timerId": "timer-mixed", "mixed": true },
+  "preview": { "previewId": "preview-fixture", "description": "Recolección · 2 objetos", "png": [137, 80, 78, 71, 13, 10, 26, 10], "expiresAtMs": 1800000300000 },
+  "channels": [
+    { "id": "channel-fixture", "label": "Canal de prueba", "revision": 3, "state": "ready" },
+    { "id": "channel-unavailable", "label": "Unavailable", "revision": 4, "state": "unavailable" },
+    { "id": "channel-cooldown", "label": "Cooling down", "revision": 2, "state": "cooldown", "retryAtMs": 1800000010000 }
+  ],
+  "choice": { "previewId": "preview-fixture", "channelId": "channel-fixture", "revision": 3 },
+  "authorization": { "ticket": "ticket-fixture", "label": "Canal de prueba", "expiresAtMs": 1800000300000 },
+  "outcomes": ["saved", "cancelled", "sent", "stale", "invalid", "unavailable", "cooldown", "rejected", "unconfirmed", "saveFailed"],
+  "craftLog": [
+    { "id": "craft-legacy", "timestamp": "2026-01-03T10:00:00Z", "recipeId": "old-recipe", "recipeName": "Saved recipe name", "category": "cooking", "mastery": 2, "crafted": 3, "yielded": 4, "canCraft": 5 },
+    { "id": "craft-beer-a", "timestamp": "2026-01-03T10:00:00Z", "recipeId": "beer", "recipeName": "Beer", "category": "cooking", "mastery": 2, "crafted": 100, "yielded": 150, "canCraft": 100, "timing": { "timerId": "timer-beer", "final": { "elapsedMs": 726000, "originalRows": 2, "originalYield": 245 } } },
+    { "id": "craft-beer-b", "timestamp": "2026-01-03T10:02:00Z", "recipeId": "beer", "recipeName": "Beer", "category": "cooking", "mastery": 2, "crafted": 90, "yielded": 95, "canCraft": 90, "timing": { "timerId": "timer-beer", "final": { "elapsedMs": 726000, "originalRows": 2, "originalYield": 245 } } },
+    { "id": "craft-later", "timestamp": "2026-01-03T10:05:00Z", "recipeId": "beer", "recipeName": "Beer", "category": "cooking", "mastery": 2, "crafted": 11, "yielded": 20, "canCraft": 11, "timing": { "timerId": "timer-later" } },
+    {
+      "id": "craft-elixir", "timestamp": "2026-01-03T10:07:00Z", "recipeId": "life-elixir", "recipeName": "Elixir de vida", "category": "alchemy", "mastery": 12, "crafted": 90, "yielded": 186, "canCraft": 90, "silverEarned": 9876543210,
+      "timing": { "timerId": "timer-elixir", "final": { "elapsedMs": 726000, "originalRows": 1, "originalYield": 186 } },
+      "additionalOutputs": [
+        { "itemId": "elixir-strong", "name": "Elixir intenso", "count": 19 },
+        { "itemId": "fixture-unlisted-powder", "name": "Polvo brillante", "count": 6 }
+      ]
+    },
+    { "id": "craft-draught", "timestamp": "2026-01-03T10:12:00Z", "recipeId": "fixture-draught", "recipeName": "Saved draught", "category": "draughts", "mastery": 2, "crafted": 1, "yielded": 1, "canCraft": 11 },
+    { "id": "craft-plank", "timestamp": "2026-01-03T10:13:00Z", "recipeId": "fixture-plank", "recipeName": "Tablón", "category": "processing", "mastery": 2, "crafted": 2, "yielded": 4, "canCraft": 11 },
+    { "id": "craft-chair", "timestamp": "2026-01-03T10:14:00Z", "recipeId": "fixture-chair", "recipeName": "Saved chair", "category": "furniture", "mastery": 0, "crafted": 1, "yielded": 1, "canCraft": 1 }
+  ],
+  "gathering": {
+    "version": 1,
+    "draft": { "id": "gather-interrupted", "elapsedMs": 61000, "items": [], "state": "running", "checkpointAtMs": 1800000061000 },
+    "history": [
+      { "id": "gather-untimed", "items": [{ "itemId": "fixture-herb-a", "name": "Hierba", "count": 2 }, { "itemId": "fixture-herb-b", "name": "Hierba", "count": 1 }] },
+      { "id": "gather-zero-time", "elapsedMs": 0, "items": [{ "itemId": "fixture-bounded-item", "name": "Saved name", "count": 9007199254740991 }] }
+    ]
+  },
+  "fishing": {
+    "version": 1,
+    "draft": { "id": "fish-interrupted", "startedAtMs": 1800000000000, "elapsedMs": 62000, "catches": [{ "fishId": null, "name": "Otro pez", "count": 2 }], "state": "running", "checkpointAtMs": 1800000062000 },
+    "history": [
+      { "id": "fish-empty", "startedAtMs": 1800000000000, "endedAtMs": 1800000014000, "elapsedMs": 14000, "catches": [], "silverReceived": 0 },
+      { "id": "fish-known", "startedAtMs": 1800000000000, "endedAtMs": 1800000008000, "elapsedMs": 8000, "catches": [{ "fishId": 12345, "name": "Pez guardado", "count": 1 }], "zone": { "key": "zone-fixture", "name": "Zona de prueba" } }
+    ]
+  },
+  "legacyRoute": {
+    "id": "barter-legacy", "date": "2026-01-03T10:00:00Z", "startedAt": 0, "endedAt": 0, "durationSeconds": 0, "trades": [],
+    "totalSilver": 9000000, "totalQty": 3, "visitedNodeIds": [], "parleyMax": 0, "parleySpent": 0, "parleyRefilled": 0,
+    "barterLevelAtStart": "", "hasValuePackAtStart": false, "legacy": true
+  },
+  "grinding": {
+    "id": "grind-fixture", "timestamp": "2026-01-03T10:00:00Z", "spotId": "grind-spot", "spotName": "Saved spot", "durationSeconds": 90,
+    "loot": [{ "itemId": "fixture-grind-item", "itemName": "Saved loot name", "count": 12, "value": 20 }]
+  },
+  "hunting": {
+    "id": "hunt-fixture", "timestamp": "2026-01-03T10:00:00Z", "spotId": "hunt-spot", "spotName": "Saved spot", "durationSeconds": 0,
+    "loot": [{ "itemId": "fixture-hunt-item", "itemName": "Saved loot name", "count": 3 }]
+  },
+  "invalidCounts": [0, -1, 1.5, 9007199254740992, "2", null],
+  "invalidRequests": [
+    { "source": { "kind": "craft", "category": "hunting", "recipeId": "fixture", "entryId": "craft-beer-a" }, "locale": "en", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "barter", "entryId": "" }, "locale": "en", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "fishing", "entryId": "fish-empty" }, "locale": "es-MX", "includeLocation": false, "includeSilver": false },
+    { "source": { "kind": "gathering", "entryId": "gather-untimed" }, "locale": "es", "includeLocation": false, "includeSilver": false, "previewItems": [{ "itemId": "fixture-herb-a", "count": 1, "name": "Injected label" }] },
+    { "source": { "kind": "gathering", "entryId": "gather-untimed" }, "locale": "es", "includeLocation": false, "includeSilver": false, "previewItems": [{ "itemId": "fixture-herb-a", "count": 1 }, { "itemId": "fixture-herb-a", "count": 2 }] }
+  ]
+}

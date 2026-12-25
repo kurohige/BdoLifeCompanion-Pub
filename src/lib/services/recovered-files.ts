@@ -15,6 +15,8 @@ export async function notifyRecoveredFiles(): Promise<void> {
 		planner: m.toast_label_planner(),
 		"craft queue": m.toast_label_craft_queue(),
 		"crafting log": m.recovered_label_crafting_log(),
+		"fishing sessions": m.recovered_label_fishing_sessions(),
+		"gathering sessions": m.recovered_label_gathering_sessions(),
 		"grinding log": m.recovered_label_grinding_log(),
 		"treasure progress": m.recovered_label_treasure_progress(),
 		"hunting log": m.recovered_label_hunting_log(),

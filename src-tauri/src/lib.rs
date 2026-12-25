@@ -5,16 +5,19 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 
 use data_file::*;
 
 mod data_file;
 pub mod diagnostic;
+mod discord;
 pub mod hotkeys;
 pub mod loot;
 pub mod map_protocol;
+mod picture;
 pub mod session_end;
+pub mod session_sharing;
 mod update_check;
 
 /// Get the app data directory path (portable - next to executable)
@@ -214,7 +217,7 @@ fn aside_path(path: &Path) -> PathBuf {
 fn set_aside(path: &Path, label: &str) -> Result<(), String> {
     let aside = aside_path(path);
     fs::rename(path, &aside).map_err(|e| format!("Failed to set the damaged {} aside: {}", label, e))?;
-    eprintln!("Failed to parse {}; moved to {} and loaded defaults.", label, aside.display());
+    eprintln!("Failed to parse {}; moved to {}.", label, aside.display());
     note_recovered(label, &aside);
     Ok(())
 }
@@ -761,18 +764,122 @@ pub struct CraftingSession {
         skip_serializing_if = "Option::is_none"
     )]
     pub silver_earned: Option<i64>,
+    #[serde(
+        default,
+        deserialize_with = "session_sharing::optional",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub timing: Option<session_sharing::RecipeTiming>,
+    #[serde(
+        rename = "additionalOutputs",
+        default,
+        deserialize_with = "session_sharing::additional_outputs",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub additional_outputs: Option<Vec<session_sharing::RecordedOutput>>,
+}
+
+fn validate_crafting_sharing_fields(sessions: &[CraftingSession]) -> Result<(), String> {
+    use session_sharing::checked_session_sum;
+    use std::collections::HashSet;
+
+    struct Timer<'a> {
+        row: &'a CraftingSession,
+        timing: &'a session_sharing::RecipeTiming,
+        rows: u64,
+        yielded: u64,
+        extras: HashMap<&'a str, u64>,
+    }
+
+    let mut ids = HashSet::new();
+    let mut timers = HashMap::new();
+    for session in sessions {
+        if !ids.insert(&session.id) {
+            return Err("Duplicate crafting entry ID".into());
+        }
+        let Some(timing) = &session.timing else {
+            continue;
+        };
+        if session.recipe_id.trim().is_empty()
+            || !matches!(
+                session.category.as_str(),
+                "cooking" | "alchemy" | "draughts" | "processing" | "furniture"
+            )
+        {
+            return Err("Invalid craft timer".into());
+        }
+        let timer = timers.entry(timing.timer_id.as_str()).or_insert_with(|| Timer {
+            row: session,
+            timing,
+            rows: 0,
+            yielded: 0,
+            extras: HashMap::new(),
+        });
+        if timer.row.recipe_id != session.recipe_id
+            || timer.row.category != session.category
+            || timer.timing.finished != timing.finished
+        {
+            return Err("Inconsistent craft timer membership".into());
+        }
+        timer.rows += 1;
+        let yielded = u64::try_from(session.yielded).map_err(|_| "Negative craft timer yield")?;
+        timer.yielded = checked_session_sum([timer.yielded, yielded])?;
+        for output in session.additional_outputs.iter().flatten() {
+            let total = timer.extras.entry(output.item_id.as_str()).or_default();
+            *total = checked_session_sum([*total, output.count.get()])?;
+        }
+    }
+    for timer in timers.into_values() {
+        if let Some(final_timing) = &timer.timing.finished {
+            // Deletions can leave a strict subset of the original timer rows.
+            let original_rows = final_timing.original_rows.get();
+            let original_yield = final_timing.original_yield.get();
+            if timer.rows > original_rows
+                || timer.yielded > original_yield
+                || (timer.rows == original_rows && timer.yielded != original_yield)
+            {
+                return Err("Invalid recorded craft timer totals".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Load crafting log from JSON file
 #[tauri::command]
 async fn load_crafting_log() -> Result<Vec<CraftingSession>, String> {
-    CRAFTING_LOG.load(Vec::new).await
+    let rows: Vec<CraftingSession> = CRAFTING_LOG.load(Vec::new).await?;
+    validate_crafting_sharing_fields(&rows)?;
+    Ok(rows)
 }
 
 /// Save crafting log to JSON file
 #[tauri::command]
 async fn save_crafting_log(sessions: Vec<CraftingSession>) -> Result<(), String> {
+    validate_crafting_sharing_fields(&sessions)?;
     CRAFTING_LOG.save(sessions).await
+}
+
+// ============== Manual Session Commands ==============
+
+#[tauri::command]
+async fn load_fishing_sessions() -> Result<session_sharing::FishingFile, String> {
+    FISHING_SESSIONS.load_guarded(ensure_app_data_dir).await
+}
+
+#[tauri::command]
+async fn save_fishing_sessions(data: session_sharing::FishingFile) -> Result<(), String> {
+    FISHING_SESSIONS.save_guarded(ensure_app_data_dir, data).await
+}
+
+#[tauri::command]
+async fn load_gathering_sessions() -> Result<session_sharing::GatheringFile, String> {
+    GATHERING_SESSIONS.load_guarded(ensure_app_data_dir).await
+}
+
+#[tauri::command]
+async fn save_gathering_sessions(data: session_sharing::GatheringFile) -> Result<(), String> {
+    GATHERING_SESSIONS.save_guarded(ensure_app_data_dir, data).await
 }
 
 // ============== Grinding Log Commands ==============
@@ -1587,6 +1694,10 @@ pub struct Note {
     pub when: Option<Option<i64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fired: Option<bool>,
+    /// "daily" or "weekly"; absent = the reminder rings once. Text, not an enum:
+    /// a value from a newer version must not make the whole file unreadable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -1709,6 +1820,8 @@ async fn save_notes(
 const CLEAR_ALL_DATA_FILES: &[&str] = &[
     "inventory.csv",
     "crafting_log.json",
+    "fishing_sessions.json",
+    "gathering_sessions.json",
     "grinding_log.json",
     "hunting_log.json",
     "planner.json",
@@ -1779,7 +1892,8 @@ async fn clear_data(dir: &Path, files: Vec<(&'static str, &'static DataFile)>, l
 
 /// Returns the files that could not be deleted (empty: all done).
 #[tauri::command]
-async fn clear_all_data(include_notes: Option<bool>) -> Result<Vec<String>, String> {
+async fn clear_all_data(include_notes: Option<bool>, app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let _clearing = app.state::<picture::service::Pictures>().clearing();
     let files = files_to_clear(include_notes.unwrap_or(true));
     Ok(clear_data(&get_app_data_dir(), files, CLEAR_LIMIT).await)
 }
@@ -2182,6 +2296,12 @@ pub fn run() {
         .manage(loot::ScannerState::new())
         .manage(hotkeys::HotkeyState::default())
         .manage(session_end::SaveGate::default())
+        .manage(picture::service::Pictures::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<picture::service::Pictures>().clear();
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
@@ -2242,6 +2362,10 @@ pub fn run() {
             get_data_path,
             load_crafting_log,
             save_crafting_log,
+            load_fishing_sessions,
+            save_fishing_sessions,
+            load_gathering_sessions,
+            save_gathering_sessions,
             load_grinding_log,
             save_grinding_log,
             load_planner,
@@ -2296,8 +2420,33 @@ pub fn run() {
             diagnostic::diagnostic_log_read,
             session_end::session_end_listening,
             session_end::session_end_saved,
+            picture::service::prepare_picture,
+            picture::service::dispose_picture,
+            picture::service::save_picture,
+            picture::service::prepare_test_picture,
+            picture::service::delivery::select_picture_channel,
+            picture::service::delivery::revoke_picture_consent,
+            picture::service::delivery::send_picture,
+            discord::commands::list_picture_channels,
+            discord::commands::add_picture_channel,
+            discord::commands::connect_picture_channel,
+            discord::commands::rename_picture_channel,
+            discord::commands::replace_picture_channel,
+            discord::commands::remove_picture_channel,
+            discord::commands::discord_status,
+            discord::commands::discord_connect,
+            discord::commands::cancel_discord_connect,
+            discord::commands::discord_save_webhook,
+            discord::commands::discord_update_choices,
+            discord::commands::discord_disconnect,
+            discord::commands::discord_test,
+            discord::commands::discord_enqueue,
+            discord::commands::discord_reset_boss,
         ])
         .setup(|app| {
+            app.manage(discord::commands::Runtime::new(
+                app.config().identifier.clone(),
+            ));
             // Initialize the diagnostic logger as early as possible — anything
             // that wants to log during boot just calls diagnostic::log().
             diagnostic::init(get_app_data_dir());
@@ -2365,11 +2514,14 @@ mod notes_schema_tests {
     fn v2_mixed_payload_survives_a_save() {
         let v2 = r#"{"schema_version":2,"categories":[],"notes":[
             {"type":"text","id":"a","category_key":"c1","pinned":false,"title":"T","tag":null,"created":1,"updated":2,
-             "body":"prose","items":[{"t":"step","d":true}],"when":1234,"fired":false}
+             "body":"prose","items":[{"t":"step","d":true}],"when":1234,"fired":false,"repeat":"daily"},
+            {"type":"text","id":"b","category_key":"c1","pinned":false,"title":"","tag":null,"created":1,"updated":1,"when":5}
         ]}"#;
         let data: NotesData = serde_json::from_str(v2).expect("v2 parses");
         let out = serde_json::to_value(&data).unwrap();
         let n = &out["notes"][0];
+        assert_eq!(n["repeat"], "daily");
+        assert!(out["notes"][1].get("repeat").is_none(), "absent is not written");
         assert_eq!(n["body"], "prose");
         assert_eq!(n["items"][0]["t"], "step");
         assert_eq!(n["items"][0]["d"], true);

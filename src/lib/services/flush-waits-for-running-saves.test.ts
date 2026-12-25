@@ -51,9 +51,11 @@ import { createOwedWrite } from "./owed-write";
 import { initLoot } from "./loot-init";
 import { SAVE_WAIT_MS, discardPendingSaves, flushPendingSaves, pendingSaveKeys, registerPendingSave } from "./pending-saves";
 import { pendingSaveLabel } from "./save-failure";
+import { trackSessionPicture } from "./session-picture-invalidation";
 import { barterInventoryStore, barterLogStore, logBarterSession, setCrowCoins } from "$lib/stores/bartering";
 import {
 	addTrade,
+	clearAllRouteLogs,
 	clearRoute,
 	currentRouteStore,
 	deleteRouteLog,
@@ -63,6 +65,7 @@ import {
 	routeLogsStore,
 } from "$lib/stores/bartering-routes";
 import { addCraftingSession, craftingLogStore } from "$lib/stores/crafting-log";
+import { fishingSessionStore, gatheringSessionStore } from "$lib/stores/manual-sessions";
 import { deleteGrindingSession, grindingLogStore } from "$lib/stores/grinding";
 import { deleteHuntingSession, huntingLogStore } from "$lib/stores/hunting";
 import { lootLogsStore } from "$lib/stores/loot-logs";
@@ -132,6 +135,8 @@ beforeEach(async () => {
 	beside = 0;
 	invoke.mockReset().mockImplementation(backend);
 	craftingLogStore.set([]);
+	fishingSessionStore.resetAfterClear();
+	gatheringSessionStore.resetAfterClear();
 	currentRouteStore.set(null);
 	routeLogsStore.set([]);
 	barterInventoryStore.set({ items: {}, crowCoins: 0, lastUpdated: "" });
@@ -153,6 +158,8 @@ afterEach(async () => {
 /** Every save without a wait of its own, and the three loot ones: what starts it. */
 const SAVES: { cmd: string; key: string; start: () => unknown }[] = [
 	{ cmd: "save_crafting_log", key: "crafting-log", start: () => craft("a") },
+	{ cmd: "save_fishing_sessions", key: "fishing-sessions", start: () => fishingSessionStore.start() },
+	{ cmd: "save_gathering_sessions", key: "gathering-sessions", start: () => gatheringSessionStore.start(false) },
 	{ cmd: "save_grinding_log", key: "grinding-log", start: () => (grindingLogStore.set([]), deleteGrindingSession("x")) },
 	{ cmd: "save_hunting_log", key: "hunting-log", start: () => (huntingLogStore.set([]), deleteHuntingSession("x")) },
 	{ cmd: "save_treasure_progress", key: "treasure-progress", start: () => (treasureProgressStore.set([]), setHoursSpent("p", "t", 2)) },
@@ -230,6 +237,28 @@ it("no save command is missing above or in the list of those with a debounce", (
 	// Waited for through their own entry in pending-saves; see pending-saves.test.ts and backup-other-windows.test.ts.
 	const debounced = ["save_inventory", "save_planner", "save_craft_queue", "save_ship_progress", "save_sailor_roster", "save_notes", "update_settings"];
 	expect([...found].sort()).toEqual([...SAVES.map((s) => s.cmd), ...debounced].sort());
+});
+
+it("individual log deletions close only their picture previews", () => {
+	const grind = vi.fn();
+	const hunt = vi.fn();
+	const barter = vi.fn();
+	const otherBarter = vi.fn();
+	trackSessionPicture({ kind: "grinding", entryId: "same" }, grind);
+	trackSessionPicture({ kind: "hunting", entryId: "same" }, hunt);
+	trackSessionPicture({ kind: "barter", entryId: "same" }, barter);
+	trackSessionPicture({ kind: "barter", entryId: "other" }, otherBarter);
+	deleteGrindingSession("same");
+	expect(grind).toHaveBeenCalledOnce();
+	expect(hunt).not.toHaveBeenCalled();
+	deleteHuntingSession("same");
+	expect(hunt).toHaveBeenCalledOnce();
+	expect(barter).not.toHaveBeenCalled();
+	deleteRouteLog("same");
+	expect(barter).toHaveBeenCalledOnce();
+	expect(otherBarter).not.toHaveBeenCalled();
+	clearAllRouteLogs();
+	expect(otherBarter).toHaveBeenCalledOnce();
 });
 
 describe("order of the writes of one file", () => {

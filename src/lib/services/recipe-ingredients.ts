@@ -10,6 +10,8 @@
  */
 
 import type { IngredientRef, Recipe } from "$lib/models/recipe";
+import { inventoryKey } from "./inventory-keys";
+import { titleCase } from "./item-usage";
 
 /** The ingredients with repeated itemIds merged (first position kept, amounts summed). */
 export function mergeDuplicateIngredients(ingredients: IngredientRef[]): IngredientRef[] {
@@ -41,4 +43,39 @@ export function mergeDuplicateSlots(recipes: Recipe[]): Recipe[] {
 	return recipes.map((r) =>
 		repeatedIngredientIds(r).length === 0 ? r : { ...r, ingredients: mergeDuplicateIngredients(r.ingredients) },
 	);
+}
+
+/**
+ * Puts the members of each ingredient group (item-ids.json `groups`) on the slots that ask for it,
+ * so a search for "Beef" finds a recipe that takes any Meat. Names are spelled as the recipes do.
+ */
+export function addGroupMembers(
+	catalogs: Iterable<{ recipes: Recipe[] }>,
+	groups: Record<string, { members: string[] }>,
+): void {
+	const recipes = [...catalogs].flatMap((c) => c.recipes);
+	const spelled = new Map<string, string>();
+	const spell = (name: string) => {
+		const key = inventoryKey(name);
+		if (!spelled.has(key)) spelled.set(key, name);
+	};
+	for (const recipe of recipes) {
+		spell(recipe.name);
+		for (const ing of recipe.ingredients) {
+			spell(ing.itemId);
+			for (const alt of ing.alternatives ?? []) if (alt?.itemId) spell(alt.itemId);
+		}
+	}
+	const members = new Map(
+		Object.entries(groups).map(([key, group]) => [
+			inventoryKey(key),
+			group.members.map((m) => spelled.get(inventoryKey(m)) ?? titleCase(m)),
+		]),
+	);
+	for (const recipe of recipes) {
+		for (const ing of recipe.ingredients) {
+			const names = members.get(inventoryKey(ing.itemId));
+			if (names) ing.groupMembers = names;
+		}
+	}
 }

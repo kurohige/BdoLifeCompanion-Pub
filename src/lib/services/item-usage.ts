@@ -160,7 +160,7 @@ export function gcd(a: number, b: number): number {
 	return x;
 }
 
-function titleCase(key: string): string {
+export function titleCase(key: string): string {
 	return key.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

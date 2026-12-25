@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, onDestroy } from "svelte";
+	import { onMount, onDestroy, untrack } from "svelte";
 	import { fade } from "svelte/transition";
 	import {
 		islandsDataStore,
@@ -32,7 +32,7 @@
 	import RouteTradePopover from "./RouteTradePopover.svelte";
 	import TierBadge from "./ui/TierBadge.svelte";
 	import QuantityInput from "./ui/QuantityInput.svelte";
-	import { Button, ChipGroup, ConfirmPanel } from "./ui";
+	import { Button, ChipGroup, ConfirmPanel, SearchCombo } from "./ui";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatNumber } from "$lib/utils/format";
 	import { MIN_LIVE_RATED_SECONDS, silverPerHour } from "$lib/services/dashboard-data";
@@ -41,8 +41,7 @@
 	import { resolveIslandPositions } from "$lib/services/world-map";
 	import { routesMapData } from "$lib/services/routes-map-data";
 	import { detachedMap, routesClickMode, selectRoutesIsland, plannedRoute, setRoutesClickMode, undoPlannedStop, clearPlannedStops } from "$lib/services/detached-map-main";
-	import { routesMapCommand, issueRoutesMapCommand, acknowledgeRoutesMapCommand } from "$lib/stores/routes-map-command";
-	import { goalListKey, goalListTyped } from "$lib/services/goal-search";
+	import { routesIslandRequest, routesMapCommand, issueRoutesMapCommand, acknowledgeRoutesMapCommand } from "$lib/stores/routes-map-command";
 	import { m } from "$lib/paraglide/messages";
 	import { islandsText } from "$lib/utils/count-labels";
 
@@ -214,26 +213,12 @@
 
 	const REGION_ORDER = Object.keys(REGION_LABELS) as IslandRegion[];
 	let searchText = $state("");
-	let listOpen = $state(false);
-	let listIndex = $state(0);
-	let searchEl = $state<HTMLInputElement | null>(null);
-	let listEl = $state<HTMLDivElement | null>(null);
+	let searchBox = $state<{ focus: () => void } | null>(null);
 	let popoverFocusSeq = $state(0);
-	let blurTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let searchRows = $derived(
 		islandListRows(allNodes, searchText, REGION_ORDER, (r) => REGION_LABELS[r], 12, unplacedIds)
 	);
-	let activeIdx = $derived(Math.min(listIndex, Math.max(searchRows.length - 1, 0)));
-
-	// Keep the keyboard highlight in view.
-	$effect(() => {
-		const idx = activeIdx;
-		if (!listOpen || !listEl) return;
-		requestAnimationFrame(() => {
-			(listEl?.querySelector(`[data-idx="${idx}"]`) as HTMLElement | null)?.scrollIntoView({ block: "nearest" });
-		});
-	});
 
 	function pickRow(row: IslandListRow) {
 		// An island with no map position gives no command: the map stays put, the trade box opens.
@@ -244,37 +229,21 @@
 			routeOpenNodeStore.set(row.node.id);
 		}
 		searchText = "";
-		listIndex = 0;
-		listOpen = false;
 	}
 
-	function onSearchKeyDown(e: KeyboardEvent) {
-		// A held Enter picks once, not again on whatever the list shows next.
-		if (e.key === "Enter" && e.repeat) {
-			e.preventDefault();
-			return;
-		}
-		if (e.key === "Escape" && listOpen) {
-			// Closes the list only: the window handler must not also close the popover.
-			e.preventDefault();
-			e.stopPropagation();
-			listOpen = false;
-			return;
-		}
-		const hit = goalListKey({ open: listOpen, index: activeIdx }, e.key, searchRows.length);
-		if (!hit) return;
-		e.preventDefault();
-		listOpen = hit.state.open;
-		listIndex = hit.state.index;
-		const row = hit.pick === undefined ? undefined : searchRows[hit.pick];
-		if (row) pickRow(row);
-	}
+	// The search across the app picked an island. Wait for the map check, which decides where it lies.
+	$effect(() => {
+		const id = $routesIslandRequest;
+		if (!id || !mapChecked) return;
+		routesIslandRequest.set(null);
+		const node = nodeById.get(id);
+		if (node) untrack(() => pickRow({ kind: "island", node, ...(unplacedIds.has(id) && { noPosition: true as const }) }));
+	});
 
 	/** A trade was added from the popover: back to the search box, empty, ready for the next island. */
 	function onTradeAdded() {
 		searchText = "";
-		listIndex = 0;
-		searchEl?.focus();
+		searchBox?.focus();
 	}
 
 	// ==================== Map | ledger split ====================
@@ -391,71 +360,30 @@
 	{/if}
 
 	<!-- Island search -->
-	<div class="search-row">
-		<input
-			bind:this={searchEl}
-			type="text"
-			class="search-input"
-			bind:value={searchText}
-			onfocus={() => {
-				clearTimeout(blurTimer);
-				listOpen = true;
-			}}
-			onclick={() => (listOpen = true)}
-			oninput={() => {
-				const s = goalListTyped();
-				listOpen = s.open;
-				listIndex = s.index;
-			}}
-			onblur={() => (blurTimer = setTimeout(() => (listOpen = false), 200))}
-			onkeydown={onSearchKeyDown}
-			data-app-search
-			autocomplete="off"
-			placeholder={m.bartering_search_placeholder()}
-			aria-label={m.bartering_search_label()}
-			role="combobox"
-			aria-expanded={listOpen && searchRows.length > 0}
-			aria-autocomplete="list"
-			aria-controls="island-search-listbox"
-			aria-activedescendant={listOpen && searchRows.length > 0 ? `island-row-${activeIdx}` : undefined}
-		/>
-		{#if listOpen}
-			<div bind:this={listEl} id="island-search-listbox" role="listbox" class="search-list paper-dropdown">
-				{#each searchRows as row, i (row.kind === "island" ? `i:${row.node.id}` : row.kind === "region" ? `r:${row.region}` : "all")}
-					<!-- mousedown + preventDefault: the search box keeps focus until the popover takes it. -->
-					<button
-						id="island-row-{i}"
-						type="button"
-						role="option"
-						tabindex="-1"
-						aria-selected={i === activeIdx}
-						data-idx={i}
-						class="search-opt"
-						class:active={i === activeIdx}
-						onmousedown={(e) => {
-							e.preventDefault();
-							pickRow(row);
-						}}
-						onmousemove={() => (listIndex = i)}
-					>
-						{#if row.kind === "island"}
-							<TierBadge tier={row.node.tier} size={16} />
-							<span class="opt-name">{row.node.name}</span>
-							<span class="opt-meta">{row.noPosition ? m.bartering_map_no_position() : REGION_LABELS[row.node.region]}</span>
-						{:else if row.kind === "region"}
-							<span class="opt-name">{REGION_LABELS[row.region]}</span>
-							<span class="opt-meta">{islandsText(row.count)}</span>
-						{:else}
-							<span class="opt-name">{m.bartering_search_all()}</span>
-						{/if}
-					</button>
-				{/each}
-				{#if searchRows.length === 0}
-					<div class="search-none">{m.bartering_search_none()}</div>
-				{/if}
-			</div>
-		{/if}
-	</div>
+	<SearchCombo
+		bind:this={searchBox}
+		id="island-search"
+		bind:value={searchText}
+		rows={searchRows}
+		keyOf={(row) => (row.kind === "island" ? `i:${row.node.id}` : row.kind === "region" ? `r:${row.region}` : "all")}
+		onPick={pickRow}
+		placeholder={m.bartering_search_placeholder()}
+		label={m.bartering_search_label()}
+		emptyText={m.bartering_search_none()}
+	>
+		{#snippet row(row)}
+			{#if row.kind === "island"}
+				<TierBadge tier={row.node.tier} size={16} />
+				<span class="opt-name">{row.node.name}</span>
+				<span class="opt-meta">{row.noPosition ? m.bartering_map_no_position() : REGION_LABELS[row.node.region]}</span>
+			{:else if row.kind === "region"}
+				<span class="opt-name">{REGION_LABELS[row.region]}</span>
+				<span class="opt-meta">{islandsText(row.count)}</span>
+			{:else}
+				<span class="opt-name">{m.bartering_search_all()}</span>
+			{/if}
+		{/snippet}
+	</SearchCombo>
 
 	<!-- Map -->
 	<div class="map-shell" class:detached={isDetached} bind:clientHeight={mapBoxH}>
@@ -714,52 +642,7 @@
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--outline-hud);
 	}
-	/* Island search */
-	.search-row {
-		position: relative;
-		flex: none;
-		z-index: 30;
-	}
-	.search-input {
-		width: 100%;
-		padding: 4px 8px;
-		background: hsl(var(--input));
-		color: hsl(var(--foreground));
-		border: 1px solid var(--input-border);
-		border-radius: 4px;
-		font-size: var(--fs-body); line-height: var(--lh-body);
-	}
-	.search-input:focus-visible {
-		outline: 2px solid hsl(var(--primary));
-		outline-offset: 1px;
-	}
-	.search-list {
-		position: absolute;
-		top: 100%;
-		left: 0;
-		right: 0;
-		margin-top: 2px;
-		max-height: 240px;
-		overflow-y: auto;
-	}
-	.search-opt {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		width: 100%;
-		min-width: 0;
-		padding: 4px 8px;
-		background: none;
-		border: 0;
-		text-align: left;
-		color: var(--on-surface);
-		cursor: pointer;
-		font-size: var(--fs-body); line-height: var(--lh-body);
-	}
-	.search-opt.active {
-		background: var(--gold-selected);
-		box-shadow: inset 3px 0 var(--gold-ink);
-	}
+	/* Island search rows */
 	.opt-name {
 		flex: 1 1 auto;
 		min-width: 0;
@@ -776,11 +659,6 @@
 		text-align: right;
 		font-size: var(--fs-meta); line-height: var(--lh-meta);
 		color: var(--ink-muted);
-	}
-	.search-none {
-		padding: 6px 8px;
-		font-size: var(--fs-meta); line-height: var(--lh-meta);
-		color: var(--ink-faint);
 	}
 
 	/* Map */
@@ -1171,8 +1049,6 @@
 	.timer-strip .play-btn:focus-visible { outline-color: var(--gold-heading); }
 	.timer-strip :global(.btn-ghost:not(:disabled)) { color: var(--gold-heading); }
 	.routes-view .timer-strip.gold-header :global(.btn-ghost:hover:not(:disabled)) { background: #ffffff20; color: var(--gold-heading); }
-	.search-input, .search-list { border-color: var(--gold-line); }
-	.search-input:focus-visible { outline-color: var(--gold-ink); }
 	.route-plan-panel { box-shadow: inset 0 0 0 1px var(--gold-line), var(--shadow-float); }
 	.refill-btn, .refill-preset { color: var(--gold-ink); box-shadow: inset 0 0 0 1px var(--gold-line); }
 	.refill-btn:hover, .refill-preset:hover, .row-step:hover:not(:disabled) { background: var(--gold-selected); }

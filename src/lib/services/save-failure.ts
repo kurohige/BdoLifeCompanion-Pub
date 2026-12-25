@@ -187,6 +187,8 @@ export function pendingSaveLabel(key: string): string {
 		case "bartering:barter log": return m.recovered_label_barter_log();
 		case "bartering-routes:route log": return m.recovered_label_route_log();
 		case "crafting-log": return m.recovered_label_crafting_log();
+		case "fishing-sessions": return m.recovered_label_fishing_sessions();
+		case "gathering-sessions": return m.recovered_label_gathering_sessions();
 		case "grinding-log": return m.recovered_label_grinding_log();
 		case "hunting-log": return m.recovered_label_hunting_log();
 		case "treasure-progress": return m.recovered_label_treasure_progress();

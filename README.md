@@ -28,17 +28,21 @@
 
 <p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
-## What's new in v2.11.1
+## What's new in v2.12.0
 
-The app now tells you when a new version is out, and you can turn that off in Settings. This release also has five fixes. Click-through mode uses far less processor time, the window opens at the right size on first start, very short sessions no longer show an inflated silver per hour, and the map of a saved Bartering route fits the window. [Read the full changelog](CHANGELOG.md#v2111--2026-12-25).
+- **Search the whole app** with `Ctrl+K`: recipes, items, fish, spots, islands and your notes.
+- **Compare two sessions** side by side in the Dashboard.
+- **Repeat a reminder** every day or every week.
+- **Record Fishing and Gathering sessions**, and see a fish's best zones in its item panel.
+- **Share with Discord, if you want to.** Copy a picture of a recipe or session, send it to your own channel, or get boss and timer alerts there.
 
-v2.11.0 added workshop checks, substitutes that cover a full batch and Scratchpad reminders in Spanish. It also corrected 53 furniture recipes and updated loot in 15 grinding zones.
+Searching for one meat, fish or flour now also finds the recipes that accept any of them. [Read the full changelog](CHANGELOG.md#v2120--2026-12-25).
+
+**Discord is optional and off by default.** You can keep using the app without a Discord account. The [user guide](USER-GUIDE.md#discord-optional) explains what is sent and when.
 
 ## What's next
 
-I’m working on optional Discord integration, starting with personal notifications. I’m testing the early builds locally, so none of it is in this release. Later, I’d like to add a community bot. I’m also planning session comparisons, recurring reminders and a way to search across the app.
-
-**v2.11.1 has no Discord integration.** You can keep using it without a Discord account. [Tell me which alerts or other features would help you most](https://github.com/kurohige/BdoLifeCompanion-Pub/issues).
+I'd like to add a community bot for Discord later. [Tell me which features would help you most](https://github.com/kurohige/BdoLifeCompanion-Pub/issues).
 
 <p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
@@ -109,7 +113,7 @@ Select **Settings → Game → Market Region**, then click **Refresh prices**. I
 
 ### Fishing
 
-Search by fish or select a zone on the map. A fish's share within a catch group differs from its chance per cast. For example, a fish that makes up 10% of a group you catch on 20% of casts has a 2% chance per cast. A missing rate means the chance is unknown.
+Search by fish or select a zone on the map. A fish's share within a catch group differs from its chance per cast. For example, a fish that makes up 10% of a group you catch on 20% of casts has a 2% chance per cast. A missing rate means the chance is unknown. Record your own catches under **Session**.
 
 ### Grinding
 
@@ -142,6 +146,8 @@ Search by fish or select a zone on the map. A fish's share within a catch group 
 ### Dashboard
 
 - **Activity Dashboard** — Totals first, then what earns the most, your latest sessions, a silver chart and your top items. Covers Grinding, Hunting, Crafting and Bartering; filter by activity and by Today, 7 days, 30 days or All time.
+- **Compare** — Put two Grinding, Hunting or Bartering sessions side by side, in total or per hour.
+- **Gathering sessions** — Record what you gathered, with or without the timer.
 
 ### Timers & Alerts
 
@@ -150,7 +156,12 @@ Search by fish or select a zone on the map. A fish's share within a catch group 
 
 ### Scratchpad
 
-- **Notes, checklists and reminders** in their own always-on-top window. `Ctrl+N` opens it inside the app and `Ctrl+Alt+N` brings it forward from any program. Try `/remind in 20m feed the horse` or `/remind mañana a las 9:00 revisar nodos`.
+- **Notes, checklists and reminders** in their own always-on-top window. `Ctrl+N` opens it inside the app and `Ctrl+Alt+N` brings it forward from any program. Try `/remind in 20m feed the horse` or `/remind mañana a las 9:00 revisar nodos`. A reminder can repeat every day or every week.
+
+### Discord (optional)
+
+- **Pictures** — Copy or save a picture of a recipe or session, or send it to a channel you connected.
+- **Personal alerts** — Boss warnings, reminders and timer ends in a private channel. All off until you turn them on.
 
 </details>
 
@@ -208,6 +219,8 @@ BDO Life Companion runs in its own window. It works within these limits.
 - **It explains itself first.** A notice explains these limits the first time, and you must accept it before the reader can start.
 
 Your logs, notes and settings are stored locally. **Refresh prices** requests item prices from the Central Market for your selected region. When the app starts, at most once a day, it asks GitHub for the latest version number. That request contains none of your app data, and you can turn it off under **Settings → Notifications → Check for updates**.
+
+If you connect Discord, the app sends only the pictures you confirm and the alerts you turned on, straight to the channel you picked. It never sees your Discord password and can't read your messages. Anyone who can read that channel can see what is posted there.
 
 ---
 

@@ -41,6 +41,11 @@ import { discardPendingSaves, pendingSaveKeys, registerPendingSave } from "./pen
 import * as marketPrices from "$lib/stores/market-prices";
 import { inventoryStore, setInventoryQuantity } from "$lib/stores/inventory";
 import { craftingLogStore, addCraftingSession } from "$lib/stores/crafting-log";
+import {
+	craftingSessionStore, startCraftingSession, startRecipeCraftingSession,
+	stopCraftingSession, stoppedRecipeCraftingSessionStore,
+} from "$lib/stores/crafting-session";
+import { cleanupManualSessions, fishingSessionStore, gatheringSessionStore } from "$lib/stores/manual-sessions";
 import { plannerPlansStore, activePlanIdStore } from "$lib/stores/planner";
 import { shipProgressStore, shipIngredientsStore, updateShipIngredient } from "$lib/stores/bartering";
 import { barterMapLayoutStore } from "$lib/stores/bartering-routes";
@@ -49,6 +54,7 @@ import { settingsStore, updateSetting, initSettings } from "$lib/stores/settings
 import { DEFAULT_SETTINGS } from "./persistence";
 import { blockSaves, allowSaves, savesBlocked } from "./load-guard";
 import type { Note } from "$lib/models/notes";
+import { trackSessionPicture } from "./session-picture-invalidation";
 
 const rust = readFileSync(new URL("../../../src-tauri/src/lib.rs", import.meta.url), "utf8");
 const dataFiles = readFileSync(new URL("../../../src-tauri/src/data_file.rs", import.meta.url), "utf8");
@@ -76,6 +82,8 @@ let failing: Set<string>;
 const FILES: Record<string, string> = {
 	save_inventory: "inventory.csv",
 	save_crafting_log: "crafting_log.json",
+	save_fishing_sessions: "fishing_sessions.json",
+	save_gathering_sessions: "gathering_sessions.json",
 	save_planner: "planner.json",
 	save_ship_progress: "ship_progress.json",
 	save_market_prices: "market_prices.json",
@@ -140,12 +148,47 @@ beforeEach(async () => {
 	emitted.length = 0;
 });
 afterEach(() => {
+	cleanupManualSessions();
 	discardPendingSaves();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
 });
 
 describe("Clear All Data", () => {
+	it("keeps a locked activity's draft and clears deleted activities and crafting timers", async () => {
+		fishingSessionStore.resetAfterClear();
+		gatheringSessionStore.resetAfterClear();
+		await fishingSessionStore.init();
+		await gatheringSessionStore.init();
+		fishingSessionStore.start();
+		gatheringSessionStore.start(false);
+		startRecipeCraftingSession({ category: "cooking", recipeId: "beer" });
+		stopCraftingSession();
+		startCraftingSession("cooking");
+		expect(get(stoppedRecipeCraftingSessionStore)).not.toBeNull();
+		locked.add("fishing_sessions.json");
+		const closeFish = vi.fn();
+		const closeGather = vi.fn();
+		const detachFish = trackSessionPicture({ kind: "fishing", entryId: "f" }, closeFish);
+		const detachGather = trackSessionPicture({ kind: "gathering", entryId: "g" }, closeGather);
+		try {
+			await clearAllData(false);
+			expect(get(fishingSessionStore).draft?.state).toBe("running");
+			expect(get(gatheringSessionStore).draft).toBeNull();
+			expect(get(craftingSessionStore)).toBeNull();
+			expect(get(stoppedRecipeCraftingSessionStore)).toBeNull();
+			expect(disk.has("fishing_sessions.json")).toBe(true);
+			expect(disk.has("gathering_sessions.json")).toBe(false);
+			expect(closeFish).not.toHaveBeenCalled();
+			expect(closeGather).toHaveBeenCalledOnce();
+			expect(toast()).toContain("Fishing sessions");
+		} finally {
+			detachFish();
+			detachGather();
+			fishingSessionStore.resetAfterClear();
+		}
+	});
+
 	it("success: resets everything on the list, keeps notes and settings, says nothing", async () => {
 		await clearAllData(false);
 		expect(get(inventoryStore).size).toBe(0);
@@ -260,6 +303,7 @@ describe("Clear All Data", () => {
 	it.each(["en", "es"])("the confirmation names the barter route in progress (%s)", (lang) => {
 		const all = JSON.parse(readFileSync(new URL(`../../../messages/${lang}.json`, import.meta.url), "utf8"));
 		expect(all.settings_data_clear_confirm).toContain(lang === "en" ? "current route" : "ruta actual");
+		expect(all.settings_data_clear_confirm).toContain(lang === "en" ? "saved picture channels" : "canales de imágenes guardados");
 	});
 
 	it("lists the same files as Rust", () => {

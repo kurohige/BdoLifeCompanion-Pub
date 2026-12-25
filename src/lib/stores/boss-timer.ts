@@ -41,6 +41,7 @@ let tickInterval: ReturnType<typeof setInterval> | null = null;
 /** Start the 1-second tick interval for boss countdown updates */
 export function startBossTimer(): void {
 	if (tickInterval) return;
+	tickStore.set(Date.now());
 	tickInterval = setInterval(() => {
 		try {
 			tickStore.set(Date.now());

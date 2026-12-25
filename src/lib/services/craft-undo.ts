@@ -10,12 +10,16 @@
 
 import { get } from "svelte/store";
 import type { Recipe } from "$lib/models/recipe";
+import { isAdditionalOutputs, type CraftExtras, type RecipeClock } from "$lib/models/session-sharing";
 import { planRecipeConsumption } from "$lib/services/ingredient-allocation";
 import { inventoryKey } from "$lib/services/inventory-keys";
 import { clampSavedInt } from "$lib/utils/quantity";
 import { inventoryStore, updateInventory } from "$lib/stores/inventory";
 import { addCraftingSession, craftingLogStore, deleteCraftingSession } from "$lib/stores/crafting-log";
-import { craftingSessionStore, recordCraftInSession, reverseCraftInSession } from "$lib/stores/crafting-session";
+import {
+	craftingSessionStore, linkStoppedRecipeCraft, markCraftingSessionMixed, recordCraftInSession,
+	reverseCraftInSession, stopCraftingSession, stoppedRecipeCraftingSessionStore,
+} from "$lib/stores/crafting-session";
 
 export interface UndoHandle {
 	/** The log row this craft wrote. */
@@ -34,7 +38,7 @@ export interface UndoHandle {
 	liveSessionId: string | null;
 }
 
-export interface LogCraftInput {
+export interface LogCraftInput extends CraftExtras {
 	recipe: Recipe;
 	category: string;
 	mastery: number;
@@ -45,10 +49,44 @@ export interface LogCraftInput {
 	silver?: number;
 }
 
+export interface LogCraftOptions {
+	conflict?: "finish-first" | "log-separately";
+	stoppedTimerId?: string;
+}
+
+type CraftIdentity = Pick<LogCraftInput, "recipe" | "category">;
+
+function isTimedRecipe(clock: RecipeClock, craft: CraftIdentity): boolean {
+	return clock.category === craft.category && clock.recipeId === craft.recipe.id;
+}
+
+/** A different recipe must get an explicit decision before its stock or log changes. */
+export function getCraftLogConflict(craft: CraftIdentity): RecipeClock | null {
+	const clock = get(craftingSessionStore)?.recipeClock;
+	return clock && !isTimedRecipe(clock, craft) ? clock : null;
+}
+
 /** Log a craft exactly as the logger always did, and return what an undo needs. */
-export function logCraft(input: LogCraftInput): UndoHandle {
-	const { recipe, crafted, yielded } = input;
+export function logCraft(input: LogCraftInput, options: LogCraftOptions = {}): UndoHandle {
+	const { recipe, crafted, yielded, additionalOutputs } = input;
+	if (additionalOutputs !== undefined && !isAdditionalOutputs(additionalOutputs)) {
+		throw new TypeError("Invalid crafting outputs");
+	}
+	const stopped = options.stoppedTimerId === undefined ? null : get(stoppedRecipeCraftingSessionStore);
+	if (options.stoppedTimerId !== undefined
+		&& (!stopped || stopped.clock.timerId !== options.stoppedTimerId || !isTimedRecipe(stopped.clock, input))) {
+		throw new TypeError("Craft does not match the stopped timer");
+	}
+	const conflict = getCraftLogConflict(input);
+	if (conflict && options.conflict !== "finish-first" && options.conflict !== "log-separately") {
+		throw new TypeError("Choose how to handle the active recipe timer first");
+	}
 	const plan = planRecipeConsumption(recipe, crafted, get(inventoryStore));
+	if (conflict && options.conflict === "finish-first") stopCraftingSession();
+	const live = get(craftingSessionStore);
+	const activeClock = live?.recipeClock;
+	const matchingClock = activeClock && isTimedRecipe(activeClock, input) ? activeClock : null;
+	const timerId = stopped?.clock.timerId ?? matchingClock?.timerId;
 	const logId = addCraftingSession(
 		recipe.id,
 		recipe.name,
@@ -58,6 +96,7 @@ export function logCraft(input: LogCraftInput): UndoHandle {
 		yielded,
 		input.canCraft,
 		input.silver,
+		{ additionalOutputs, timing: timerId ? { timerId } : undefined },
 	);
 
 	const productKey = inventoryKey(recipe.name);
@@ -80,8 +119,10 @@ export function logCraft(input: LogCraftInput): UndoHandle {
 		return inv;
 	});
 
-	const live = get(craftingSessionStore);
-	recordCraftInSession(crafted, yielded);
+	const member = { logId, yielded: clampSavedInt(yielded) };
+	if (stopped) linkStoppedRecipeCraft(stopped.clock.timerId, member);
+	if (conflict && options.conflict === "log-separately") markCraftingSessionMixed(conflict.timerId);
+	recordCraftInSession(crafted, yielded, matchingClock ? member : undefined);
 
 	return {
 		logId,

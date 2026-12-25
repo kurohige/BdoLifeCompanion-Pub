@@ -8,6 +8,7 @@
 		barterLogsRangeStore,
 		type BarterLogsRange,
 	} from "$lib/stores";
+	import { openPicture } from "$lib/stores/picture-request";
 	import { silverPerHour } from "$lib/services/dashboard-data";
 	import { routeLogSummary } from "$lib/services/log-filters";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
@@ -88,6 +89,10 @@
 			<Button variant="ghost" size="sm" onclick={() => (openId = null)}>{m.bartering_logs_back()}</Button>
 			<span class="detail-title">{autoTitle(openLog)}</span>
 			<span class="detail-when font-mono">{logDateLabel(openLog)} · {logTime(openLog)}</span>
+			{#if openLog.id?.trim() && (!openLog.legacy || openLog.totalQty > 0 || openLog.totalSilver > 0)}
+				{@const entryId = openLog.id}
+				<Button size="sm" onclick={() => openPicture({ kind: "barter", entryId })}>{m.recap_share()}</Button>
+			{/if}
 			<button
 				type="button"
 				class="delete-btn"

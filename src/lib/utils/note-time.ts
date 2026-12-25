@@ -10,11 +10,15 @@
  * - A clock needs a colon or am/pm: "at 6" is not a time ("at 6 stacks").
  * - "tomorrow" needs a clock; it never guesses an hour.
  * - A clock already past today means the next one (tomorrow), never the past.
+ * - "every day" and "every thursday" need a clock too; they set a repeat.
  * - English and Spanish time phrases share the same `/remind` command.
  *
  * Pure and clock-injected (`now`) so the tests do not depend on the hour they
  * run at. Everything is local time, like the chip that displays it.
  */
+
+import type { NoteRepeat } from "$lib/models/notes";
+import { nextWeekdayClock } from "./note-repeat";
 
 const MINUTE = 60_000;
 
@@ -54,7 +58,15 @@ const CLOCK = `(?:\\d{1,2}:\\d{2}(?:\\s*[ap]m)?|\\d{1,2}\\s*[ap]m)`;
 /** "at 18:30", "today 18:30", "today at 6pm", "tomorrow 9:00", "tomorrow at 9am". */
 const ABSOLUTE = `(?:(?:today|tomorrow)(?:\\s+at)?|at)\\s+${CLOCK}`;
 const SPANISH_ABSOLUTE = `(?:(?:hoy|mañana)(?:\\s+a\\s+las?)?|a\\s+las?)\\s+${CLOCK}`;
-const PHRASE = `(?:${RELATIVE}|${SPANISH_RELATIVE}|${ABSOLUTE}|${SPANISH_ABSOLUTE})`;
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const SPANISH_WEEKDAYS = ["domingos?", "lunes", "martes", "mi[ée]rcoles", "jueves", "viernes", "s[áa]bados?"];
+/** "every day", "daily", "every thursday" and "cada día", "todos los jueves". */
+const EVERY = `(?:daily|every\\s+(?:day|${WEEKDAYS.join("|")}))`;
+const SPANISH_EVERY = `(?:(?:cada|todos\\s+los)\\s+(?:d[íi]as?|${SPANISH_WEEKDAYS.join("|")}))`;
+/** The clock may come after or before: "every day at 18:30", "at 18:30 every day". */
+const RECURRING = `(?:${EVERY}(?:\\s+at)?\\s+${CLOCK}|at\\s+${CLOCK}\\s+${EVERY})`;
+const SPANISH_RECURRING = `(?:${SPANISH_EVERY}(?:\\s+a\\s+las?)?\\s+${CLOCK}|a\\s+las?\\s+${CLOCK}\\s+${SPANISH_EVERY})`;
+const PHRASE = `(?:${RECURRING}|${SPANISH_RECURRING}|${RELATIVE}|${SPANISH_RELATIVE}|${ABSOLUTE}|${SPANISH_ABSOLUTE})`;
 
 const AT_START = new RegExp(`^(${PHRASE})(?:\\s+|$)`, "i");
 const AT_END = new RegExp(`(?:^|\\s+)(${PHRASE})$`, "i");
@@ -67,6 +79,8 @@ export interface ParsedWhen {
 	when: number;
 	/** The text with the time phrase removed (may be empty). */
 	rest: string;
+	/** Set for "every day ..." and "every thursday ...". */
+	repeat?: NoteRepeat;
 	/** The phrase as typed, for a title when nothing else is left. */
 	phrase: string;
 }
@@ -105,6 +119,22 @@ function absoluteMs(phrase: string, now: number): number | null {
 	return resolveReminderClock(clock.h, clock.min, now, /^(?:tomorrow|mañana)\s/i.test(phrase));
 }
 
+const EVERY_IN = new RegExp(`(?:${EVERY}|${SPANISH_EVERY})`, "i");
+const CLOCK_IN = new RegExp(CLOCK, "i");
+
+/** The first occurrence of "every day at 18:30"; null when the phrase does not repeat or its clock is no time. */
+function recurring(phrase: string, now: number): { when: number | null; repeat: NoteRepeat } | null {
+	const every = phrase.match(EVERY_IN)?.[0];
+	if (!every) return null;
+	const clock = clockOf(phrase.match(CLOCK_IN)?.[0] ?? "");
+	const day = every.split(/\s+/).at(-1)!;
+	const weekday = [WEEKDAYS, SPANISH_WEEKDAYS]
+		.map((names) => names.findIndex((name) => new RegExp(`^${name}$`, "i").test(day)))
+		.find((i) => i >= 0);
+	if (weekday === undefined) return { when: clock && resolveReminderClock(clock.h, clock.min, now), repeat: "daily" };
+	return { when: clock && nextWeekdayClock(weekday, clock.h, clock.min, now), repeat: "weekly" };
+}
+
 /** Resolve a local clock to its next occurrence, or explicitly to tomorrow. */
 export function resolveReminderClock(hour: number, minute: number, now: number, tomorrow = false): number {
 	const at = new Date(now);
@@ -130,13 +160,14 @@ export function parseWhen(text: string, now: number = Date.now()): ParsedWhen | 
 		const m = trimmed.match(re);
 		if (!m) continue;
 		const phrase = m[1];
-		const when = /^(?:in|en)\s/i.test(phrase) ? (() => {
+		const every = recurring(phrase, now);
+		const when = every ? every.when : /^(?:in|en)\s/i.test(phrase) ? (() => {
 			const ms = relativeMs(phrase);
 			return ms == null ? null : now + ms;
 		})() : absoluteMs(phrase, now);
 		if (when == null) continue;
 		const rest = (re === AT_START ? trimmed.slice(m[0].length) : trimmed.slice(0, m.index)).trim();
-		return { when, rest, phrase: phrase.trim() };
+		return { when, rest, phrase: phrase.trim(), ...(every && { repeat: every.repeat }) };
 	}
 	return null;
 }

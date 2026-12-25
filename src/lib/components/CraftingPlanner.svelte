@@ -30,10 +30,10 @@
 	import { getHeldQuantity, inventoryKey } from "$lib/services/inventory-keys";
 	import { findRecipeById, sameNameDifferences } from "$lib/services/recipe-index";
 	import { holdOrder } from "$lib/services/held-order";
-	import { goalListKey, goalListTyped, rankGoalRecipes, type GoalListState } from "$lib/services/goal-search";
+	import { rankGoalRecipes } from "$lib/services/goal-search";
 	import { itemPanelStore, openItemPanel, ensureItemIndex } from "$lib/stores/item-info";
 	import ItemIcon from "./ItemIcon.svelte";
-	import { Button, SubTabs, QuantityInput } from "$lib/components/ui";
+	import { Button, SearchCombo, SubTabs, QuantityInput } from "$lib/components/ui";
 	import { createArmConfirm } from "$lib/utils/arm-confirm";
 	import { formatQuantity, formatSignedQuantity } from "$lib/utils/quantity-format";
 	import { getCurrentLocale } from "$lib/i18n/locale.svelte";
@@ -69,10 +69,7 @@
 	const categoryIcon = categoryIconPath;
 
 	// ── Local UI State (truly per-render — not worth persisting across tabs) ──
-	let showRecipeDropdown = $state(false);
 	let creatingPlan = $state(false);
-	let recipeHighlightIndex = $state(0);
-	let recipeDropdownEl: HTMLDivElement | null = $state(null);
 
 	// ── Derived expansion set for the active plan ──
 	const expandedNodes = $derived(
@@ -100,43 +97,9 @@
 			? rankGoalRecipes($allRecipesStore, $plannerRecipeSearchStore, goalNameOf, 15)
 			: [],
 	);
-	const goalListVisible = $derived(showRecipeDropdown && filteredGoalRecipes.length > 0);
 
 	// Two recipes for one item have one name: the row says which ingredient each one uses.
 	const sameName = $derived(sameNameDifferences($allRecipesStore.filter((r) => r.category !== "furniture").map((r) => r.recipe)));
-
-	// Keep the keyboard highlight in bounds + scroll into view
-	$effect(() => {
-		const len = filteredGoalRecipes.length;
-		if (recipeHighlightIndex >= len) recipeHighlightIndex = 0;
-	});
-
-	$effect(() => {
-		const idx = recipeHighlightIndex;
-		const dropdown = recipeDropdownEl;
-		if (!goalListVisible || !dropdown) return;
-		const frame = requestAnimationFrame(() => {
-			const el = dropdown.querySelector(`[data-idx="${idx}"]`);
-			el?.scrollIntoView({ block: "nearest" });
-		});
-		return () => cancelAnimationFrame(frame);
-	});
-
-	// Rows take the highlight on mousemove, not mouseenter: a list that changes under a resting mouse fires
-	// mouseenter, and Enter would then pick the row under the mouse.
-	function setGoalList(s: GoalListState) {
-		showRecipeDropdown = s.open;
-		recipeHighlightIndex = s.index;
-	}
-
-	function handleGoalSearchKeyDown(e: KeyboardEvent) {
-		const hit = goalListKey({ open: showRecipeDropdown, index: recipeHighlightIndex }, e.key, filteredGoalRecipes.length, e);
-		if (!hit) return;
-		e.preventDefault();
-		setGoalList(hit.state);
-		const match = hit.pick === undefined ? undefined : filteredGoalRecipes[hit.pick];
-		if (match) handleSelectGoal(match.recipe, match.category);
-	}
 
 	// ── Tree flattening for rendering ──
 	interface TreeRow {
@@ -231,7 +194,6 @@
 	function handleSelectGoal(recipe: Recipe, category: RecipeCategory) {
 		createPlan(recipe.id, recipe.name, category, 1);
 		plannerRecipeSearchStore.set("");
-		showRecipeDropdown = false;
 		creatingPlan = false;
 	}
 
@@ -243,7 +205,6 @@
 	function handleCancelNew() {
 		creatingPlan = false;
 		plannerRecipeSearchStore.set("");
-		showRecipeDropdown = false;
 	}
 
 	// ── Delete: inline arm-to-confirm (same behaviour as Loot Logs) ──
@@ -433,70 +394,42 @@
 
 	<!-- ═══ New Plan: Recipe Search ═══ -->
 	{#if creatingPlan}
-		<div class="relative" onfocusout={(e) => {
-			if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) showRecipeDropdown = false;
-		}}>
+		<div>
 			<label for="goal-search" class="text-fs-meta font-bold text-muted-foreground">
 				{m.crafting_planner_search_label()}
 			</label>
-			<input
+			<SearchCombo
 				id="goal-search"
-				type="text"
 				bind:value={$plannerRecipeSearchStore}
-				onfocus={() => (showRecipeDropdown = true)}
-				oninput={() => setGoalList(goalListTyped())}
-				onkeydown={handleGoalSearchKeyDown}
-				data-app-search
+				rows={filteredGoalRecipes}
+				keyOf={(hit) => hit.recipe.id}
+				onPick={(hit) => handleSelectGoal(hit.recipe, hit.category)}
 				placeholder={m.crafting_planner_search_placeholder()}
-				role="combobox"
-				aria-expanded={goalListVisible}
-				aria-autocomplete="list"
-				aria-controls={goalListVisible ? "goal-search-listbox" : undefined}
-				aria-activedescendant={goalListVisible ? `goal-match-${recipeHighlightIndex}` : undefined}
-				class="w-full bg-input text-foreground border border-border rounded px-2 py-1 text-fs-body focus:outline-hidden focus:ring-1 focus:ring-primary"
-			/>
-
-			{#if goalListVisible}
-				<div
-					bind:this={recipeDropdownEl}
-					id="goal-search-listbox"
-					role="listbox"
-					tabindex="-1"
-					class="absolute z-50 w-full mt-1 paper-dropdown rounded max-h-[200px] overflow-auto"
-				>
-					{#each filteredGoalRecipes as { recipe, category, via }, i (recipe.id)}
-						{@const uses = via ?? sameName.get(recipe.id) ?? null}
-						<button
-							type="button"
-							id="goal-match-{i}"
-							role="option"
-							tabindex="-1"
-							aria-selected={i === recipeHighlightIndex}
-							data-idx={i}
-							onmousedown={(e) => { if (e.button === 0) e.preventDefault(); }}
-							onclick={() => handleSelectGoal(recipe, category)}
-							onmousemove={() => (recipeHighlightIndex = i)}
-							class="w-full flex items-center gap-2 px-2 py-1.5 text-left transition-colors border-b border-border last:border-b-0 {i === recipeHighlightIndex ? 'bg-primary/20 text-foreground' : 'hover:bg-secondary'}"
-						>
-							<div
-								class="w-7 h-7 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center"
-							>
-								<ItemIcon name={recipe.name} fallback={recipe.image} />
-							</div>
-							<span class="flex-1 min-w-0 flex flex-col">
-								<span class="text-fs-body truncate">{recipe.name}</span>
-								{#if uses !== null}
-									<span class="goal-uses truncate">{m.crafting_match_uses({ name: uses })}</span>
-								{/if}
-							</span>
-							<span class="cat-label text-fs-meta text-muted-foreground">
-								<img src={categoryIcon(category)} alt="" class="cat-icon" />
-								<span class="cat-name">{categoryName(category)}</span>
-							</span>
-						</button>
-					{/each}
-				</div>
-			{/if}
+				--combo-list-height="200px"
+				--combo-row-pad="6px"
+				--combo-row-gap="8px"
+				--combo-divider="1px solid var(--divider)"
+				--combo-focus-offset="-2px"
+			>
+				{#snippet row({ recipe, category, via })}
+					{@const uses = via ?? sameName.get(recipe.id) ?? null}
+					<div
+						class="w-7 h-7 border border-muted rounded overflow-hidden bg-secondary shrink-0 flex items-center justify-center"
+					>
+						<ItemIcon name={recipe.name} fallback={recipe.image} />
+					</div>
+					<span class="flex-1 min-w-0 flex flex-col">
+						<span class="text-fs-body truncate">{recipe.name}</span>
+						{#if uses !== null}
+							<span class="goal-uses truncate">{m.crafting_match_uses({ name: uses })}</span>
+						{/if}
+					</span>
+					<span class="cat-label text-fs-meta text-muted-foreground">
+						<img src={categoryIcon(category)} alt="" class="cat-icon" />
+						<span class="cat-name">{categoryName(category)}</span>
+					</span>
+				{/snippet}
+			</SearchCombo>
 
 			{#if $plannerRecipeSearchStore.trim().length >= 2 && filteredGoalRecipes.length === 0}
 				<p class="text-fs-meta text-muted-foreground mt-1">{m.crafting_planner_no_results()}</p>

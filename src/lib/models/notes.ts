@@ -18,6 +18,8 @@ export type NoteId = string;
 export type NoteCategoryKey = string;
 export type StickyColor = "amber" | "violet" | "cyan" | "rose" | "lime" | "slate";
 export type NoteType = "text" | "todo" | "reminder";
+/** How often a reminder comes back (docs/RECURRING_REMINDERS_DESIGN.md). */
+export type NoteRepeat = "daily" | "weekly";
 
 export interface NoteCategory {
 	key: NoteCategoryKey;
@@ -47,6 +49,8 @@ interface NoteBase {
 	items?: TodoItem[];
 	when?: number | null;
 	fired?: boolean;
+	/** Absent = the reminder rings once. The weekday of a weekly one is the weekday of `when`. */
+	repeat?: NoteRepeat;
 }
 
 export interface TextNote extends NoteBase {

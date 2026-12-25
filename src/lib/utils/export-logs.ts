@@ -6,7 +6,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeTextFile } from "@tauri-apps/plugin-fs";
 import { get } from "svelte/store";
 import { grindingLogStore } from "$lib/stores/grinding";
-import { craftingLogStore } from "$lib/stores/crafting-log";
+import { craftingLogStore, type CraftingSession } from "$lib/stores/crafting-log";
 import { huntingLogStore } from "$lib/stores/hunting";
 
 function formatDuration(seconds: number): string {
@@ -63,6 +63,13 @@ function craftingLogToCsv(): string {
 	return [headers.join(","), ...rows].join("\n");
 }
 
+function craftingLogToJson(sessions: CraftingSession[]): string {
+	const rows = sessions.map(({ id, timestamp, recipeId, recipeName, category, mastery, crafted, yielded, canCraft, silverEarned }) => ({
+		id, timestamp, recipeId, recipeName, category, mastery, crafted, yielded, canCraft, silverEarned,
+	}));
+	return JSON.stringify(rows, null, 2);
+}
+
 // ── Hunting Log Export ──
 
 function huntingLogToCsv(): string {
@@ -102,7 +109,7 @@ export async function exportLog(logType: LogType, format: ExportFormat): Promise
 	} else if (logType === "crafting") {
 		const sessions = get(craftingLogStore);
 		count = sessions.length;
-		content = format === "csv" ? craftingLogToCsv() : JSON.stringify(sessions, null, 2);
+		content = format === "csv" ? craftingLogToCsv() : craftingLogToJson(sessions);
 	} else {
 		const sessions = get(huntingLogStore);
 		count = sessions.length;

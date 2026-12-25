@@ -21,6 +21,7 @@ import type {
 	Note,
 	NoteCategory,
 	NoteCategoryKey,
+	NoteRepeat,
 	NotesData,
 	StickyColor,
 	ReminderNote,
@@ -34,6 +35,7 @@ import {
 } from "$lib/models/notes";
 import { STICKY_COLOR_KEYS, nextStickyColor } from "$lib/utils/sticky-colors";
 import { newId } from "$lib/utils/note-parser";
+import { occurrencesAround, repeatOf, repeatStep } from "$lib/utils/note-repeat";
 import { mergeDraft, mergeNotes, rehomeNotes, sameNotes, type NotesSnapshot } from "$lib/services/notes-merge";
 import { registerPendingSave, clearPendingSave } from "$lib/services/pending-saves";
 import { blockSaves, allowSaves, savesBlocked } from "$lib/services/load-guard";
@@ -699,9 +701,9 @@ export function addReminderSection(noteId: string): void {
 	updateNote(noteId, { when: null, fired: false } as Partial<Note>);
 }
 
-/** Take the reminder away — the latch goes with it. */
+/** Take the reminder away — the latch and the repeat go with it. */
 export function removeReminderSection(noteId: string): void {
-	updateNote(noteId, { when: undefined, fired: undefined } as Partial<Note>);
+	updateNote(noteId, { when: undefined, fired: undefined, repeat: undefined } as Partial<Note>);
 }
 
 /**
@@ -713,47 +715,71 @@ export function setNoteWhen(noteId: string, when: number | null): void {
 	updateNote(noteId, { when, fired: false } as Partial<Note>);
 }
 
+/**
+ * Make a reminder come back every day or week, or once only (null). A time
+ * already past moves to its next occurrence at once: turning repeat on must not
+ * ring for it.
+ */
+export function setNoteRepeat(noteId: string, repeat: NoteRepeat | null): void {
+	const when = get(notesStore).find((n) => n.id === noteId)?.when;
+	const patch: Partial<Note> = { repeat: repeat ?? undefined };
+	if (repeat && when != null && when <= Date.now()) {
+		patch.when = occurrencesAround(when, repeat, Date.now()).next;
+		patch.fired = false;
+	}
+	updateNote(noteId, patch);
+}
+
 // ─────────── reminder firing (tick loop) ───────────
 
 let reminderInterval: ReturnType<typeof setInterval> | null = null;
-let reminderFireCallback: ((r: ReminderNote) => void) | null = null;
+type ReminderFireCallback = (note: ReminderNote, observedMs: number, startup: boolean) => void;
+let reminderFireCallback: ReminderFireCallback | null = null;
 
 /**
  * Register the callback that fires when a reminder's `when` time arrives.
  * Caller (page-level) wires this to toast + sound. We expose a callback rather
  * than importing toast/audio here to keep the store layer free of UI deps.
  */
-export function setReminderFireCallback(cb: (r: ReminderNote) => void): void {
+export function setReminderFireCallback(cb: ReminderFireCallback | null): void {
 	reminderFireCallback = cb;
 }
 
 export function startReminderTick(): void {
 	if (reminderInterval) return;
-	const tick = () => {
+	const tick = (startup: boolean) => {
 		const now = Date.now();
-		const fired: string[] = [];
+		const changed = new Map<string, Partial<Note>>();
 		const all = get(notesStore);
 		// Schema v2: fire on the FIELD, not on `type`. Guarding on
 		// `type === "reminder"` meant a reminder added to a text note never
 		// fired — silently, with nothing in the console.
 		for (const n of all) {
-			if (n.fired) continue;
 			if (n.when == null) continue;
 			if (n.when > now) continue;
-			fired.push(n.id);
-			reminderFireCallback?.(n as ReminderNote);
+			const repeat = repeatOf(n);
+			if (repeat) {
+				const step = repeatStep(n.when, n.fired === true, repeat, now);
+				if (!step) continue;
+				changed.set(n.id, { when: step.when, fired: step.kind === "ring" });
+				if (step.kind === "ring") reminderFireCallback?.({ ...n, when: step.when } as ReminderNote, now, startup);
+				continue;
+			}
+			if (n.fired) continue;
+			changed.set(n.id, { fired: true });
+			reminderFireCallback?.(n as ReminderNote, now, startup);
 		}
-		if (fired.length > 0) {
+		if (changed.size > 0) {
 			notesStore.update((ns) =>
-				ns.map((n) => (fired.includes(n.id) ? ({ ...n, fired: true } as Note) : n)),
+				ns.map((n) => (changed.has(n.id) ? ({ ...n, ...changed.get(n.id) } as Note) : n)),
 			);
 			scheduleSave();
 		}
 	};
 	// Run once immediately so reminders past-due at app start fire on the next
 	// frame, not 30s in.
-	tick();
-	reminderInterval = setInterval(tick, 30_000);
+	tick(true);
+	reminderInterval = setInterval(() => tick(false), 30_000);
 }
 
 export function stopReminderTick(): void {

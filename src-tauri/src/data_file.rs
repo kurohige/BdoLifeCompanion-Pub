@@ -16,23 +16,26 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::{fs, io};
 
 use serde::{de::DeserializeOwned, Serialize};
 use tauri::async_runtime::{spawn_blocking, Mutex};
 
-use crate::{atomic_write, ensure_app_data_dir, load_json_with_recovery};
+use crate::{atomic_write, ensure_app_data_dir, load_json_with_recovery, set_aside};
 
 pub(crate) struct DataFile {
     pub name: &'static str,
     /// What error texts and the notice about a recovered file call it.
     pub label: &'static str,
+    /// Async and FIFO so a waiter holds no thread and older saves run first.
+    turn: Mutex<FileTurn>,
+}
+
+struct FileTurn {
     /// Counts the writes of this run. Notes and settings use the count as the
     /// revision their change events carry; nothing persists it.
-    ///
-    /// The async lock on purpose: it lets waiters in strictly in the order they
-    /// came (the standard one does not, so an older save could land last), and
-    /// one that waits holds no thread.
-    turn: Mutex<u64>,
+    writes: u64,
+    guarded_save_allowed: bool,
 }
 
 macro_rules! data_files {
@@ -56,6 +59,8 @@ data_files! {
     NOTES = "notes.json", "notes";
     INVENTORY = "inventory.csv", "inventory";
     CRAFTING_LOG = "crafting_log.json", "crafting log";
+    FISHING_SESSIONS = "fishing_sessions.json", "fishing sessions";
+    GATHERING_SESSIONS = "gathering_sessions.json", "gathering sessions";
     GRINDING_LOG = "grinding_log.json", "grinding log";
     HUNTING_LOG = "hunting_log.json", "hunting log";
     PLANNER = "planner.json", "planner";
@@ -95,7 +100,10 @@ impl DataFile {
         Self {
             name,
             label,
-            turn: Mutex::const_new(0),
+            turn: Mutex::const_new(FileTurn {
+                writes: 0,
+                guarded_save_allowed: false,
+            }),
         }
     }
 
@@ -104,6 +112,13 @@ impl DataFile {
     pub(crate) async fn in_turn<T: Send + 'static>(
         &'static self,
         work: impl FnOnce(&mut u64) -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        self.with_turn(move |turn| work(&mut turn.writes)).await
+    }
+
+    async fn with_turn<T: Send + 'static>(
+        &'static self,
+        work: impl FnOnce(&mut FileTurn) -> Result<T, String> + Send + 'static,
     ) -> Result<T, String> {
         let mut writes = self.turn.lock().await;
         // The turn moves along and ends with the work, also when that panics.
@@ -133,6 +148,87 @@ impl DataFile {
         self.in_turn(move |_| self.write(&ensure_app_data_dir()?, &data)).await
     }
 
+    fn recovery_marker(&self, path: &Path) -> PathBuf {
+        path.with_file_name(format!("{}.recovery-pending", self.name))
+    }
+
+    fn recovery_pending(&self, marker: &Path) -> Result<bool, String> {
+        match fs::symlink_metadata(marker) {
+            Ok(_) => Ok(true),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+            Err(error) => Err(format!("Failed to check recovery for {}: {}", self.label, error)),
+        }
+    }
+
+    fn clear_recovery_marker(&self, marker: &Path) -> Result<(), String> {
+        match fs::remove_file(marker) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Failed to clear recovery for {}: {}", self.label, error)),
+        }
+    }
+
+    /// Load a history that may only be saved after a successful read or clear.
+    /// Keep a durable marker before archiving so a restart can tell an archived
+    /// history from a new profile, even after an interruption during recovery.
+    pub(crate) async fn load_guarded<T: DeserializeOwned + Default + Send + 'static>(
+        &'static self,
+        data_dir: impl FnOnce() -> Result<PathBuf, String> + Send + 'static,
+    ) -> Result<T, String> {
+        self.with_turn(move |turn| {
+            turn.guarded_save_allowed = false;
+            let path = data_dir()?.join(self.name);
+            let marker = self.recovery_marker(&path);
+            let data = match fs::read(&path) {
+                Ok(bytes) => match serde_json::from_slice(&bytes) {
+                    Ok(data) => {
+                        self.clear_recovery_marker(&marker)?;
+                        data
+                    }
+                    Err(error) => {
+                        let action = if self.recovery_pending(&marker)? {
+                            "the existing recovery is still pending"
+                        } else {
+                            atomic_write(&marker, "Recovery pending\n").map_err(|error| {
+                                format!("Failed to record recovery for {}: {}", self.label, error)
+                            })?;
+                            set_aside(&path, self.label)?;
+                            "the file was set aside"
+                        };
+                        return Err(format!(
+                            "Failed to parse {} at line {}, column {}; {}",
+                            self.label, error.line(), error.column(), action,
+                        ));
+                    }
+                },
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    if self.recovery_pending(&marker)? {
+                        return Err(format!("Restore or clear {} to finish recovery", self.label));
+                    }
+                    T::default()
+                }
+                Err(error) => return Err(format!("Failed to read {}: {}", self.label, error)),
+            };
+            turn.guarded_save_allowed = true;
+            Ok(data)
+        })
+        .await
+    }
+
+    pub(crate) async fn save_guarded<T: Serialize + Send + 'static>(
+        &'static self,
+        data_dir: impl FnOnce() -> Result<PathBuf, String> + Send + 'static,
+        data: T,
+    ) -> Result<(), String> {
+        self.with_turn(move |turn| {
+            if !turn.guarded_save_allowed {
+                return Err(format!("Cannot save {} until it has loaded or been cleared", self.label));
+            }
+            self.write(&data_dir()?, &data)
+        })
+        .await
+    }
+
     /// Delete `path` (this file, or one that shares its turn), unless `decided` is
     /// set by then: the caller gave up and said the file stays. True: it is gone.
     ///
@@ -140,7 +236,7 @@ impl DataFile {
     /// has its late save refused instead of putting them back. A file that could
     /// not be deleted did not change, so nothing is counted and that save goes through.
     pub(crate) async fn delete(&'static self, path: PathBuf, decided: Arc<AtomicBool>) -> bool {
-        self.in_turn(move |writes| {
+        self.with_turn(move |turn| {
             if decided.swap(true, Ordering::SeqCst) {
                 return Ok(false);
             }
@@ -150,7 +246,12 @@ impl DataFile {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("Failed to delete {}: {}", path.display(), e)),
             }
-            *writes += 1;
+            turn.writes += 1;
+            if self.name == FISHING_SESSIONS.name || self.name == GATHERING_SESSIONS.name {
+                turn.guarded_save_allowed = false;
+                self.clear_recovery_marker(&self.recovery_marker(&path))?;
+                turn.guarded_save_allowed = true;
+            }
             Ok(true)
         })
         .await
@@ -164,7 +265,10 @@ impl DataFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clear_data;
+    use crate::{
+        clear_data, copy_data_folder, files_to_clear,
+        session_sharing::{FishingFile, GatheringFile},
+    };
     use std::fs;
     use std::future::{poll_fn, Future};
     use std::sync::mpsc;
@@ -192,6 +296,165 @@ mod tests {
     }
     async fn load(file: &'static DataFile, dir: PathBuf) -> Result<i32, String> {
         file.in_turn(move |_| file.read(&dir, || -1)).await
+    }
+
+    fn manual_fixture() -> serde_json::Value {
+        serde_json::from_str(include_str!("../tests/fixtures/discord-session-sharing.json")).unwrap()
+    }
+
+    fn test_dir(dir: &Path) -> impl FnOnce() -> Result<PathBuf, String> + Send + 'static {
+        let dir = dir.to_owned();
+        move || Ok(dir)
+    }
+
+    #[test]
+    fn manual_sessions_resume_from_saved_checkpoint_and_commit_the_same_id_once() {
+        let dir = temp_dir("fishing-restart");
+        let fishing = file(FISHING_SESSIONS.name);
+        let restarted = file(FISHING_SESSIONS.name);
+        let mut fixture = manual_fixture();
+        let data: FishingFile = serde_json::from_value(fixture["fishing"].clone()).unwrap();
+
+        block_on(async {
+            assert!(fishing.save_guarded(test_dir(&dir), data.clone()).await.is_err());
+            assert_eq!(fishing.load_guarded::<FishingFile>(test_dir(&dir)).await.unwrap(), FishingFile::default());
+            fishing.save_guarded(test_dir(&dir), data.clone()).await.unwrap();
+            assert_eq!(restarted.load_guarded::<FishingFile>(test_dir(&dir)).await.unwrap(), data);
+
+            let mut entry = fixture["fishing"]["draft"].take();
+            let record = entry.as_object_mut().unwrap();
+            record.remove("state");
+            let ended_at = record.remove("checkpointAtMs").unwrap();
+            record.insert("endedAtMs".into(), ended_at);
+            fixture["fishing"]["history"].as_array_mut().unwrap().insert(0, entry);
+            let finished: FishingFile = serde_json::from_value(fixture["fishing"].take()).unwrap();
+            for _ in 0..2 {
+                restarted.save_guarded(test_dir(&dir), finished.clone()).await.unwrap();
+            }
+            assert_eq!(fishing.load_guarded::<FishingFile>(test_dir(&dir)).await.unwrap(), finished);
+        });
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn manual_sessions_archive_corruption_and_backup_both_histories_before_clear() {
+        let dir = temp_dir("manual-clear");
+        let backup_dir = temp_dir("manual-backup");
+        let gathering = file(GATHERING_SESSIONS.name);
+        let mut fixture = manual_fixture();
+        let invalid = fixture["gathering"]["history"][0].clone();
+        fixture["gathering"]["history"].as_array_mut().unwrap().push(invalid);
+        let corrupt = fixture["gathering"].to_string();
+        fs::write(dir.join(gathering.name), &corrupt).unwrap();
+        let fishing = fixture["fishing"].to_string();
+        fs::write(dir.join(FISHING_SESSIONS.name), &fishing).unwrap();
+
+        block_on(async {
+            assert!(gathering.load_guarded::<GatheringFile>(test_dir(&dir)).await.is_err());
+            assert!(gathering.load_guarded::<GatheringFile>(test_dir(&dir)).await.is_err());
+            assert!(gathering.save_guarded(test_dir(&dir), GatheringFile::default()).await.is_err());
+            let archived = fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().file_name())
+                .find(|name| name.to_string_lossy().starts_with("gathering_sessions.json.corrupt-")).unwrap();
+
+            let registration = files_to_clear(false);
+            assert!(registration.iter().any(|(name, file)| *name == gathering.name && std::ptr::eq(*file, &GATHERING_SESSIONS)));
+            assert!(registration.iter().any(|(name, file)| *name == FISHING_SESSIONS.name && std::ptr::eq(*file, &FISHING_SESSIONS)));
+            let files = vec![(gathering.name, gathering), (FISHING_SESSIONS.name, file(FISHING_SESSIONS.name))];
+            // A successful explicit clear also lifts the guard on an archived file.
+            assert!(clear_data(&dir, vec![(gathering.name, gathering)], SOON).await.is_empty());
+            let data = GatheringFile::default();
+            gathering.save_guarded(test_dir(&dir), data).await.unwrap();
+            let gather_bytes = fs::read(dir.join(gathering.name)).unwrap();
+            let backup = copy_data_folder(&dir, &backup_dir, "2026-12-24-120000").unwrap();
+            let backup = PathBuf::from(backup.path);
+            assert!(clear_data(&dir, files, SOON).await.is_empty());
+            assert!(!dir.join(gathering.name).exists());
+            assert!(!dir.join(FISHING_SESSIONS.name).exists());
+            assert_eq!(fs::read_to_string(dir.join(&archived)).unwrap(), corrupt);
+            assert_eq!(fs::read_to_string(backup.join(archived)).unwrap(), corrupt);
+            assert_eq!(fs::read_to_string(backup.join(FISHING_SESSIONS.name)).unwrap(), fishing);
+            assert_eq!(fs::read(backup.join(gathering.name)).unwrap(), gather_bytes);
+        });
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(backup_dir);
+    }
+
+    #[test]
+    fn manual_sessions_recovery_stays_pending_across_restart_and_backup() {
+        let dir = temp_dir("manual-recovery-restart");
+        let backup_dir = temp_dir("manual-recovery-marker-backup");
+        let fishing = file(FISHING_SESSIONS.name);
+        let restarted = file(FISHING_SESSIONS.name);
+        let restored_backup = file(FISHING_SESSIONS.name);
+        let path = dir.join(fishing.name);
+        let marker = fishing.recovery_marker(&path);
+        let invalid = b"{\"version\":1,\"draft\":null,\"history\":[{\"id\":\"\xff\"}]}";
+        fs::write(&path, invalid).unwrap();
+
+        block_on(async {
+            assert!(fishing.load_guarded::<FishingFile>(test_dir(&dir)).await.is_err());
+            assert!(marker.is_file());
+            assert!(!path.exists());
+            assert!(restarted.load_guarded::<FishingFile>(test_dir(&dir)).await.is_err());
+            assert!(restarted.save_guarded(test_dir(&dir), FishingFile::default()).await.is_err());
+
+            let backup = copy_data_folder(&dir, &backup_dir, "2026-12-24-120000").unwrap();
+            assert_eq!(backup.files, 2);
+            let backup_path = PathBuf::from(backup.path);
+            assert!(restored_backup.load_guarded::<FishingFile>(test_dir(&backup_path)).await.is_err());
+
+            // An invalid attempted restore stays in place. Recovery keeps its original archive.
+            fs::write(&path, invalid).unwrap();
+            assert!(restarted.load_guarded::<FishingFile>(test_dir(&dir)).await.is_err());
+            assert_eq!(fs::read(&path).unwrap(), invalid);
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
+
+            let fixture = manual_fixture()["fishing"].to_string();
+            fs::write(&path, &fixture).unwrap();
+            let loaded = restarted.load_guarded::<FishingFile>(test_dir(&dir)).await.unwrap();
+            assert_eq!(loaded, serde_json::from_str::<FishingFile>(&fixture).unwrap());
+            assert!(!marker.exists());
+            restarted.save_guarded(test_dir(&dir), loaded).await.unwrap();
+
+            assert!(clear_data(&backup_path, vec![(restored_backup.name, restored_backup)], SOON).await.is_empty());
+            let archive = fs::read_dir(&backup_path).unwrap().next().unwrap().unwrap().path();
+            assert!(archive.file_name().unwrap().to_string_lossy().contains(".corrupt-"));
+            assert_eq!(fs::read(&archive).unwrap(), invalid);
+            assert_eq!(fs::read(dir.join(archive.file_name().unwrap())).unwrap(), invalid);
+            assert_eq!(restored_backup.load_guarded::<FishingFile>(test_dir(&backup_path)).await.unwrap(), FishingFile::default());
+        });
+        let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(backup_dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn manual_sessions_keep_the_old_file_when_read_or_atomic_write_fails() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let dir = temp_dir("gather-locked");
+        let gathering = file(GATHERING_SESSIONS.name);
+        let original = manual_fixture()["gathering"].to_string();
+        let path = dir.join(gathering.name);
+        fs::write(&path, &original).unwrap();
+        block_on(async {
+            let initial = gathering.load_guarded::<GatheringFile>(test_dir(&dir)).await.unwrap();
+            let mut edited = initial.clone();
+            edited.draft = None;
+            let lock = || fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+            let locked = lock();
+            assert!(gathering.save_guarded(test_dir(&dir), edited.clone()).await.is_err());
+            drop(locked);
+            assert_eq!(fs::read_to_string(&path).unwrap(), original);
+            gathering.save_guarded(test_dir(&dir), edited.clone()).await.unwrap();
+
+            let locked = lock();
+            assert!(gathering.load_guarded::<GatheringFile>(test_dir(&dir)).await.is_err());
+            drop(locked);
+            assert!(gathering.save_guarded(test_dir(&dir), initial).await.is_err());
+            assert_eq!(gathering.load_guarded::<GatheringFile>(test_dir(&dir)).await.unwrap(), edited);
+        });
+        let _ = fs::remove_dir_all(dir);
     }
 
     /// Start `work` as the runtime does. Returns when it runs or waits for its turn.

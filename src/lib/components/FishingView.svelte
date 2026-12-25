@@ -17,6 +17,7 @@
 	import RealMapView from "./RealMapView.svelte";
 	import RealMap3DView from "./RealMap3DView.svelte";
 	import { ChipGroup } from "./ui";
+	import ManualSessions from "./sessions/ManualSessions.svelte";
 	import FishSearch from "./fishing/FishSearch.svelte";
 	import FishCard from "./fishing/FishCard.svelte";
 	import ZonePanel from "./fishing/ZonePanel.svelte";
@@ -57,6 +58,8 @@
 
 	const inlineReleased = detachedMap.released;
 	const isDetached = $derived(!remote && $inlineReleased === "fishing");
+	let pane = $state<"map" | "session" | "history">("map");
+	const showingMap = $derived(!!remote || pane === "map");
 	let width = $state(0);
 	const narrow = $derived(width > 0 && width < NARROW_PX);
 
@@ -233,6 +236,7 @@
 	$effect(() => {
 		const pending = $pendingFishingMapMove;
 		if (remote || isDetached || !pending) return;
+		pane = "map";
 		moveTo(pending.rect, pending.padPx);
 		finishFishingMapMove(pending.sequence);
 	});
@@ -408,7 +412,7 @@
 	}
 
 	function onKeyDown(e: KeyboardEvent) {
-		if (remote || e.key !== "Escape" || e.defaultPrevented || openIndex === null) return;
+		if (remote || !showingMap || e.key !== "Escape" || e.defaultPrevented || openIndex === null) return;
 		e.preventDefault();
 		closeZone();
 	}
@@ -478,56 +482,74 @@
 <svelte:window onkeydown={onKeyDown} />
 
 <div class="fishing-view" class:remote={!!remote} bind:clientWidth={width} bind:this={viewEl}>
-	{#if status === "loading"}
-		<p class="state-msg">{m.fishing_loading()}</p>
-	{:else if status === "no-map"}
-		<div class="empty paper-card" role="status">
-			<p class="empty-title">{m.fishing_empty_no_map()}</p>
-		</div>
-	{:else if status === "no-fishing"}
-		<div class="empty paper-card" role="status">
-			<p class="empty-title">{m.fishing_empty_no_fishing()}</p>
-			<code class="empty-cmd">node scripts/build_barter_map.mjs --fishing-only</code>
-		</div>
-	{:else if status === "broken" || !data || !manifest}
-		<div class="empty paper-card" role="status">
-			<p class="empty-title">{m.fishing_empty_broken()}</p>
-		</div>
-	{:else if remote}
-		{@render mapCanvas()}
-	{:else}
-		<FishSearch {data} {onPick} {onClear} />
-		{#if fish}
-			<FishCard {fish} {data} {narrow} onHover={(z) => (hoverZone = z)} onZoneClick={openFromCard} />
-		{/if}
-		<div class="map-shell" class:detached={isDetached}>
-			<ExpandableMap bind:element={shellEl} detached={isDetached}
-				popOut={openMapWindow} showMap={detachedMap.focus} dockMap={detachedMap.dock}>
-				{#snippet controls()}
-					{#if can3d}
-						<div class="view-switch">
-							<ChipGroup
-								look="track"
-								label={m.bartering_map_view_label()}
-								items={[
-									{ id: "2d", label: m.bartering_map_view_2d() },
-									{ id: "3d", label: m.bartering_map_view_3d() },
-								]}
-								value={show3d ? "3d" : "2d"}
-								onSelect={(id) => setMapView(id as BarterMapView)}
-							/>
-						</div>
-					{/if}
-				{/snippet}
-				{@render mapCanvas()}
-				{#if openZone}
-					<div class="panel-slot">
-						<ZonePanel zone={openZone} {data} selectedFish={$fishingFishStore} onClose={closeZone} onPickFish={pickFromPanel} />
-					</div>
-				{/if}
-			</ExpandableMap>
-		</div>
+	{#if !remote}
+		<ChipGroup look="track" label={m.nav_fishing()} value={pane}
+			items={[
+				{ id: "map", label: m.manual_session_map() },
+				{ id: "session", label: m.manual_session_session() },
+				{ id: "history", label: m.manual_session_history() },
+			]}
+			onSelect={(id) => { if (id === "map" || id === "session" || id === "history") pane = id; }} />
 	{/if}
+	<div class="fishing-content">
+		<div class="map-pane" class:covered={!showingMap} inert={!showingMap}>
+			{#if status === "loading"}
+				<p class="state-msg">{m.fishing_loading()}</p>
+			{:else if status === "no-map"}
+				<div class="empty paper-card" role="status">
+					<p class="empty-title">{m.fishing_empty_no_map()}</p>
+				</div>
+			{:else if status === "no-fishing"}
+				<div class="empty paper-card" role="status">
+					<p class="empty-title">{m.fishing_empty_no_fishing()}</p>
+					<code class="empty-cmd">node scripts/build_barter_map.mjs --fishing-only</code>
+				</div>
+			{:else if status === "broken" || !data || !manifest}
+				<div class="empty paper-card" role="status">
+					<p class="empty-title">{m.fishing_empty_broken()}</p>
+				</div>
+			{:else if remote}
+				{@render mapCanvas()}
+			{:else}
+				<FishSearch {data} {onPick} {onClear} />
+				{#if fish}
+					<FishCard {fish} {data} {narrow} onHover={(z) => (hoverZone = z)} onZoneClick={openFromCard} />
+				{/if}
+				<div class="map-shell" class:detached={isDetached}>
+					<ExpandableMap bind:element={shellEl} detached={isDetached}
+						popOut={openMapWindow} showMap={detachedMap.focus} dockMap={detachedMap.dock}>
+						{#snippet controls()}
+							{#if can3d}
+								<div class="view-switch">
+									<ChipGroup
+										look="track"
+										label={m.bartering_map_view_label()}
+										items={[
+											{ id: "2d", label: m.bartering_map_view_2d() },
+											{ id: "3d", label: m.bartering_map_view_3d() },
+										]}
+										value={show3d ? "3d" : "2d"}
+										onSelect={(id) => setMapView(id as BarterMapView)}
+									/>
+								</div>
+							{/if}
+						{/snippet}
+						{@render mapCanvas()}
+						{#if openZone}
+							<div class="panel-slot">
+								<ZonePanel zone={openZone} {data} selectedFish={$fishingFishStore} onClose={closeZone} onPickFish={pickFromPanel} />
+							</div>
+						{/if}
+					</ExpandableMap>
+				</div>
+			{/if}
+		</div>
+		{#if !remote && pane !== "map"}
+			<section class="manual-pane paper-card" aria-label={m.nav_fishing()}>
+				<ManualSessions activity="fishing" mode={pane} onSelect={(mode) => { pane = mode; }} />
+			</section>
+		{/if}
+	</div>
 </div>
 
 <style>
@@ -540,6 +562,11 @@
 		min-height: 0;
 	}
 	.fishing-view.remote { position: relative; }
+	.fishing-content { position: relative; min-height: 0; flex: 1; }
+	.map-pane { display: flex; flex-direction: column; gap: 8px; height: 100%; }
+	/* Preserve the map box size and camera while recording or viewing history. */
+	.map-pane.covered { visibility: hidden; }
+	.manual-pane { position: absolute; inset: 0; overflow: auto; padding: 12px; }
 	.map-shell.detached { min-height: 0; }
 	.detached .panel-slot {
 		position: static;

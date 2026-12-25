@@ -12,6 +12,7 @@
 		deleteCraftingSession,
 		clearCraftingLog,
 		getCraftingStats,
+		pendingCraftSharingStore,
 	} from "$lib/stores/crafting-log";
 	import { logCraftingSearchStore, logCraftingCategoryStore } from "$lib/stores/ui-state";
 	import { formatDate, formatYieldRate } from "$lib/utils/format";
@@ -22,6 +23,10 @@
 	import { allRecipesStore } from "$lib/stores/planner";
 	import { filterCraftLog } from "$lib/services/log-filters";
 	import { sameNameDifferences } from "$lib/services/recipe-index";
+	import { craftEntrySource, selectCraftResult } from "$lib/services/craft-session-result";
+	import { openPicture } from "$lib/stores/picture-request";
+	import { showToast } from "$lib/stores/toast";
+	import type { PictureSource } from "$lib/models/session-sharing";
 
 	onMount(() => {
 		openCraftingLog();
@@ -30,6 +35,17 @@
 	const filteredSessions = $derived(
 		filterCraftLog($craftingLogStore, $logCraftingCategoryStore, $logCraftingSearchStore),
 	);
+	const pendingTimers = $derived.by(() => {
+		const { timers, entries } = $pendingCraftSharingStore;
+		const ids = new Set(timers);
+		for (const { timerId } of entries.values()) if (timerId) ids.add(timerId);
+		return ids;
+	});
+
+	function shareResult(source: Extract<PictureSource, { kind: "craft" | "timedRecipe" }>) {
+		if (selectCraftResult($craftingLogStore, source, $pendingCraftSharingStore)) openPicture(source);
+		else showToast(m.craft_share_result_unavailable(), "info");
+	}
 
 	// Two recipes with one name (Makgeolli) get "uses Dough" under the name; no other row changes.
 	const sameName = $derived(sameNameDifferences($allRecipesStore.filter((r) => r.category !== "furniture").map((r) => r.recipe)));
@@ -67,6 +83,7 @@
 				return m.log_filter_cooking();
 			case "alchemy":
 				return m.log_filter_alchemy();
+			case "draught":
 			case "draughts":
 				return m.log_filter_draughts();
 			case "furniture":
@@ -81,7 +98,7 @@
 
 <div class="craft-history space-y-3">
 	<div class="flex flex-wrap items-center justify-between gap-2">
-		<h3 class="text-fs-title font-bold text-foreground">{m.log_subtab_crafting()}</h3>
+		<h3 tabindex="-1" class="text-fs-title font-bold text-foreground">{m.log_subtab_crafting()}</h3>
 		<Button variant="danger" size="sm" onclick={() => (clearOpen = true)} disabled={$craftingLogStore.length === 0}>
 			{m.log_clear_all_btn()}
 		</Button>
@@ -155,6 +172,10 @@
 			{#each filteredSessions as session (session.id)}
 				{@const armed = armedId === session.id}
 				{@const category = session.category.toLowerCase()}
+				{@const source = craftEntrySource(session)}
+				{@const timerId = session.timing?.timerId}
+				{@const timedResult = session.timing?.final && session.timing.final.originalRows > 1}
+				{@const saving = $pendingCraftSharingStore.entries.has(session.id) || (timerId !== undefined && pendingTimers.has(timerId))}
 				<div class="gold-row history-row transition-colors">
 					<div class="flex items-start justify-between gap-2">
 						<div class="flex-1 min-w-0">
@@ -198,6 +219,29 @@
 							{/if}
 						</button>
 					</div>
+					{#if session.additionalOutputs?.length}
+						<ul class="flex flex-wrap gap-x-4 gap-y-1 text-fs-meta">
+							{#each session.additionalOutputs as output (output.itemId)}
+								<li>{output.count.toLocaleString()} × {output.name}</li>
+							{/each}
+						</ul>
+					{/if}
+					{#if source && !saving}
+						<div class="flex flex-wrap gap-2 mt-1">
+							<Button variant="secondary" size="sm" onclick={() => shareResult(source)}
+								aria-label={m.craft_share_result_named({ name: session.recipeName, date: formatDate(session.timestamp) })}>
+								{timedResult ? m.craft_share_this_entry() : m.craft_share_result()}
+							</Button>
+							{#if timerId && timedResult}
+								<Button variant="secondary" size="sm" onclick={() => shareResult({
+									kind: "timedRecipe", category: source.category, recipeId: source.recipeId, timerId,
+								})}
+									aria-label={m.craft_share_timed_named({ name: session.recipeName, date: formatDate(session.timestamp) })}>
+									{m.craft_share_timed_result()}
+								</Button>
+							{/if}
+						</div>
+					{/if}
 				</div>
 			{/each}
 		{/if}

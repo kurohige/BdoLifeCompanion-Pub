@@ -13,3 +13,4 @@ export { default as ToggleSwitch } from "./ToggleSwitch.svelte";
 export { default as WindowControls } from "./WindowControls.svelte";
 export { default as ChipGroup } from "./ChipGroup.svelte";
 export { default as ConfirmPanel } from "./ConfirmPanel.svelte";
+export { default as SearchCombo } from "./SearchCombo.svelte";

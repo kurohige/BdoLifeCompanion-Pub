@@ -19,6 +19,8 @@ import { BARTER_MAP_LAYOUT_SCHEMA_VERSION } from "$lib/models/bartering";
 import { showToast, dismissToast } from "$lib/stores/toast";
 import { inventoryStore } from "$lib/stores/inventory";
 import { craftingLogStore } from "$lib/stores/crafting-log";
+import { resetCraftingSessionsAfterClear } from "$lib/stores/crafting-session";
+import { fishingSessionStore, gatheringSessionStore } from "$lib/stores/manual-sessions";
 import { grindingLogStore } from "$lib/stores/grinding";
 import { huntingLogStore } from "$lib/stores/hunting";
 import {
@@ -48,6 +50,7 @@ import {
 	runningSaveKeys,
 } from "./pending-saves";
 import { holdSaveFailures, pendingSaveLabel, releaseSaveFailures } from "./save-failure";
+import { invalidateSessionPictures } from "./session-picture-invalidation";
 
 /** Longer than a save failure: this one can list several names. */
 export const CLEAR_FAILURE_TOAST_MS = 20_000;
@@ -80,9 +83,27 @@ interface ClearPart {
  */
 export const CLEAR_PARTS: ClearPart[] = [
 	{ file: "inventory.csv", keys: ["inventory"], guards: ["inventory"], reset: () => inventoryStore.set(new Map()) },
-	{ file: "crafting_log.json", keys: ["crafting-log"], guards: ["crafting-log"], reset: () => craftingLogStore.set([]) },
-	{ file: "grinding_log.json", keys: ["grinding-log"], guards: ["grinding-log"], reset: () => grindingLogStore.set([]) },
-	{ file: "hunting_log.json", keys: ["hunting-log"], guards: ["hunting-log"], reset: () => huntingLogStore.set([]) },
+	{
+		file: "crafting_log.json", keys: ["crafting-log"], guards: ["crafting-log"], reset: () => {
+			resetCraftingSessionsAfterClear();
+			craftingLogStore.set([]);
+			invalidateSessionPictures(["craft", "timedRecipe"]);
+		},
+	},
+	{ file: "fishing_sessions.json", keys: ["fishing-sessions"], reset: fishingSessionStore.resetAfterClear },
+	{ file: "gathering_sessions.json", keys: ["gathering-sessions"], reset: gatheringSessionStore.resetAfterClear },
+	{
+		file: "grinding_log.json", keys: ["grinding-log"], guards: ["grinding-log"], reset: () => {
+			grindingLogStore.set([]);
+			invalidateSessionPictures(["grinding"]);
+		},
+	},
+	{
+		file: "hunting_log.json", keys: ["hunting-log"], guards: ["hunting-log"], reset: () => {
+			huntingLogStore.set([]);
+			invalidateSessionPictures(["hunting"]);
+		},
+	},
 	{
 		file: "planner.json",
 		keys: ["planner"],
@@ -112,7 +133,12 @@ export const CLEAR_PARTS: ClearPart[] = [
 	// Set aside by the old log's migration and never read again: nothing on screen.
 	{ file: "barter_log.legacy.json", keys: [], label: () => m.settings_data_clear_label_old_barter_log() },
 	{ file: "barter_route_current.json", keys: ["bartering-routes:current route"], guards: ["barter-route-current"], reset: () => currentRouteStore.set(null) },
-	{ file: "barter_route_log.json", keys: ["bartering-routes:route log"], guards: ["barter-route-log"], reset: () => routeLogsStore.set([]) },
+	{
+		file: "barter_route_log.json", keys: ["bartering-routes:route log"], guards: ["barter-route-log"], reset: () => {
+			routeLogsStore.set([]);
+			invalidateSessionPictures(["barter"]);
+		},
+	},
 	{
 		file: "barter_map_layout.json",
 		keys: ["bartering-routes:map layout"],
@@ -236,6 +262,8 @@ async function deleteAndReset(
 	for (const part of CLEAR_PARTS) {
 		if (kept.includes(part.file) || (part.file === NOTES_FILE && !notesDeleted)) continue;
 		try {
+			// Note synchronization or a preceding reset can yield while writes are held.
+			discardPendingSaves((key) => part.keys.includes(key));
 			await part.reset?.();
 		} catch (error) {
 			console.error(`Failed to reset ${part.file} after the clear:`, error);
