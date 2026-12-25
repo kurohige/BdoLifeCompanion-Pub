@@ -55,7 +55,7 @@ export interface SessionTotals {
 	sessions: number;
 	durationSeconds: number;
 	silver: number;
-	/** Silver of the sessions that have a time, per hour of that time. null without any time. */
+	/** Silver per hour of the sessions of at least MIN_RATED_SECONDS. null without such a session. */
 	silverPerHour: number | null;
 }
 
@@ -272,21 +272,35 @@ export function craftsWithoutSilver(sessions: readonly DashboardSession[]): numb
 	return sessions.filter((s) => s.noSilver).length;
 }
 
+/** Shorter sessions say nothing about an hour: a barter run of one second read as 2,160B per hour. */
+export const MIN_RATED_SECONDS = 5 * 60;
+
+/** A running session shows its rate sooner, as in Grinding and Hunting: the figure settles while you watch. */
+export const MIN_LIVE_RATED_SECONDS = 60;
+
+/** null when the time is too short to say anything about an hour. */
+export function silverPerHour(silver: number, seconds: number, minSeconds = MIN_RATED_SECONDS): number | null {
+	return seconds > 0 && seconds >= minSeconds ? Math.round((silver * 3600) / seconds) : null;
+}
+
 export function totalsOf(sessions: readonly DashboardSession[]): SessionTotals {
 	let durationSeconds = 0;
 	let silver = 0;
-	// A session without a time would raise the rate of the others, so its silver stays out of it.
-	let timedSilver = 0;
+	// A session with no time or too little would raise the rate of the others, so it stays out of it.
+	let ratedSeconds = 0;
+	let ratedSilver = 0;
 	for (const s of sessions) {
 		durationSeconds += s.durationSeconds;
 		silver += s.silver;
-		if (s.durationSeconds > 0) timedSilver += s.silver;
+		if (s.durationSeconds < MIN_RATED_SECONDS) continue;
+		ratedSeconds += s.durationSeconds;
+		ratedSilver += s.silver;
 	}
 	return {
 		sessions: sessions.length,
 		durationSeconds,
 		silver,
-		silverPerHour: durationSeconds > 0 ? Math.round((timedSilver * 3600) / durationSeconds) : null,
+		silverPerHour: silverPerHour(ratedSilver, ratedSeconds),
 	};
 }
 

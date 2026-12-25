@@ -197,7 +197,7 @@ Six sub-tabs:
 - A route timer with pause and reset, and a Parley counter with a **+ Refill** button
 - **Log route** saves the run when you are done
 
-**Logs** — Your saved routes, filtered by All, Today, Week or Month, with earned silver, duration and silver per hour. Open a log to see its stops.
+**Logs** — Your saved routes, filtered by All, Today, Week or Month, with earned silver, duration and silver per hour. Routes under five minutes leave out silver per hour. Open a log to see its stops.
 
 **Inventory** — View and edit quantities for all 123 barter items across 7 tiers, with crow coin balance and total value. The tab is labelled "Trade goods" in the app.
 
@@ -246,7 +246,7 @@ Your activity analytics with time and activity filters:
 - **Display** — Language, transparency slider, font size, bold text, always-on-top toggle
 - **Layout** — Boss strip position, crafting layout and density, UI scale (90–125%)
 - **Notes** — Manage Scratchpad note categories
-- **Notifications** — Sound alerts for boss spawns and timer completion
+- **Notifications** — Sound alerts for boss spawns and timer completion, and the check for new versions
 - **Game** — Server and market region, cooking/alchemy mastery, barter level, Value Pack
 - **Data** — Storage location, statistics, **Export a backup...** and the Clear All Data button
 
@@ -292,7 +292,7 @@ All modes support always-on-top (toggleable in Settings) and transparency adjust
 - Press `Ctrl+N` for the **Scratchpad** — notes, checklists and reminders over any screen. `Ctrl+Alt+N` brings it forward from any program, the game included, and works even while you are playing. Try `/remind in 20m feed the horse` or `/remind tomorrow 9am daily login`. In Spanish, try `/remind en 20 minutos alimentar al caballo` or `/remind mañana a las 9:00 revisar nodos`.
 - Amount boxes show thousands separators (1,000,000 in English, 1.000.000 in Spanish) and plain digits while you type. A decimal part is cut off, not rounded: 2.5 becomes 2
 - If a hotkey is taken by another program, the app opens anyway and tells you which one is unavailable
-- The app no longer checks for updates itself; watch the GitHub Releases page
+- When a **new version** is out, a notice appears under the title bar. **See what's new** opens its release page, where you download it yourself, and ✕ hides the notice until the next version. The app asks GitHub when it starts, at most once a day. Turn this off under Settings > Notifications > **Check for updates**, or press **Check now** in the About tab at any time
 
 ---
 

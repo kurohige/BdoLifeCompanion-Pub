@@ -105,6 +105,14 @@ export interface AppSettings {
 	 * Clamped on load (services/barter-ledger-split.ts) and again to the window by the view.
 	 */
 	barter_ledger_px: number | null;
+	/** Look for a new public version at start, at most once a day (stores/update-check.ts). */
+	update_check: boolean;
+	/** When GitHub last answered, ms since 1970; 0 = never. */
+	update_checked_at: number;
+	/** Newest public version seen, "2.12.0"; empty = none yet. */
+	update_latest: string;
+	/** Version whose notice the user closed; empty = none. */
+	update_dismissed: string;
 }
 
 // ============== Inventory ==============
@@ -186,6 +194,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	full_window_size: null,
 	my_workshops: {},
 	barter_ledger_px: null,
+	update_check: true,
+	update_checked_at: 0,
+	update_latest: "",
+	update_dismissed: "",
 };
 
 /**

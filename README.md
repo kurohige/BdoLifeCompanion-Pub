@@ -28,15 +28,17 @@
 
 <p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
-## What's new in v2.11.0
+## What's new in v2.11.1
 
-Check whether your workshops can make an item, see which substitutes cover a full batch and set Scratchpad reminders in Spanish. This release also corrects 53 furniture recipes and updates loot in 15 grinding zones. [Read the full changelog](CHANGELOG.md#v2110--2026-12-24).
+The app now tells you when a new version is out, and you can turn that off in Settings. This release also has five fixes. Click-through mode uses far less processor time, the window opens at the right size on first start, very short sessions no longer show an inflated silver per hour, and the map of a saved Bartering route fits the window. [Read the full changelog](CHANGELOG.md#v2111--2026-12-25).
+
+v2.11.0 added workshop checks, substitutes that cover a full batch and Scratchpad reminders in Spanish. It also corrected 53 furniture recipes and updated loot in 15 grinding zones.
 
 ## What's next
 
-This is the last release before I start work on optional Discord integration. I’ll begin with personal notifications and keep the early builds local while I test them. Later, I’d like to add a community bot. I’m also planning session comparisons, recurring reminders and a way to search across the app.
+I’m working on optional Discord integration, starting with personal notifications. I’m testing the early builds locally, so none of it is in this release. Later, I’d like to add a community bot. I’m also planning session comparisons, recurring reminders and a way to search across the app.
 
-**v2.11.0 has no Discord integration.** You can keep using it without a Discord account. [Tell me which alerts or other features would help you most](https://github.com/kurohige/BdoLifeCompanion-Pub/issues).
+**v2.11.1 has no Discord integration.** You can keep using it without a Discord account. [Tell me which alerts or other features would help you most](https://github.com/kurohige/BdoLifeCompanion-Pub/issues).
 
 <p align="center"><img src="Screenshots/v2.10.0/compass.svg" alt="" width="100%"></p>
 
@@ -205,7 +207,7 @@ BDO Life Companion runs in its own window. It works within these limits.
 - **It never touches the game's process.** To skip reading while another app is in front, it checks only the title of the window in front.
 - **It explains itself first.** A notice explains these limits the first time, and you must accept it before the reader can start.
 
-Your logs, notes and settings are stored locally. **Refresh prices** requests item prices from the Central Market for your selected region.
+Your logs, notes and settings are stored locally. **Refresh prices** requests item prices from the Central Market for your selected region. When the app starts, at most once a day, it asks GitHub for the latest version number. That request contains none of your app data, and you can turn it off under **Settings → Notifications → Check for updates**.
 
 ---
 

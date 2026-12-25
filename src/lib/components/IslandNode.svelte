@@ -53,7 +53,7 @@
 	onclick={data.onSelect}
 	aria-label="{data.name} (Tier {data.tier})"
 >
-	<span class="visit-ring" class:pulse={data.isLast}></span>
+	<span class="visit-ring" class:last={data.isLast}></span>
 	{#if meshPin}
 		<span class="pin-hit" aria-hidden="true"></span>
 	{:else if showPin}
@@ -240,13 +240,13 @@
 		z-index: 30;
 	}
 	/* Not named .ring: that is a Tailwind utility whose 3px blue shadow (rgb 59 130 246)
-	   was the halo around this pulse. box-shadow stays none so no utility can add one. */
+	   was the halo around this ring. box-shadow stays none so no utility can add one. */
 	.visit-ring {
 		box-shadow: none;
 		position: absolute;
 		top: 0;
 		left: 50%;
-		transform: translateX(-50%);
+		transform: translateX(-50%) scale(1.8);
 		width: var(--node-size);
 		height: var(--node-size);
 		border-radius: 50% !important;
@@ -254,19 +254,6 @@
 		opacity: 0;
 		pointer-events: none;
 	}
-	.visit-ring.pulse {
-		animation: pulse-ring 1.6s ease-out infinite;
-	}
-	@keyframes pulse-ring {
-		0% {
-			width: var(--node-size);
-			height: var(--node-size);
-			opacity: 0.8;
-		}
-		100% {
-			width: calc(var(--node-size) * 2.4);
-			height: calc(var(--node-size) * 2.4);
-			opacity: 0;
-		}
-	}
+	/* The last visited island. Still: the map stays open beside the game. */
+	.visit-ring.last { opacity: 0.8; }
 </style>

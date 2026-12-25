@@ -7,13 +7,13 @@
  * displays).
  */
 
-import { getCurrentWindow, LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition, PhysicalSize } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { get } from "svelte/store";
 import { settingsStore } from "$lib/stores/settings";
 import { setViewMode, viewModeStore, type ViewMode } from "$lib/stores/view-mode";
 import { shutdownApp } from "./app-exit";
-import { positionIsOnScreen } from "./window-bounds";
+import { clampRectToArea, monitorWorkArea, positionIsOnScreen } from "./window-bounds";
 import {
 	FULL_DEFAULT_CSS,
 	FULL_MIN_CSS,
@@ -72,6 +72,22 @@ export async function applyWidgetMode(
 }
 
 /**
+ * A first start: the design size, kept inside the usable screen. In logical px, because
+ * Windows may still move the window to a monitor with another scaling, and as physical px
+ * the size opened too small on or beside a scaled main monitor.
+ */
+async function openAtDesignSize(win: ReturnType<typeof getCurrentWindow>, textScale: number): Promise<void> {
+	const size = logical(FULL_DEFAULT_CSS, textScale);
+	const monitor = await currentMonitor().catch(() => null);
+	if (!monitor) return win.setSize(size);
+	const scale = monitor.scaleFactor || 1;
+	const { x, y } = await win.outerPosition();
+	const fit = clampRectToArea({ x, y, w: size.width * scale, h: size.height * scale }, monitorWorkArea(monitor));
+	await win.setSize(new LogicalSize(fit.w / scale, fit.h / scale));
+	if (fit.x !== x || fit.y !== y) await win.setPosition(new PhysicalPosition(fit.x, fit.y));
+}
+
+/**
  * Startup: put the main window back as it was saved, in the same physical px
  * (innerSize/outerPosition). Never throws, so a saved state that cannot be
  * restored does not stop the app from starting.
@@ -80,25 +96,29 @@ export async function restoreWindow(
 	win: ReturnType<typeof getCurrentWindow>,
 	saved: { width: number; height: number; x?: number | null; y?: number | null; view_mode: string },
 ): Promise<void> {
+	const { x, y } = saved;
 	const fullSize = new PhysicalSize(saved.width || 560, Math.max(saved.height || 680, 680));
 	try {
 		if (saved.view_mode === "mini" || saved.view_mode === "medium") {
 			await applyWidgetMode(win, saved.view_mode);
 			setViewMode(saved.view_mode);
 		} else {
-			await applyMinSize(win, "full");
-			await win.setSize(fullSize);
+			const textScale = await getTextScale();
+			await applyMinSize(win, "full", textScale);
+			// No position means the default settings, whose size was never read from a window.
+			if (x == null || y == null) await openAtDesignSize(win, textScale);
+			else await win.setSize(fullSize);
 			setViewMode("full");
 		}
-		if (saved.x == null || saved.y == null) return;
+		if (x == null || y == null) return;
 		// Only a point on a connected monitor: setPosition() accepts off-screen
 		// coords without throwing (a disconnected monitor, or the -32000 minimized
 		// sentinel older builds saved).
-		if (!(await positionIsOnScreen(saved.x, saved.y))) {
-			console.warn("Saved window position is off-screen; keeping default:", saved.x, saved.y);
+		if (!(await positionIsOnScreen(x, y))) {
+			console.warn("Saved window position is off-screen; keeping default:", x, y);
 			return;
 		}
-		await win.setPosition(new PhysicalPosition(saved.x, saved.y));
+		await win.setPosition(new PhysicalPosition(x, y));
 		// On a monitor with another scaling Windows resized the window on the way
 		// there, and the saved size would shrink (or grow) at every start. The size
 		// before the move is needed too: it decides which monitor the window is on.

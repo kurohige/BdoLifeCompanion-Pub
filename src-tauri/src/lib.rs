@@ -15,6 +15,7 @@ pub mod hotkeys;
 pub mod loot;
 pub mod map_protocol;
 pub mod session_end;
+mod update_check;
 
 /// Get the app data directory path (portable - next to executable)
 fn get_app_data_dir() -> PathBuf {
@@ -524,6 +525,18 @@ pub struct AppSettings {
     /// the field existed loads; TS clamps it on load and to the window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub barter_ledger_px: Option<u32>,
+    /// Look for a new public version at start, at most once a day (update_check.rs).
+    #[serde(default = "default_true")]
+    pub update_check: bool,
+    /// When GitHub last answered, ms since 1970. 0 = never.
+    #[serde(default)]
+    pub update_checked_at: i64,
+    /// Newest public version seen, "2.12.0". Empty = none yet.
+    #[serde(default)]
+    pub update_latest: String,
+    /// Version whose notice the user closed. Empty = none.
+    #[serde(default)]
+    pub update_dismissed: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -2237,6 +2250,7 @@ pub fn run() {
             save_craft_queue,
             load_treasure_progress,
             save_treasure_progress,
+            update_check::latest_release_version,
             fetch_market_prices,
             load_market_prices,
             save_market_prices,
@@ -2668,6 +2682,30 @@ mod settings_merge_tests {
             merge_settings_patch(&kept, &serde_json::json!({ "barter_ledger_px": null })).unwrap();
         assert!(reset.barter_ledger_px.is_none());
         assert_eq!(applied["barter_ledger_px"], serde_json::Value::Null);
+    }
+
+    /// The update notice: on for a file from before the fields, and what it
+    /// saves survives an unrelated save.
+    #[test]
+    fn update_check_fields_round_trip() {
+        let old = settings_from(r#"{"font_size":"large"}"#);
+        assert!(old.update_check);
+        assert_eq!((old.update_checked_at, old.update_latest.as_str()), (0, ""));
+
+        let patch = serde_json::json!({
+            "update_check": false,
+            "update_checked_at": 1_798_200_000_000_i64,
+            "update_latest": "2.12.0",
+            "update_dismissed": "2.12.0"
+        });
+        let (merged, applied) = merge_settings_patch(&old, &patch).unwrap();
+        assert_eq!(applied, *patch.as_object().unwrap());
+        let (kept, _) =
+            merge_settings_patch(&merged, &serde_json::json!({ "font_bold": true })).unwrap();
+        let kept = serde_json::to_value(&kept).unwrap();
+        for (key, value) in patch.as_object().unwrap() {
+            assert_eq!(&kept[key], value, "{key}");
+        }
     }
 }
 

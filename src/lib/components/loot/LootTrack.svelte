@@ -750,11 +750,9 @@
 		inset: 0;
 		border: 1px solid var(--teal);
 		border-radius: 50%;
-		animation: pulseB 1.4s ease-out infinite;
-	}
-	@keyframes pulseB {
-		0% { transform: scale(0.6); opacity: 0.95; }
-		100% { transform: scale(2.6); opacity: 0; }
+		/* Still: a scan runs beside the game for hours. The ring and the label mark it as live. */
+		transform: scale(1.4);
+		opacity: 0.6;
 	}
 	.loot-hero-text {
 		display: flex;

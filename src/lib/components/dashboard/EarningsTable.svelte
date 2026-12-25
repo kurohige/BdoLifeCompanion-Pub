@@ -60,6 +60,9 @@
 		return partial(row) ? { ...cell, text: m.dashboard_silver_partial({ amount: cell.text }) } : cell;
 	};
 
+	/** Why a row has no silver per hour. */
+	const noRateText = (row: EarningRow) => (row.durationSeconds > 0 ? m.dashboard_too_short() : m.dashboard_no_time());
+
 	/** The figures after the name, in the order of `heads`; the last one is what the table is sorted by. */
 	function cellsOf(row: EarningRow): Cell[] {
 		const share: Cell = {
@@ -72,7 +75,7 @@
 				sessions,
 				rowSilverCell(row),
 				share,
-				row.silverPerHour === null ? { text: m.dashboard_no_time(), remark: true } : silverCell(row.silverPerHour),
+				row.silverPerHour === null ? { text: noRateText(row), remark: true } : silverCell(row.silverPerHour),
 			];
 		}
 		const amount: Cell = { text: formatNumber(row.amount) };
@@ -84,9 +87,11 @@
 	function lineOf(row: EarningRow): Cell[] {
 		const sessions: Cell = { text: sessionsText(row.sessions) };
 		if (byRate) {
-			if (row.silverPerHour !== null) return [{ text: formatHoursMinutes(row.durationSeconds) }, rowSilverCell(row)];
+			const time: Cell = { text: formatHoursMinutes(row.durationSeconds) };
+			if (row.silverPerHour !== null) return [time, rowSilverCell(row)];
+			if (row.durationSeconds > 0) return [time, rowSilverCell(row), { text: noRateText(row) }];
 			// Crafts are often saved without silver: "0" would read as nothing earned.
-			return [row.silver === 0 ? sessions : rowSilverCell(row), { text: m.dashboard_no_time() }];
+			return [row.silver === 0 ? sessions : rowSilverCell(row), { text: noRateText(row) }];
 		}
 		const amount: Cell = { text: `×${formatNumber(row.amount)}` };
 		if (noSilver(row)) return [amount, { text: m.dashboard_no_silver() }];

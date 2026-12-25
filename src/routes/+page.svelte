@@ -20,6 +20,7 @@
 	import DashboardView from "$lib/components/DashboardView.svelte";
 	import SettingsView from "$lib/components/SettingsView.svelte";
 	import StatusStrip from "$lib/components/StatusStrip.svelte";
+	import UpdateNotice from "$lib/components/UpdateNotice.svelte";
 	import Scratchpad from "$lib/components/Scratchpad.svelte";
 	import ItemPanel from "$lib/components/ItemPanel.svelte";
 	import ToastContainer from "$lib/components/ToastContainer.svelte";
@@ -89,6 +90,7 @@
 	import { craftingSubTabStore, craftingLogOpenStore, myWorkshopsOpenStore, grindingSubTabStore, type GrindingSubTab } from "$lib/stores/ui-state";
 	import { closeItemPanel, navigateToSpotStore } from "$lib/stores/item-info";
 	import { loadCraftQueue } from "$lib/stores/craft-queue";
+	import { checkForUpdateOnStart } from "$lib/stores/update-check";
 	import { applyFontSettings } from "$lib/services/font-settings";
 	import { createThemeListener, type ResolvedTheme } from "$lib/services/theme";
 	import { initLoot, type LootInitHandle } from "$lib/services/loot-init";
@@ -418,6 +420,9 @@
 			);
 
 			loading = false;
+
+			// Once a day at most, and nothing waits for it.
+			void checkForUpdateOnStart();
 		} catch (e) {
 			themeReady = true;
 			error = e instanceof Error ? e.message : "Failed to load data";
@@ -610,6 +615,10 @@
 			<TitleBar starting={loading} />
 		</div>
 
+		{#if !loading && !error}
+			<ErrorGuard shape="part"><UpdateNotice /></ErrorGuard>
+		{/if}
+
 		<!-- Boss row — full-width status strip above the rail and content
 		     (slot 0; strip_slot preference can dock it below the body or hide it) -->
 		{#if !loading && !error && $settingsStore.strip_slot === "top"}
@@ -777,13 +786,9 @@
 <style>
 	.crafting-scroll { container-type: size; }
 	.click-through-border {
-		border: 2px solid hsl(var(--accent) / 0.6);
-		animation: click-through-pulse 1.5s ease-in-out infinite;
-	}
-
-	@keyframes click-through-pulse {
-		0%, 100% { border-color: hsl(var(--accent) / 0.3); }
-		50% { border-color: hsl(var(--accent) / 0.8); }
+		/* Still on purpose. This shows while the player is in the game, and a pulsing border
+		   repaints the window on every frame (about 25% of a processor core at 144 Hz). */
+		border: 2px solid hsl(var(--accent) / 0.8);
 	}
 
 	/* ── Shell spacing (spec 5a: 16 px page padding, 16 px gap) ── */

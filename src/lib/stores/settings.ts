@@ -284,6 +284,10 @@ export async function initSettings(): Promise<void> {
 			settings.my_workshops = {};
 		}
 		settings.barter_ledger_px = normalizeLedgerPx(settings.barter_ledger_px);
+		if (typeof settings.update_check !== "boolean") settings.update_check = true;
+		if (!Number.isFinite(settings.update_checked_at)) settings.update_checked_at = 0;
+		if (typeof settings.update_latest !== "string") settings.update_latest = "";
+		if (typeof settings.update_dismissed !== "string") settings.update_dismissed = "";
 		// Favorites that point at a removed recipe row move to the kept one.
 		if (Array.isArray(settings.favorites)) {
 			const moved = remapFavorites(settings.favorites);
@@ -528,6 +532,11 @@ export function setFullWindowSize(value: { width: number; height: number } | nul
 /** Routes map | ledger split: the ledger's height in CSS px, null = the default. Clamped like on load. */
 export function setBarterLedgerPx(value: number | null): void {
 	updateSetting("barter_ledger_px", normalizeLedgerPx(value));
+}
+
+/** Look for a new version at start. Off also hides the notice. */
+export function setUpdateCheck(value: boolean): void {
+	updateSetting("update_check", value);
 }
 
 /** Detached scratchpad window bounds (physical px). */

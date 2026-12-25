@@ -1,7 +1,18 @@
 <script lang="ts">
 	import { openUrl } from "@tauri-apps/plugin-opener";
 	import { appVersionStore, catalogsStore } from "$lib/stores";
+	import { checkForUpdate, openReleasePage, type UpdateResult } from "$lib/stores/update-check";
+	import { Button } from "$lib/components/ui";
 	import { m } from "$lib/paraglide/messages";
+
+	let checking = $state(false);
+	let updateResult = $state<UpdateResult | null>(null);
+	async function checkNow() {
+		checking = true;
+		updateResult = null;
+		updateResult = await checkForUpdate();
+		checking = false;
+	}
 
 	async function openGitHub() {
 		try { await openUrl("https://github.com/kurohige/BdoLifeCompanion-Pub"); } catch { /* */ }
@@ -31,6 +42,31 @@
 		<p class="text-fs-meta text-muted-foreground leading-relaxed max-w-[300px] mx-auto">
 			{m.about_app_description()}
 		</p>
+	</div>
+
+	<!-- Updates -->
+	<div class="paper-card rounded p-3 space-y-1.5">
+		<h3 class="text-fs-eyebrow font-headline font-bold text-primary uppercase tracking-eyebrow">{m.update_about_header()}</h3>
+		<div class="flex flex-wrap items-center gap-2">
+			<p class="flex-1 min-w-[12ch] text-fs-body text-foreground" role="status">
+				{#if checking}
+					{m.update_checking()}
+				{:else if updateResult?.kind === "newer"}
+					{m.update_available({ version: updateResult.version })}
+				{:else if updateResult?.kind === "current"}
+					{m.update_current()}
+				{:else if updateResult?.kind === "failed"}
+					{m.update_failed()}
+				{:else}
+					{m.update_about_text()}
+				{/if}
+			</p>
+			{#if updateResult?.kind === "newer"}
+				{@const version = updateResult.version}
+				<Button variant="primary" size="sm" onclick={() => openReleasePage(version)}>{m.update_see_new()}</Button>
+			{/if}
+			<Button variant="secondary" size="sm" onclick={checkNow} disabled={checking}>{m.update_check_now()}</Button>
+		</div>
 	</div>
 
 	<!-- Safety Statement -->

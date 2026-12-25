@@ -4,6 +4,22 @@
 
 ## Unreleased
 
+## v2.11.1 — 2026-12-25
+
+### New
+
+- **The app tells you when a new version is out.** A small notice under the title bar links to the release page. Close it with ✕ and it stays hidden until the next version. The app never downloads or installs anything by itself.
+- **You decide if it checks.** The app asks GitHub for the latest version when it starts, at most once a day, and sends none of your app data. Turn it off under **Settings → Notifications → Check for updates**, or use **Check now** in **About** whenever you like.
+
+### Fixed
+
+- **Click-through mode uses far less processor time.** Its pulsing border used about 25% of a processor core on a 144 Hz monitor. The border now stays still. The rings on your last visited Bartering island and on a running loot scan are still too.
+- **The window opens at the right size on first start.** On a scaled monitor, or on a second monitor beside one, it opened about 20% too small in each direction. It also stays above the taskbar on small screens. If you already use the app, your saved window size stays as it is.
+- **Silver per hour leaves out very short sessions.** A session of a few seconds could show thousands of billions per hour. The Dashboard and Bartering Logs now need at least five minutes. A running route shows the figure after one minute. The silver and time of short sessions still count.
+- **The map of a saved Bartering route fits the window.** Its right side was cut off at the default size, and whole stops were missing in the narrowest window.
+
+---
+
 ## v2.11.0 — 2026-12-24
 
 ### Crafting and workshops

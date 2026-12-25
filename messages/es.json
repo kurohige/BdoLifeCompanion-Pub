@@ -1117,6 +1117,7 @@
 	"dashboard_sessions_one": "1 sesión",
 	"dashboard_sessions_many": "{count} sesiones",
 	"dashboard_no_time": "sin tiempo registrado",
+	"dashboard_too_short": "muy poco tiempo",
 	"dashboard_no_silver": "sin silver registrado",
 	"dashboard_silver_partial": "{amount}+",
 	"dashboard_crafts_without_silver_one": "1 crafteo sin silver, no contado",
@@ -1320,5 +1321,16 @@
 	"fishing_panel_seen_hint": "Avistamientos de la comunidad, sin tasa",
 	"fishing_panel_unknown_item": "Objeto desconocido ({id})",
 	"fishing_panel_selected": "Pez elegido",
-	"fishing_panel_pick": "Elegir {name}"
+	"fishing_panel_pick": "Elegir {name}",
+	"update_available": "La versión {version} está disponible",
+	"update_see_new": "Ver novedades",
+	"update_dismiss": "Ocultar hasta la próxima versión",
+	"update_check_now": "Buscar ahora",
+	"update_checking": "Buscando...",
+	"update_current": "Ya tienes la última versión",
+	"update_failed": "No se pudo comprobar. Inténtalo más tarde.",
+	"update_about_header": "Actualizaciones",
+	"update_about_text": "Consulta en GitHub cuál es la última versión.",
+	"settings_update_check": "Buscar actualizaciones",
+	"settings_update_check_sub": "Consulta GitHub una vez al día, al abrir la app. No se envían datos de la app."
 }

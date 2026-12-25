@@ -35,6 +35,7 @@
 	import { Button, ChipGroup, ConfirmPanel } from "./ui";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatNumber } from "$lib/utils/format";
+	import { MIN_LIVE_RATED_SECONDS, silverPerHour } from "$lib/services/dashboard-data";
 	import { REGION_LABELS, type IslandNode as IslandNodeType, type IslandRegion } from "$lib/models/bartering";
 	import { islandListRows, mapCommandForRow, popoverShiftPx, type IslandListRow } from "$lib/services/barter-island-search";
 	import { resolveIslandPositions } from "$lib/services/world-map";
@@ -124,10 +125,7 @@
 		return s.trades.reduce((a, t) => a + t.silverPerUnit * t.qty, 0);
 	});
 
-	let silverPerHr = $derived.by(() => {
-		if (timerSeconds <= 0) return 0;
-		return Math.round((totalSilver / timerSeconds) * 3600);
-	});
+	let silverPerHr = $derived(silverPerHour(totalSilver, timerSeconds, MIN_LIVE_RATED_SECONDS));
 
 	function toggleRunning() {
 		if (!$currentRouteStore) return;
@@ -363,7 +361,9 @@
 		<div class="timer-info">
 			<span class="timer-label">{m.bartering_routes_timer_label()}</span>
 			<span class="timer-clock font-mono">{fmtTime(timerSeconds)}</span>
-			<span class="timer-rate font-mono">{formatSilverShort(silverPerHr)}/h</span>
+			{#if silverPerHr !== null}
+				<span class="timer-rate font-mono">{formatSilverShort(silverPerHr)}/h</span>
+			{/if}
 		</div>
 		<Button variant="ghost" size="sm" onclick={onReset} disabled={$routeFinalizingStore || !$currentRouteStore}>
 			{m.bartering_routes_btn_reset()}

@@ -9,6 +9,7 @@
 		setMarketRegion,
 		setBossSoundEnabled,
 		setTimerSoundEnabled,
+		setUpdateCheck,
 		setBossAlertMinutes,
 		setFontBold,
 		setThemePreference,
@@ -671,6 +672,19 @@
 						checked={$settingsStore.timer_sound_enabled}
 						onchange={setTimerSoundEnabled}
 						title={m.settings_notifications_timer_sound_title()}
+					/>
+				</div>
+
+				<!-- New version notice -->
+				<div class="flex items-center justify-between">
+					<div class="min-w-0">
+						<span class="text-fs-body font-medium text-foreground">{m.settings_update_check()}</span>
+						<p class="help-text">{m.settings_update_check_sub()}</p>
+					</div>
+					<ToggleSwitch
+						checked={$settingsStore.update_check}
+						onchange={setUpdateCheck}
+						title={m.settings_update_check()}
 					/>
 				</div>
 			</div>

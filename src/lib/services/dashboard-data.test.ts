@@ -21,6 +21,8 @@ import {
 	topItems,
 	totalsOf,
 	craftsWithoutSilver,
+	MIN_LIVE_RATED_SECONDS,
+	silverPerHour,
 	type DashboardLogs,
 } from "./dashboard-data";
 
@@ -194,8 +196,38 @@ describe("totals", () => {
 		expect(totalsOf(collect({ grinding: [broken] }))).toMatchObject({ silver: 0, silverPerHour: 0 });
 	});
 
+	it("a session under five minutes keeps its silver and time but stays out of the rate", () => {
+		// A 40 second barter run of 24B would be 2,160B an hour.
+		const short = route(now, 40, [trade(5, 1, 24_000_000_000)]);
+		expect(totalsOf(collect({ bartering: [short] }))).toEqual({ sessions: 1, durationSeconds: 40, silver: 24_000_000_000, silverPerHour: null });
+		expect(totalsOf(collect({ bartering: [short, route(now, 3600, [trade(5, 1, 100)])] }))).toEqual({
+			sessions: 2, durationSeconds: 3640, silver: 24_000_000_100, silverPerHour: 100,
+		});
+		expect(totalsOf(collect({ grinding: [grind(now, 100, 299)] })).silverPerHour).toBeNull();
+		expect(totalsOf(collect({ grinding: [grind(now, 100, 300)] })).silverPerHour).toBe(1200);
+	});
+
 	it("a loss stays a loss", () => {
 		expect(totalsOf(collect({ grinding: [grind(now, -300, 1800)] }))).toMatchObject({ silver: -300, silverPerHour: -600 });
+	});
+});
+
+describe("silver per hour of one route", () => {
+	it("a saved route needs five minutes", () => {
+		// 24B in 40 seconds would read as 2,160B an hour.
+		expect(silverPerHour(24_000_000_000, 40)).toBeNull();
+		expect(silverPerHour(100, 299)).toBeNull();
+		expect(silverPerHour(100, 300)).toBe(1200);
+		expect(silverPerHour(0, 3600)).toBe(0);
+	});
+
+	it("a running route needs one minute", () => {
+		expect(silverPerHour(100, 59, MIN_LIVE_RATED_SECONDS)).toBeNull();
+		expect(silverPerHour(100, 60, MIN_LIVE_RATED_SECONDS)).toBe(6000);
+	});
+
+	it("no usable time gives no rate", () => {
+		for (const seconds of [0, -5, NaN]) expect(silverPerHour(100, seconds, 0)).toBeNull();
 	});
 });
 
@@ -217,6 +249,16 @@ describe("what earns the most", () => {
 			["crafting", null, 500, 1, null],
 		]);
 		expect(rows.reduce((sum, r) => sum + r.share!, 0)).toBeCloseTo(1);
+	});
+
+	it("a very short session never changes the other bars", () => {
+		const logs = { grinding: [grind(now, 400)], hunting: [grind(now, 200)] };
+		const short = route(now, 40, [trade(5, 1, 24_000_000_000)]);
+		const bars = (more: Partial<DashboardLogs>) => earningsTable(collect({ ...logs, ...more }), "all").map((r) => [r.activity, r.silverPerHour, r.bar]);
+		// On its own it has no rate and no bar, and goes last.
+		expect(bars({ bartering: [short] })).toEqual([["grinding", 400, 1], ["hunting", 200, 0.5], ["bartering", null, null]]);
+		// Beside a normal session of the same activity it does not raise that rate.
+		expect(bars({ bartering: [short, route(now, 3600, [trade(5, 1, 100)])] })).toEqual([["grinding", 400, 1], ["hunting", 200, 0.5], ["bartering", 100, 0.25]]);
 	});
 
 	it("spots of the picked activity only, added up per spot", () => {

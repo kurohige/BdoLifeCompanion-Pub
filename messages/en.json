@@ -1117,6 +1117,7 @@
 	"dashboard_sessions_one": "1 session",
 	"dashboard_sessions_many": "{count} sessions",
 	"dashboard_no_time": "no time logged",
+	"dashboard_too_short": "too short to rate",
 	"dashboard_no_silver": "no silver logged",
 	"dashboard_silver_partial": "{amount}+",
 	"dashboard_crafts_without_silver_one": "1 craft without silver, not counted",
@@ -1320,5 +1321,16 @@
 	"fishing_panel_seen_hint": "Community sightings, no rate",
 	"fishing_panel_unknown_item": "Unknown item ({id})",
 	"fishing_panel_selected": "Selected fish",
-	"fishing_panel_pick": "Pick {name}"
+	"fishing_panel_pick": "Pick {name}",
+	"update_available": "Version {version} is available",
+	"update_see_new": "See what's new",
+	"update_dismiss": "Hide until the next version",
+	"update_check_now": "Check now",
+	"update_checking": "Checking...",
+	"update_current": "You're up to date",
+	"update_failed": "Couldn't check. Try again later.",
+	"update_about_header": "Updates",
+	"update_about_text": "Ask GitHub for the newest version.",
+	"settings_update_check": "Check for updates",
+	"settings_update_check_sub": "Asks GitHub once a day, when the app starts. No app data is sent."
 }

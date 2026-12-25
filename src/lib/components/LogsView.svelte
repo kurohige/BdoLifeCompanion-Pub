@@ -8,6 +8,7 @@
 		barterLogsRangeStore,
 		type BarterLogsRange,
 	} from "$lib/stores";
+	import { silverPerHour } from "$lib/services/dashboard-data";
 	import { routeLogSummary } from "$lib/services/log-filters";
 	import { formatSilverShort } from "$lib/constants/chart-theme";
 	import { formatDuration, formatListDate, formatNumber } from "$lib/utils/format";
@@ -29,6 +30,11 @@
 	const filter = $derived($barterLogsRangeStore);
 	onMount(() => void loadMapData());
 	let openId = $state<string | null>(null);
+
+	/** The route map of an open log: 520 px wide, less in a narrow window, so no stop is cut off. */
+	const DETAIL_MAP_PX = 520;
+	let detailWidth = $state(0);
+	const detailMapWidth = $derived(detailWidth > 0 ? Math.min(DETAIL_MAP_PX, detailWidth) : DETAIL_MAP_PX);
 
 	let nodeById = $derived.by(() => {
 		const m = new Map<string, IslandNode>();
@@ -54,10 +60,8 @@
 	function logDateLabel(log: RouteLog): string {
 		return formatListDate(log.startedAt, getCurrentLocale(), new Date());
 	}
-	function silverPerHour(log: RouteLog): number {
-		if (log.durationSeconds <= 0) return 0;
-		return Math.round((log.totalSilver / log.durationSeconds) * 3600);
-	}
+	/** null for a route under five minutes, as on the Dashboard. */
+	const rateOf = (log: RouteLog) => silverPerHour(log.totalSilver, log.durationSeconds);
 
 	// Delete: first press arms the button ("Delete?"), a second press within 3 s deletes.
 	let armedId = $state<string | null>(null);
@@ -78,6 +82,7 @@
 
 {#if openLog}
 	<!-- Detail view -->
+	{@const rate = rateOf(openLog)}
 	<div class="detail-view">
 		<div class="detail-head">
 			<Button variant="ghost" size="sm" onclick={() => (openId = null)}>{m.bartering_logs_back()}</Button>
@@ -99,10 +104,10 @@
 				<span class="legacy-note">{m.bartering_logs_legacy_note()}</span>
 			</div>
 		{:else}
-			<div class="detail-map">
+			<div class="detail-map" bind:clientWidth={detailWidth}>
 				<RouteMapPreview
 					visitedNodeIds={openLog.visitedNodeIds}
-					width={520}
+					width={detailMapWidth}
 					height={220}
 					showLabels={true}
 				/>
@@ -112,7 +117,7 @@
 		<div class="stat-ribbon">
 			<StatTile tone="primary" label={m.bartering_logs_stat_earned()} value={formatSilverShort(openLog.totalSilver)} />
 			<StatTile label={m.bartering_logs_stat_duration()} value={openLog.legacy ? "—" : formatDuration(openLog.durationSeconds)} />
-			<StatTile label={m.bartering_logs_stat_silver_hr()} value={formatSilverShort(silverPerHour(openLog))} />
+			<StatTile label={m.bartering_logs_stat_silver_hr()} value={rate === null ? "—" : formatSilverShort(rate)} />
 			<StatTile label={m.bartering_logs_stat_parley()} value={`${Math.round(openLog.parleySpent / 1000)}K`} />
 		</div>
 
@@ -169,6 +174,7 @@
 				<div class="empty">{m.bartering_logs_empty()}</div>
 			{:else}
 				{#each filteredLogs as log (log.id)}
+					{@const rate = rateOf(log)}
 					<button type="button" class="log-row" onclick={() => (openId = log.id)}>
 						<div class="log-map">
 							{#if log.legacy}
@@ -189,7 +195,9 @@
 							<div class="log-row2">
 								<span class="log-silver font-mono">{formatSilverShort(log.totalSilver)}</span>
 								{#if !log.legacy}
-									<span class="log-rate font-mono">{formatSilverShort(silverPerHour(log))}/h</span>
+									{#if rate !== null}
+										<span class="log-rate font-mono">{formatSilverShort(rate)}/h</span>
+									{/if}
 									<span class="log-dur font-mono">· {formatDuration(log.durationSeconds)}</span>
 								{/if}
 							</div>
